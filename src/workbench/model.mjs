@@ -6,6 +6,7 @@ import { listEvidence, listPackages } from '../runtime/kernel.mjs';
 export async function buildWorkbenchSnapshot({ root }) {
   const harnessRoot = join(root, '.harness');
   const packageSummary = await listPackages({ root });
+  const changes = await readChanges(harnessRoot);
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
   const runs = await readRuns(harnessRoot, evidence);
@@ -20,6 +21,7 @@ export async function buildWorkbenchSnapshot({ root }) {
       harness_root: harnessRoot
     },
     packages: packageSummary.packages,
+    changes,
     instances,
     runs,
     evidence,
@@ -28,6 +30,32 @@ export async function buildWorkbenchSnapshot({ root }) {
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
   };
+}
+
+async function readChanges(harnessRoot) {
+  const changeIds = (await listDirNames(join(harnessRoot, 'changes'))).filter((changeId) => changeId !== 'archive');
+  const changes = [];
+  for (const changeId of changeIds) {
+    const changeDir = join(harnessRoot, 'changes', changeId);
+    const metadata = await readJsonFile(join(changeDir, 'change.json'), null);
+    const spec = await readJsonFile(join(changeDir, 'package.spec.json'), null);
+    const publication = await readJsonFile(join(changeDir, 'publish.json'), null);
+    const files = await listFileNames(changeDir);
+    changes.push({
+      change_id: changeId,
+      title: metadata?.title ?? changeId,
+      intent: metadata?.intent ?? '',
+      package_id: spec?.package_id ?? metadata?.package_id ?? null,
+      version: spec?.version ?? metadata?.version ?? null,
+      entry_stage: spec?.entry_stage ?? null,
+      spec_status: spec ? 'ready' : 'missing',
+      package_status: publication?.status ?? 'draft',
+      published_package_hash: publication?.package_hash ?? null,
+      published_package_lock_path: publication?.package_lock_path ?? null,
+      files
+    });
+  }
+  return changes.sort((a, b) => a.change_id.localeCompare(b.change_id));
 }
 
 async function readInstances(harnessRoot) {
@@ -190,6 +218,20 @@ async function listDirNames(path) {
   try {
     return (await readdir(path, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function listFileNames(path) {
+  try {
+    return (await readdir(path, { withFileTypes: true }))
+      .filter((entry) => entry.isFile())
       .map((entry) => entry.name)
       .sort();
   } catch (error) {

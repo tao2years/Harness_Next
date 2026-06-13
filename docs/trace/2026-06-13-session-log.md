@@ -987,3 +987,55 @@ fail 0
 ```text
 docs/trace/2026-06-13-workbench-recovery-center.md
 ```
+
+## 26. Workbench Design Studio
+
+本轮补齐 Workbench 对主链路前段的首批产品入口。
+
+新增行为：
+
+- Workbench snapshot 新增 `changes[]`。
+- Workbench 新增 `Design Studio` 面板。
+- `POST /api/changes/create` 创建 `.harness/changes/{change_id}/`。
+- change workspace 固定生成 `change.json`、`spec.md`、`design.md`、`test.md`、`proposal.md`、`tasks.md`、`package.spec.json`。
+- `POST /api/changes/publish` 从 change workspace 编译并发布 Package。
+- UI 操作文案使用 `Publish Change Package`。
+
+安全边界：
+
+- `archive` 是保留 change id，不能被创建为普通变更工作区。
+- 已存在的 change workspace 不能重复创建覆盖。
+
+TDD 覆盖：
+
+- app shell 包含 Design Studio。
+- create change API 写入所有约定文件。
+- snapshot 暴露 `changes[]`。
+- publish change API 生成 Registry package。
+- Design Studio 产物可继续安装 Instance、启动 Run、提交 design file evidence、推进 implementation、提交 `npm test` command evidence，并推进 validation。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 15
+pass 15
+fail 0
+```
+
+浏览器验证：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\workbench-design-studio-20260613-224221
+url: http://127.0.0.1:4793/
+run_id: run-browser-design-studio
+current_stage: validation
+evidence_count: 2
+console_errors: []
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-design-studio.md
+```

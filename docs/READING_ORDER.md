@@ -41,54 +41,57 @@
 13. `docs/trace/2026-06-13-workbench-first-surface.md`
    Workbench 首批只读界面记录。
 
-14. `docs/trace/2026-06-13-workbench-package-install.md`
+14. `docs/trace/2026-06-13-workbench-design-studio.md`
+   Workbench Design Studio 与 change workspace 记录。
+
+15. `docs/trace/2026-06-13-workbench-package-install.md`
    Workbench Package Install 操作记录。
 
-15. `docs/trace/2026-06-13-workbench-run-start.md`
+16. `docs/trace/2026-06-13-workbench-run-start.md`
    Workbench Run Start 操作记录。
 
-16. `docs/trace/2026-06-13-workbench-run-actions.md`
+17. `docs/trace/2026-06-13-workbench-run-actions.md`
    Workbench Run Actions 操作记录。
 
-17. `docs/trace/2026-06-13-workbench-evidence.md`
+18. `docs/trace/2026-06-13-workbench-evidence.md`
    Workbench Evidence 提交与观察记录。
 
-18. `docs/trace/2026-06-13-workbench-package-publish.md`
+19. `docs/trace/2026-06-13-workbench-package-publish.md`
    Workbench Package 发布与 Registry-owned PackageLock 记录。
 
-19. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+20. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
    Workbench 文件产物证据提交与阶段推进记录。
 
-20. `docs/trace/2026-06-13-workbench-recovery-center.md`
+21. `docs/trace/2026-06-13-workbench-recovery-center.md`
    Workbench Recovery Center 恢复事实展示记录。
 
-21. `docs/design/harness-next-product-architecture.md`
+22. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档。
 
-22. `docs/implementation/harness-next-delivery-plan.md`
+23. `docs/implementation/harness-next-delivery-plan.md`
    工程实施计划。
 
-23. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+24. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime 集成契约。
 
 ## 支撑材料
 
-24. `docs/research/2026-06-13-open-source-harness-research.md`
+25. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研。
 
-25. `docs/research/2026-06-13-local-reference-analysis.md`
+26. `docs/research/2026-06-13-local-reference-analysis.md`
    本地参考材料分析。
 
-26. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+27. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-27. `docs/context/project-memory.md`
+28. `docs/context/project-memory.md`
    项目长期记忆。
 
 ## 工作区入口
 
-28. `.harness/index.md`
+29. `.harness/index.md`
 
-29. `.harness/specs/design.md`
+30. `.harness/specs/design.md`
 
-30. `.harness/specs/spec.md`
+31. `.harness/specs/spec.md`

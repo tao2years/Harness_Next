@@ -7,6 +7,7 @@
 最近关键 checkpoint：
 
 ```text
+feat: add workbench design studio
 feat: add workbench recovery center
 feat: publish packages and file evidence from workbench
 feat: submit evidence from workbench
@@ -30,12 +31,13 @@ b873191 feat: snapshot file artifact evidence
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、本地 Package Registry 发布/解析/治理/安装链路、Registry-owned PackageLock、Workbench 首批读写界面与 Run Console 操作链路、Workbench Spec 发布 Package 链路、Workbench command / file artifact evidence 链路、Workbench Recovery Center 恢复事实面板、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义、Recovery plan 的首批机器执行闭环，以及 ccrt trace 导出的 hash-only 导入链路。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、本地 Package Registry 发布/解析/治理/安装链路、Registry-owned PackageLock、Workbench 首批读写界面与 Run Console 操作链路、Workbench Design Studio 变更工作区与 Package 发布链路、Workbench command / file artifact evidence 链路、Workbench Recovery Center 恢复事实面板、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义、Recovery plan 的首批机器执行闭环，以及 ccrt trace 导出的 hash-only 导入链路。
 
 已经跑通的核心链路：
 
 ```text
-Design / Spec 文件
+Design Studio / Design / Spec 文件
+-> Change Workspace
 -> Assembler
 -> Package Registry
 -> Registry Install
@@ -59,7 +61,7 @@ Design / Spec 文件
 尚未完成的成品化能力：
 
 ```text
-Workbench UI 操作面深化
+Workbench UI 编辑与详情面深化
 Package Registry 签名 / 依赖兼容 / promote / 多级 scope 深化
 多 Adapter Runtime
 ccrt SQLite / REST Trace 拉取
@@ -89,7 +91,7 @@ Evolution 沉淀与晋升治理
 | CodeAgentCLI Adapter | 已完成首批真实宿主验证 | 插件 manifest、slash command、hook bridge、host event append、state projection、外部目录 E2E 已验证。 |
 | MOCO Dogfood | 已完成首批多阶段验证 | 已在 MOCO 副本生成真实 `.harness/`，完成 design evidence、stage advance、`mvn test` command evidence、validation pass 和 run completed。 |
 | Assembler | 已完成首批产品化实现 | 新增 `src/runtime/assembler.mjs`，可将多阶段 Spec 编译为稳定 PackageLock，输出 runtime plan、stage contracts、capability plan、policy bundle、evidence contract、checkpoint/recovery/trace/evolution plan。 |
-| Workbench UI | 已完成首批读写界面 | 新增 Workbench snapshot model、本地 HTTP server、`/api/snapshot`、Package Publish 表单、Package Install 表单、Start Run 表单、Run Actions 表单、Submit Evidence 表单、Submit File Evidence 表单、Evidence Browser、Recovery Center、`POST /api/packages/publish`、`POST /api/packages/install`、`POST /api/runs/start`、`POST /api/runs/validate`、`POST /api/runs/advance`、`POST /api/runs/recover`、`POST /api/evidence/command-result`、`POST /api/evidence/file-artifact` 和浏览器验证；当前可从 Spec JSON 编译并发布 Package、从 Registry 安装 Package 生成 Instance、从 Instance 启动 Run、触发 validate/advance/recover，向 run 写入 command evidence 与 file artifact evidence，并查看 recovery plan / execution 恢复事实。Design Studio、Evidence 详情页、Recovery Center 的 replay / rollback 操作、Evolution Inbox 尚未完成。 |
+| Workbench UI | 已完成首批读写界面并接入 Design Studio | 新增 Workbench snapshot model、本地 HTTP server、`/api/snapshot`、Design Studio、change workspace、Package Publish 表单、Package Install 表单、Start Run 表单、Run Actions 表单、Submit Evidence 表单、Submit File Evidence 表单、Evidence Browser、Recovery Center、`POST /api/changes/create`、`POST /api/changes/publish`、`POST /api/packages/publish`、`POST /api/packages/install`、`POST /api/runs/start`、`POST /api/runs/validate`、`POST /api/runs/advance`、`POST /api/runs/recover`、`POST /api/evidence/command-result`、`POST /api/evidence/file-artifact` 和浏览器验证；当前可从变更意图生成 `.harness/changes/{change_id}/`、写入 `package.spec.json`、发布 Package、从 Registry 安装 Package 生成 Instance、从 Instance 启动 Run、触发 validate/advance/recover，向 run 写入 command evidence 与 file artifact evidence，并查看 recovery plan / execution 恢复事实。可视化 stage graph 编辑、Evidence 详情页、Recovery Center 的 replay / rollback 操作、Evolution Inbox 尚未完成。 |
 | Package Registry | 已完成首批本地治理与安装链路 | 支持 `package publish`、`package resolve`、`package list`、`package deprecate`、`package rollback`、`package pin/unpin`、`package check-compatibility`、`package install`；生成 version record、channel record、pin record、Registry-owned PackageLock 和带 `registry_ref` 的 InstanceLock；同一 package id/version 不允许被不同 package hash 覆盖；deprecated 默认不可解析/不可安装；publish 不能暗中回拨 channel；resolve 会校验 Registry-owned PackageLock 漂移；源 PackageLock 后续漂移不会污染已发布版本；`run start --instance-lock` 可从 InstanceLock 找回冻结 PackageLock。签名、依赖兼容、promote、多级 scope 和 install event ledger 尚未完成。 |
 | 多 Adapter Runtime | 未开始 | MCP/Git/CI/Human Approval 等 Adapter 尚未实现。 |
 | Evolution Governance | 未开始 | lessons candidate、review、promotion 尚未实现。 |
@@ -115,10 +117,10 @@ Evolution 沉淀与晋升治理
 - `test/kernel.test.mjs`：新增 approval drift validation 和 recovery execution 测试，覆盖审批文件漂移、补证据后恢复验证和恢复事件记录。
 - `test/trace-import.test.mjs`：新增 ccrt JSONL trace import 测试，覆盖 hash-only raw payload 策略、token stats 和 `trace.imported`。
 - `test/package-registry.test.mjs`：新增 Package Registry 测试，覆盖发布、latest 解析、列表、同版本 hash 漂移拒绝、deprecate 默认拒绝解析、rollback、scope pin/unpin、compatibility check、禁止 publish 暗中回拨 channel、Registry-owned PackageLock、源 PackageLock 漂移隔离、resolve 时 Registry lock 漂移拒绝、package install 创建 registry-backed Instance、deprecated/incompatible package 安装拒绝。
-- `src/workbench/model.mjs`：新增 Workbench snapshot 聚合，读取 packages、instances、runs、latest run、evidence、recovery 和每个 run 的 `evidence_count`。
-- `src/workbench/server.mjs`：新增本地 Workbench server、`/api/snapshot`、`POST /api/packages/publish`、`POST /api/packages/install`、`POST /api/runs/start`、`POST /api/runs/validate`、`POST /api/runs/advance`、`POST /api/runs/recover`、`POST /api/evidence/command-result`、`POST /api/evidence/file-artifact`、首批界面、Package Publish 表单、Package Install 表单、Start Run 表单、Run Actions 表单、Submit Evidence 表单、Submit File Evidence 表单、Evidence Browser 和 Recovery Center。
+- `src/workbench/model.mjs`：新增 Workbench snapshot 聚合，读取 changes、packages、instances、runs、latest run、evidence、recovery 和每个 run 的 `evidence_count`。
+- `src/workbench/server.mjs`：新增本地 Workbench server、`/api/snapshot`、`POST /api/changes/create`、`POST /api/changes/publish`、`POST /api/packages/publish`、`POST /api/packages/install`、`POST /api/runs/start`、`POST /api/runs/validate`、`POST /api/runs/advance`、`POST /api/runs/recover`、`POST /api/evidence/command-result`、`POST /api/evidence/file-artifact`、首批界面、Design Studio、Package Publish 表单、Package Install 表单、Start Run 表单、Run Actions 表单、Submit Evidence 表单、Submit File Evidence 表单、Evidence Browser 和 Recovery Center。
 - `scripts/workbench-server.mjs`：新增 Workbench 启动脚本。
-- `test/workbench.test.mjs`：新增 Workbench snapshot、server、package publish API、package publish 失败原子性、package install API、run start API、run validate API、command evidence API、file artifact evidence API、Recovery Center、Evidence Browser 和 package script 测试。
+- `test/workbench.test.mjs`：新增 Workbench snapshot、server、Design Studio、change workspace 安全边界、Design Studio 产物贯穿 Instance/Run/Evidence gate、package publish API、package publish 失败原子性、package install API、run start API、run validate API、command evidence API、file artifact evidence API、Recovery Center、Evidence Browser 和 package script 测试。
 
 ## 4. 已落地代码入口
 
@@ -209,8 +211,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 91
-pass 91
+tests 95
+pass 95
 fail 0
 ```
 
@@ -344,6 +346,27 @@ failure_code: missing_required_evidence
 console_errors: []
 ```
 
+Workbench Design Studio 验证：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\workbench-design-studio-20260613-224221
+url: http://127.0.0.1:4793/
+change_id: us-browser-design-studio
+package_id: browser-design-studio-flow
+package_hash: 2da460c572334b39c1bc8feded5cf198762bcdb0187493a341afc641752440ce
+instance_id: inst-2ccaa4d81556
+run_id: run-browser-design-studio
+design_evidence_id: ev-6974ec72161a1212
+test_evidence_id: ev-74ac5536cd53e03d
+design_validation: pass
+design_advance_to: implementation
+implementation_validation: pass
+implementation_advance_to: validation
+current_stage: validation
+evidence_count: 2
+console_errors: []
+```
+
 ## 7. 已关闭的真实问题
 
 1. CodeAgentCLI manifest 不接受 Harness 内部 `capabilities` 字段。
@@ -436,6 +459,12 @@ console_errors: []
 30. Workbench 只有 recover 操作按钮，缺少独立的恢复事实观察面板。
     处理：snapshot 新增 `recovery[]` 聚合，读取 `recovery/plan.json` 与 `recovery/executions/*.json`；Workbench 新增 Recovery Center 展示 run、failure code、next actions、execution status 和 validation status。
 
+31. Workbench 缺少从工程意图生成变更工作区和 Package Spec 的入口，主链路前段仍依赖手写 JSON。
+    处理：新增 Design Studio、`POST /api/changes/create`、`.harness/changes/{change_id}/`、`package.spec.json` 和 `POST /api/changes/publish`，并验证其产物可进入 Instance、Run、Evidence gate 与阶段推进。
+
+32. change workspace 缺少安全边界，`archive` 保留目录可能被误写，重复创建也可能覆盖已有设计文件。
+    处理：`archive` 作为 reserved change id 拒绝；已存在 change workspace 拒绝重复创建并保留已有文件事实。
+
 ## 8. 下一批交付优先级
 
 1. CodeAgentCLI + ccrt MOCO Dogfood：让真实宿主和 trace provider 参与 MOCO run。
@@ -443,7 +472,7 @@ console_errors: []
 3. Assembler 深化：补齐 manifest、template/rule/policy resolution、adapter manifest coverage、input/output/artifact 数据流校验。
 4. Recovery 深化：从补证据后 rerun validation 扩展到 checkpoint replay、artifact rollback 和审批保护。
 5. ccrt Trace Adapter 深化：从 JSON/JSONL 导入扩展到 SQLite / REST API session 拉取，并接入真实 MOCO dogfood。
-6. Workbench UI：从首批读写界面深化到 Design Studio、Evidence 详情页、Recovery Center replay / rollback 操作、Evolution Inbox。
+6. Workbench UI：从首批读写界面深化到可视化 stage graph 编辑、Evidence 详情页、Recovery Center replay / rollback 操作、Evolution Inbox。
 7. Package Registry 深化：建设签名、依赖兼容、promote、多级 scope 解析和 install event ledger。
 
 ## 9. 阅读顺序
@@ -463,20 +492,21 @@ console_errors: []
 11. `docs/trace/2026-06-13-package-registry-governance.md`
 12. `docs/trace/2026-06-13-package-registry-install.md`
 13. `docs/trace/2026-06-13-workbench-first-surface.md`
-14. `docs/trace/2026-06-13-workbench-package-install.md`
-15. `docs/trace/2026-06-13-workbench-run-start.md`
-16. `docs/trace/2026-06-13-workbench-run-actions.md`
-17. `docs/trace/2026-06-13-workbench-evidence.md`
-18. `docs/trace/2026-06-13-workbench-package-publish.md`
-19. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
-20. `docs/trace/2026-06-13-workbench-recovery-center.md`
-21. `docs/design/harness-next-product-architecture.md`
-22. `docs/implementation/harness-next-delivery-plan.md`
-23. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-24. `docs/context/project-memory.md`
-25. `.harness/runs/dev-20260613/artifacts/validation.md`
-26. `.harness/runs/dev-20260613/reports/validation.json`
-27. `.harness/runs/dev-20260613/events.jsonl`
+14. `docs/trace/2026-06-13-workbench-design-studio.md`
+15. `docs/trace/2026-06-13-workbench-package-install.md`
+16. `docs/trace/2026-06-13-workbench-run-start.md`
+17. `docs/trace/2026-06-13-workbench-run-actions.md`
+18. `docs/trace/2026-06-13-workbench-evidence.md`
+19. `docs/trace/2026-06-13-workbench-package-publish.md`
+20. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+21. `docs/trace/2026-06-13-workbench-recovery-center.md`
+22. `docs/design/harness-next-product-architecture.md`
+23. `docs/implementation/harness-next-delivery-plan.md`
+24. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+25. `docs/context/project-memory.md`
+26. `.harness/runs/dev-20260613/artifacts/validation.md`
+27. `.harness/runs/dev-20260613/reports/validation.json`
+28. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 
@@ -486,5 +516,5 @@ console_errors: []
 - 当前 recovery 已有补证据后 rerun validation 执行器，但还没有 checkpoint replay / artifact rollback。
 - 当前 trace 已支持 ccrt JSON/JSONL 导入，但尚未直接读取 ccrt SQLite / REST API。
 - 当前 package / instance schema 尚未冻结，Assembler 还缺 manifest、签名、template/rule/policy resolution。
-- 当前 Workbench 是首批读写界面；尚缺 Design Studio、Evidence 详情页、Recovery Center replay / rollback 操作、Evolution Inbox。
+- 当前 Workbench 是首批读写界面；Design Studio 已能生成 change workspace 和 Package Spec，但尚缺可视化 stage graph 编辑、Evidence 详情页、Recovery Center replay / rollback 操作、Evolution Inbox。
 - Package Registry 仍缺签名、依赖兼容、promote、多级 scope 解析和 install event ledger。

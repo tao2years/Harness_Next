@@ -99,8 +99,255 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="artifact_path"/);
     assert.match(app, /Evidence Browser/);
     assert.match(app, /Recovery Center/);
+    assert.match(app, /Design Studio/);
+    assert.match(app, /name="change_id"/);
+    assert.match(app, /Publish Change Package/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+    assert.deepEqual(snapshot.changes, []);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench design studio creates change workspace files and exposes them in the snapshot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-design-studio-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const createResponse = await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-001-refactor-flow',
+        title: '重构主流程',
+        intent: '把需求设计、实现、验证沉淀成 Harness 运行包',
+        package_id: 'design-studio-flow',
+        version: '1.0.0'
+      })
+    });
+    const change = await createResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const spec = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-001-refactor-flow', 'package.spec.json'), 'utf8'));
+    const design = await readFile(join(root, '.harness', 'changes', 'us-001-refactor-flow', 'design.md'), 'utf8');
+    const tasks = await readFile(join(root, '.harness', 'changes', 'us-001-refactor-flow', 'tasks.md'), 'utf8');
+
+    assert.equal(createResponse.status, 201);
+    assert.equal(change.status, 'created');
+    assert.equal(change.change_id, 'us-001-refactor-flow');
+    assert.match(change.change_dir, /us-001-refactor-flow$/);
+    assert.equal(spec.package_id, 'design-studio-flow');
+    assert.equal(spec.entry_stage, 'design');
+    assert.deepEqual(spec.evolution, { candidate_types: ['pattern', 'pitfall'] });
+    assert.equal(spec.gates.some((gate) => gate.gate_id === 'design-doc'), true);
+    assert.match(design, /把需求设计、实现、验证沉淀成 Harness 运行包/);
+    assert.match(tasks, /设计确认/);
+    assert.equal(snapshot.changes.length, 1);
+    assert.equal(snapshot.changes[0].change_id, 'us-001-refactor-flow');
+    assert.equal(snapshot.changes[0].title, '重构主流程');
+    assert.equal(snapshot.changes[0].package_id, 'design-studio-flow');
+    assert.equal(snapshot.changes[0].spec_status, 'ready');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench design studio publishes a package from a change workspace', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-change-publish-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-002-publish-flow',
+        title: '发布设计流程',
+        intent: '从变更工作区发布 Harness Package',
+        package_id: 'change-publish-flow',
+        version: '1.0.0'
+      })
+    });
+
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/changes/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-002-publish-flow',
+        channel: 'latest'
+      })
+    });
+    const published = await publishResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(publishResponse.status, 201);
+    assert.equal(published.status, 'published');
+    assert.equal(published.package_id, 'change-publish-flow');
+    assert.match(published.packageLockPath, /package\.lock\.json$/);
+    assert.equal(snapshot.packages.length, 1);
+    assert.equal(snapshot.packages[0].package_id, 'change-publish-flow');
+    assert.equal(snapshot.changes[0].package_status, 'published');
+    assert.equal(snapshot.changes[0].published_package_hash, published.package_hash);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench design studio protects reserved and existing change workspaces', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-change-safety-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const reservedResponse = await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'archive',
+        title: '保留目录',
+        intent: '不应写入归档目录',
+        package_id: 'archive-change',
+        version: '1.0.0'
+      })
+    });
+    const reserved = await reservedResponse.json();
+
+    const firstResponse = await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-003-safe-change',
+        title: '安全变更',
+        intent: '初始设计事实',
+        package_id: 'safe-change-flow',
+        version: '1.0.0'
+      })
+    });
+    const designPath = join(root, '.harness', 'changes', 'us-003-safe-change', 'design.md');
+    await writeFile(designPath, '# 手工调整后的设计\n', 'utf8');
+
+    const duplicateResponse = await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-003-safe-change',
+        title: '重复变更',
+        intent: '不应覆盖已有设计事实',
+        package_id: 'safe-change-flow',
+        version: '1.0.0'
+      })
+    });
+    const duplicate = await duplicateResponse.json();
+    const designAfterDuplicate = await readFile(designPath, 'utf8');
+
+    assert.equal(reservedResponse.status, 400);
+    assert.match(reserved.error, /reserved change id/);
+    assert.equal(firstResponse.status, 201);
+    assert.equal(duplicateResponse.status, 400);
+    assert.match(duplicate.error, /already exists/);
+    assert.equal(designAfterDuplicate, '# 手工调整后的设计\n');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench design studio package runs through instance runtime and evidence gates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-design-runtime-'));
+  const changeId = 'us-004-runtime-flow';
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: changeId,
+        title: '运行闭环变更',
+        intent: '证明 Design Studio 产物可以进入 Runtime 验收闭环',
+        package_id: 'design-runtime-flow',
+        version: '1.0.0'
+      })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/changes/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ change_id: changeId, channel: 'latest' })
+    });
+    const install = await (await fetch(`http://127.0.0.1:${port}/api/packages/install`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        package_id: 'design-runtime-flow',
+        version: 'latest',
+        runtime_schema_version: 1,
+        request: 'install design runtime flow'
+      })
+    })).json();
+    const runResponse = await fetch(`http://127.0.0.1:${port}/api/runs/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        instance_id: install.instanceId,
+        run_id: 'run-design-runtime',
+        request: 'run design runtime flow'
+      })
+    });
+    const designEvidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/file-artifact`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-design-runtime',
+        subject: 'design.md',
+        path: join(root, '.harness', 'changes', changeId, 'design.md')
+      })
+    });
+    const designValidation = await (await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-design-runtime' })
+    })).json();
+    const designAdvance = await (await fetch(`http://127.0.0.1:${port}/api/runs/advance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-design-runtime' })
+    })).json();
+    const testEvidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-design-runtime',
+        subject: 'npm test',
+        exit_code: 0,
+        stdout: 'tests pass'
+      })
+    });
+    const implementationValidation = await (await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-design-runtime' })
+    })).json();
+    const implementationAdvance = await (await fetch(`http://127.0.0.1:${port}/api/runs/advance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-design-runtime' })
+    })).json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(runResponse.status, 201);
+    assert.equal(designEvidenceResponse.status, 201);
+    assert.equal(designValidation.status, 'pass');
+    assert.equal(designAdvance.status, 'advanced');
+    assert.equal(designAdvance.to_stage, 'implementation');
+    assert.equal(testEvidenceResponse.status, 201);
+    assert.equal(implementationValidation.status, 'pass');
+    assert.equal(implementationAdvance.status, 'advanced');
+    assert.equal(implementationAdvance.to_stage, 'validation');
+    assert.equal(snapshot.runs[0].run_id, 'run-design-runtime');
+    assert.equal(snapshot.runs[0].current_stage, 'validation');
+    assert.equal(snapshot.runs[0].evidence_count, 2);
   } finally {
     await close(server);
   }

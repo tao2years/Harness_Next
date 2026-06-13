@@ -125,3 +125,27 @@ Harness 默认只记录：
 - raw trace 是 evidence truth。
 - automatic delivery。
 - lossless legacy Harness migration。
+
+## 8. Workbench 当前入口
+
+本地 Workbench：
+
+```powershell
+npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --port 4788
+```
+
+当前已接入：
+
+- `Design Studio`：创建 `.harness/changes/{change_id}/`，生成 `package.spec.json`，并通过 `Publish Change Package` 发布 Package。
+- Package Registry：发布、安装、版本观察。
+- Run Console：启动、validate、advance、recover、recover execute。
+- Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
+- Recovery Center：展示 recovery plan 和 execution。
+
+Design Studio 的首批默认生命周期是：
+
+```text
+design -> implementation -> validation
+```
+
+其中 `design` gate 使用 `file_artifact: design.md`，`implementation` gate 使用 `command_result: npm test`。

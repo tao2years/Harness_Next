@@ -4,7 +4,7 @@
 
 本轮目标是把 `compilePackage` 从硬编码单阶段 package 推进为成品架构方向的 Spec -> Package Assembler。
 
-这不是新增一个临时缩小版流程，而是把成品系统主链路里的这一段落到代码：
+这不是另起一套流程，而是把成品系统主链路里的这一段落到代码：
 
 ```text
 Design / Spec -> Assembler -> PackageLock -> InstanceLock -> Runtime Run -> Evidence Validation

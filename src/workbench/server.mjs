@@ -1,11 +1,14 @@
 import { createServer } from 'node:http';
+import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
+import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { buildWorkbenchSnapshot } from './model.mjs';
 import {
   advanceRun,
   compilePackage,
   executeRecovery,
   installPackage,
+  initWorkspace,
   publishPackage,
   recordCommandEvidence,
   recordFileArtifactEvidence,
@@ -70,6 +73,24 @@ export function createWorkbenchServer({ root }) {
           ...published,
           packageLockPath: compiled.packageLockPath
         });
+        return;
+      }
+      if (url.pathname === '/api/changes/create') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await createChangeWorkspace({ root, body }));
+        return;
+      }
+      if (url.pathname === '/api/changes/publish') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await publishChangeWorkspace({ root, body }));
         return;
       }
       if (url.pathname === '/api/packages/install') {
@@ -207,6 +228,25 @@ function appHtml() {
 
     <section class="grid">
       <div class="panel wide">
+        <div class="panel-title"><h2>Design Studio</h2></div>
+        <form id="change-form" class="form-grid">
+          <label>Change ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
+          <label>Package ID<input name="package_id" value="harness-change-flow" autocomplete="off" required></label>
+          <label>Version<input name="version" value="1.0.0" autocomplete="off"></label>
+          <label>Title<input name="title" value="Harness lifecycle change" autocomplete="off" required></label>
+          <label class="full">Intent<textarea name="intent" rows="4" spellcheck="false" required>把工程流程意图沉淀成 Harness Package，并进入 Runtime 验收闭环。</textarea></label>
+          <button class="primary-button" type="submit">Create Change</button>
+          <p id="change-status" class="muted full" role="status"></p>
+        </form>
+        <form id="change-publish-form" class="form-grid compact">
+          <label>Change ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
+          <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">Publish Change Package</button>
+          <p id="change-publish-status" class="muted full" role="status"></p>
+        </form>
+        <div id="changes" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>Publish Package</h2></div>
         <form id="publish-form" class="form-grid">
           <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
@@ -310,6 +350,217 @@ function appHtml() {
   <script src="/app.js" type="module"></script>
 </body>
 </html>`;
+}
+
+async function createChangeWorkspace({ root, body }) {
+  await initWorkspace({ root });
+  const changeId = safeSegment(body.change_id, 'change id');
+  if (changeId.toLowerCase() === 'archive') {
+    throw new Error('Invalid reserved change id: archive');
+  }
+  const packageId = safeSegment(body.package_id, 'package id');
+  const version = safeSegment(body.version ?? '1.0.0', 'package version');
+  const title = stringOrDefault(body.title, changeId);
+  const intent = stringOrDefault(body.intent, 'Harness_Next lifecycle change');
+  const changeDir = join(root, '.harness', 'changes', changeId);
+  if (await pathExists(changeDir)) {
+    throw new Error(`Change workspace already exists: ${changeId}`);
+  }
+  const spec = createDesignStudioSpec({ packageId, version, title });
+  const createdAt = new Date().toISOString();
+  await ensureDir(changeDir);
+  await writeJsonFile(join(changeDir, 'change.json'), {
+    schema_version: 1,
+    change_id: changeId,
+    title,
+    intent,
+    package_id: packageId,
+    version,
+    status: 'draft',
+    created_at: createdAt,
+    updated_at: createdAt
+  });
+  await writeTextFile(
+    join(changeDir, 'spec.md'),
+    [
+      `# ${title}`,
+      '',
+      '## 意图',
+      intent,
+      '',
+      '## 生命周期链路',
+      'Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution',
+      ''
+    ].join('\n')
+  );
+  await writeTextFile(
+    join(changeDir, 'design.md'),
+    [
+      `# ${title} 设计`,
+      '',
+      '## 目标',
+      intent,
+      '',
+      '## 控制面能力',
+      '- Context、Policy、Hook Gateway、Checkpoint、Evidence、Recovery、Trace、Evolution 必须保留运行事实。',
+      '- Workbench 负责把变更意图沉淀为可编译 Package Spec。',
+      ''
+    ].join('\n')
+  );
+  await writeTextFile(
+    join(changeDir, 'test.md'),
+    [
+      `# ${title} 测试方案`,
+      '',
+      '- 设计文档以 file_artifact evidence 进入 design gate。',
+      '- 实现阶段以 npm test command_result evidence 进入 tests gate。',
+      '- validation、advance、recovery 必须通过 Runtime API 留下事件事实。',
+      ''
+    ].join('\n')
+  );
+  await writeTextFile(
+    join(changeDir, 'proposal.md'),
+    [
+      `# ${title} 变更提案`,
+      '',
+      `Package: ${packageId}@${version}`,
+      '',
+      '该变更由 Design Studio 生成，可直接编译为 Harness Package。',
+      ''
+    ].join('\n')
+  );
+  await writeTextFile(
+    join(changeDir, 'tasks.md'),
+    [
+      `# ${title} 执行任务`,
+      '',
+      '- [ ] 设计确认',
+      '- [ ] Package 发布',
+      '- [ ] Instance 安装',
+      '- [ ] Runtime Run 启动',
+      '- [ ] Evidence 验收',
+      '- [ ] Evolution 沉淀',
+      ''
+    ].join('\n')
+  );
+  await writeJsonFile(join(changeDir, 'package.spec.json'), spec);
+  return {
+    status: 'created',
+    change_id: changeId,
+    change_dir: changeDir,
+    package_id: packageId,
+    version,
+    spec_path: join(changeDir, 'package.spec.json')
+  };
+}
+
+async function publishChangeWorkspace({ root, body }) {
+  await initWorkspace({ root });
+  const changeId = safeSegment(body.change_id, 'change id');
+  const changeDir = join(root, '.harness', 'changes', changeId);
+  const specPath = join(changeDir, 'package.spec.json');
+  const spec = await readJsonFile(specPath, null);
+  if (!spec) {
+    throw new Error(`Change package spec is missing: ${changeId}`);
+  }
+  const compiled = await compilePackage({ root, spec });
+  const published = await publishPackage({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    channel: body.channel ?? 'latest',
+    source: `change:${changeId}`
+  });
+  const publication = {
+    schema_version: 1,
+    change_id: changeId,
+    status: published.status,
+    package_id: published.package_id,
+    version: published.version,
+    package_hash: published.package_hash,
+    channel: published.channel,
+    package_lock_path: published.package_lock_path,
+    source_package_lock_path: published.source_package_lock_path,
+    published_at: new Date().toISOString()
+  };
+  await writeJsonFile(join(changeDir, 'publish.json'), publication);
+  return {
+    ...published,
+    change_id: changeId,
+    packageLockPath: compiled.packageLockPath
+  };
+}
+
+function createDesignStudioSpec({ packageId, version, title }) {
+  return {
+    schema_version: 1,
+    package_id: packageId,
+    version,
+    entry_stage: 'design',
+    stages: [
+      {
+        stage_id: 'design',
+        title: 'Design',
+        gates: ['design-doc'],
+        capabilities: [],
+        checkpoint: { trigger: 'stage.entered' },
+        recovery: { routes: ['collect_required_evidence', 'rerun_validation'] }
+      },
+      {
+        stage_id: 'implementation',
+        title: 'Implementation',
+        gates: ['tests'],
+        capabilities: ['bash_command'],
+        checkpoint: { trigger: 'stage.entered' },
+        recovery: { routes: ['collect_required_evidence', 'rerun_validation'] }
+      },
+      {
+        stage_id: 'validation',
+        title: 'Validation',
+        gates: [],
+        capabilities: [],
+        checkpoint: { trigger: 'stage.entered' },
+        recovery: { routes: ['rerun_validation'] }
+      }
+    ],
+    transitions: [
+      { from: 'design', to: 'implementation', condition: 'design-doc.pass' },
+      { from: 'implementation', to: 'validation', condition: 'tests.pass' }
+    ],
+    gates: [
+      {
+        gate_id: 'design-doc',
+        required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }]
+      },
+      {
+        gate_id: 'tests',
+        required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+      }
+    ],
+    capability_bindings: [
+      {
+        capability_id: 'bash_command',
+        adapter_id: 'codeagentcli',
+        operation: 'execute',
+        enforceability: 'enforced'
+      }
+    ],
+    policy: {
+      rules: [
+        {
+          capability: 'bash_command',
+          resource_scope: 'repo',
+          effect: 'allow',
+          enforceability: 'enforced'
+        }
+      ]
+    },
+    trace: { provider: 'ccrt', required: false },
+    evolution: { candidate_types: ['pattern', 'pitfall'] },
+    metadata: {
+      title,
+      generated_by: 'workbench-design-studio'
+    }
+  };
 }
 
 function appCss() {
@@ -522,11 +773,24 @@ function render(snapshot) {
   document.getElementById('instance-count').textContent = snapshot.instances.length;
   document.getElementById('run-count').textContent = snapshot.runs.length;
   document.getElementById('latest-run').textContent = snapshot.latest_run?.run_id ?? 'none';
+  renderChanges(snapshot.changes ?? []);
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderRuns(snapshot.runs);
   renderEvidence(snapshot.evidence);
   renderRecovery(snapshot.recovery);
+}
+
+function renderChanges(changes) {
+  const target = document.getElementById('changes');
+  if (changes.length === 0) {
+    target.innerHTML = '<div class="empty">No changes designed</div>';
+    return;
+  }
+  target.innerHTML = changes.map((change) => {
+    const pkg = change.package_id ? change.package_id + '@' + change.version : 'no package spec';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+  }).join('');
 }
 
 function renderPackages(packages) {
@@ -607,6 +871,54 @@ function escapeHtml(value) {
 }
 
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('change-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('change-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    change_id: data.get('change_id'),
+    package_id: data.get('package_id'),
+    version: data.get('version') || '1.0.0',
+    title: data.get('title'),
+    intent: data.get('intent')
+  };
+  status.textContent = 'Creating';
+  const response = await fetch('/api/changes/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Create change failed';
+    return;
+  }
+  status.textContent = 'Created ' + result.change_id;
+  document.querySelector('#change-publish-form [name="change_id"]').value = result.change_id;
+  await load();
+});
+document.getElementById('change-publish-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('change-publish-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    change_id: data.get('change_id'),
+    channel: data.get('channel') || 'latest'
+  };
+  status.textContent = 'Publishing';
+  const response = await fetch('/api/changes/publish', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Publish change failed';
+    return;
+  }
+  status.textContent = 'Published ' + result.package_id + '@' + result.version;
+  await load();
+});
 document.getElementById('publish-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = document.getElementById('publish-status');
@@ -832,4 +1144,24 @@ function safeSegment(value, label) {
     throw new Error(`Invalid ${label}: ${value}`);
   }
   return value;
+}
+
+function stringOrDefault(value, fallback) {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
+}
+
+async function writeTextFile(path, text) {
+  await writeFile(path, text.endsWith('\n') ? text : `${text}\n`, 'utf8');
+}
+
+async function pathExists(path) {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
 }

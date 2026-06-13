@@ -85,7 +85,7 @@ fail 0
 
 ## 5. 验证记录
 
-临时 workspace：
+验证 workspace：
 
 ```text
 C:\Users\taos\AppData\Local\Temp\harness-workbench-run-browser-7679add27d4a45e480f47a4fb52325b6
