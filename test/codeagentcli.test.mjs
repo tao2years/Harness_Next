@@ -137,6 +137,28 @@ test('parseCliArgs dispatches supported harness commands', () => {
     uri: 'ccrt://trace/1'
   });
   assert.deepEqual(parseCliArgs([
+    'trace',
+    'import',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'latest',
+    '--provider',
+    'ccrt',
+    '--path',
+    'D:/repo/ccrt.jsonl',
+    '--label',
+    'ccrt run'
+  ]), {
+    command: 'trace',
+    subcommand: 'import',
+    root: 'D:/repo',
+    runId: 'latest',
+    provider: 'ccrt',
+    path: 'D:/repo/ccrt.jsonl',
+    label: 'ccrt run'
+  });
+  assert.deepEqual(parseCliArgs([
     'evidence',
     'command-result',
     '--root',

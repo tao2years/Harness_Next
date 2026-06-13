@@ -430,3 +430,47 @@ fail 0
 ```text
 docs/trace/2026-06-13-recovery-executor.md
 ```
+
+## 14. ccrt Trace Import
+
+本轮补齐 Trace Plane 的首批导入能力。
+
+新增行为：
+
+- `importTraceFile` Runtime API。
+- CLI `trace import`。
+- 支持 JSON、JSONL、`{ traces: [...] }`、`{ records: [...] }`。
+- 导入后生成 `.harness/runs/{run-id}/traces/{trace-id}.json`。
+- 导入后写入 `trace.imported` event。
+- 默认不保存 raw prompt / raw response。
+- raw request / response 只保存 hash。
+
+数据边界：
+
+- ccrt 是 Trace Provider，不是 Runtime truth。
+- Trace 不能替代 Evidence gate。
+- 本轮不引入 SQLite 原生依赖。
+- 直接读取 ccrt SQLite / REST API 留作后续深化。
+
+TDD 覆盖：
+
+- ccrt JSONL 导入。
+- provider / label / source hash / stats 写入。
+- session、agent、protocol、model、request path、response status、tokens 归一化。
+- raw body 不进入 trace bundle。
+- `trace.imported` 事件写入。
+
+验证记录：
+
+```text
+node --test test/trace-import.test.mjs
+tests 1
+pass 1
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-ccrt-trace-import.md
+```

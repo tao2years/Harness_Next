@@ -899,6 +899,216 @@ export async function attachTraceRef({
   return trace;
 }
 
+export async function importTraceFile({
+  root,
+  runId,
+  path,
+  provider = 'ccrt',
+  label = 'trace import'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
+  if (typeof path !== 'string' || path.trim() === '') {
+    throw new Error('Trace import path is required');
+  }
+  const bytes = await readFile(path);
+  const sourceText = bytes.toString('utf8');
+  const sourceHash = sha256BytesHex(bytes);
+  const rows = parseTraceRows(sourceText);
+  if (rows.length === 0) {
+    throw new Error('Trace import contains no records');
+  }
+  const records = rows.map((row) => normalizeTraceRow(row, provider));
+  const traceId = `trace-${sha256Hex({ run_id: resolvedRunId, provider, source_hash: sourceHash }).slice(0, 16)}`;
+  const bundle = {
+    schema_version: 1,
+    trace_id: traceId,
+    run_id: resolvedRunId,
+    provider,
+    label,
+    imported_at: new Date().toISOString(),
+    source: {
+      kind: 'file',
+      path,
+      content_hash: sourceHash
+    },
+    privacy: {
+      raw_payload_stored: false,
+      raw_payload_policy: 'hash_only'
+    },
+    stats: summarizeTraceRecords(records),
+    records
+  };
+  await writeJsonFile(join(runDir, 'traces', `${traceId}.json`), bundle);
+  await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'trace.imported',
+    stage_id: currentStage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    trace_refs: [traceId],
+    result: {
+      status: 'imported',
+      trace_id: traceId,
+      provider,
+      label,
+      record_count: records.length,
+      source_hash: sourceHash
+    }
+  });
+  await writeState(runDir);
+  return {
+    status: 'imported',
+    run_id: resolvedRunId,
+    trace_id: traceId,
+    provider,
+    label,
+    record_count: records.length,
+    source_hash: sourceHash
+  };
+}
+
+function parseTraceRows(text) {
+  const trimmed = stripByteOrderMark(text).trim();
+  if (!trimmed) {
+    return [];
+  }
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+      if (Array.isArray(parsed.traces)) {
+        return parsed.traces;
+      }
+      if (Array.isArray(parsed.records)) {
+        return parsed.records;
+      }
+      return [parsed];
+    } catch {
+      return parseJsonLines(trimmed);
+    }
+  }
+  return parseJsonLines(trimmed);
+}
+
+function parseJsonLines(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+function normalizeTraceRow(row, provider) {
+  const sourceId = stringOrNull(row.id) ?? stringOrNull(row.trace_id);
+  const requestBody = row.request_body ?? row.request?.body ?? row.request;
+  const responseBody = row.response_body ?? row.response?.body ?? row.response;
+  const parsedRequest = parseJsonLike(requestBody);
+  const parsedResponse = parseJsonLike(responseBody);
+  const model =
+    stringOrNull(row.model) ??
+    stringOrNull(parsedResponse.model) ??
+    stringOrNull(parsedRequest.model) ??
+    '';
+  const tokens = {
+    input: numberOrZero(row.tokens_input ?? row.input_tokens ?? usageValue(parsedResponse, 'input_tokens', 'prompt_tokens')),
+    output: numberOrZero(row.tokens_output ?? row.output_tokens ?? usageValue(parsedResponse, 'output_tokens', 'completion_tokens')),
+    cache:
+      numberOrZero(row.tokens_cache) +
+      numberOrZero(usageValue(parsedResponse, 'cache_creation_input_tokens')) +
+      numberOrZero(usageValue(parsedResponse, 'cache_read_input_tokens'))
+  };
+  const rawRecordHash = sha256Hex(row);
+  return {
+    record_id: `tr-${sha256Hex({ provider, source_id: sourceId, raw_record_hash: rawRecordHash }).slice(0, 16)}`,
+    source_id: sourceId,
+    session_id: stringOrNull(row.session_id),
+    agent: stringOrNull(row.agent),
+    protocol: stringOrNull(row.protocol),
+    timestamp: numberOrNull(row.timestamp),
+    model,
+    request: {
+      method: stringOrNull(row.request_method ?? row.request?.method),
+      path: stringOrNull(row.request_path ?? row.request?.path)
+    },
+    response: {
+      status: numberOrNull(row.response_status ?? row.response?.status)
+    },
+    duration_ms: numberOrZero(row.duration_ms),
+    tokens,
+    call: {
+      kind: stringOrNull(row.call_kind) ?? 'unknown',
+      label: stringOrNull(row.call_label) ?? 'Unknown',
+      reason: stringOrNull(row.call_reason) ?? ''
+    },
+    hashes: {
+      raw_record_hash: rawRecordHash,
+      request_body_hash: sha256Hex(normalizeHashInput(requestBody)),
+      response_body_hash: sha256Hex(normalizeHashInput(responseBody))
+    }
+  };
+}
+
+function summarizeTraceRecords(records) {
+  return {
+    record_count: records.length,
+    tokens_input: records.reduce((sum, record) => sum + record.tokens.input, 0),
+    tokens_output: records.reduce((sum, record) => sum + record.tokens.output, 0),
+    tokens_cache: records.reduce((sum, record) => sum + record.tokens.cache, 0),
+    duration_ms: records.reduce((sum, record) => sum + record.duration_ms, 0),
+    sessions: [...new Set(records.map((record) => record.session_id).filter(Boolean))].sort(),
+    agents: [...new Set(records.map((record) => record.agent).filter(Boolean))].sort(),
+    models: [...new Set(records.map((record) => record.model).filter(Boolean))].sort()
+  };
+}
+
+function parseJsonLike(value) {
+  if (typeof value !== 'string') {
+    return value && typeof value === 'object' ? value : {};
+  }
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeHashInput(value) {
+  if (value == null) {
+    return '';
+  }
+  return typeof value === 'string' ? value : value;
+}
+
+function usageValue(body, ...keys) {
+  const usage = body?.usage && typeof body.usage === 'object' ? body.usage : {};
+  for (const key of keys) {
+    if (typeof usage[key] === 'number') {
+      return usage[key];
+    }
+  }
+  return 0;
+}
+
+function stringOrNull(value) {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function numberOrNull(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function numberOrZero(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function stripByteOrderMark(text) {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 function gatesForCurrentStage(packageLock, currentStage) {
   const allGates = packageLock.evidence_contract?.gates ?? packageLock.gates ?? [];
   const gateRefs = packageLock.stage_contracts?.[currentStage]?.gates;

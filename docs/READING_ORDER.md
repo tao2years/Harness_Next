@@ -26,33 +26,36 @@
 8. `docs/trace/2026-06-13-recovery-executor.md`
    Recovery plan 执行器记录。
 
-9. `docs/design/harness-next-product-architecture.md`
+9. `docs/trace/2026-06-13-ccrt-trace-import.md`
+   ccrt trace 导入记录。
+
+10. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档。
 
-10. `docs/implementation/harness-next-delivery-plan.md`
+11. `docs/implementation/harness-next-delivery-plan.md`
    工程实施计划。
 
-11. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+12. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime 集成契约。
 
 ## 支撑材料
 
-12. `docs/research/2026-06-13-open-source-harness-research.md`
+13. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研。
 
-13. `docs/research/2026-06-13-local-reference-analysis.md`
+14. `docs/research/2026-06-13-local-reference-analysis.md`
    本地参考材料分析。
 
-14. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+15. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-15. `docs/context/project-memory.md`
+16. `docs/context/project-memory.md`
    项目长期记忆。
 
 ## 工作区入口
 
-16. `.harness/index.md`
+17. `.harness/index.md`
 
-17. `.harness/specs/design.md`
+18. `.harness/specs/design.md`
 
-18. `.harness/specs/spec.md`
+19. `.harness/specs/spec.md`

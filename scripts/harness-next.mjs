@@ -16,7 +16,8 @@ import {
   recordFileArtifactEvidence,
   advanceRun,
   listEvidence,
-  attachTraceRef
+  attachTraceRef,
+  importTraceFile
 } from '../src/runtime/kernel.mjs';
 
 export function parseCliArgs(argv) {
@@ -204,6 +205,15 @@ export async function runCli(argv = process.argv.slice(2)) {
       uri: args.uri,
       provider: args.provider ?? 'manual',
       label: args.label ?? 'trace'
+    });
+  }
+  if (command === 'trace' && args.subcommand === 'import') {
+    return importTraceFile({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      path: args.path,
+      provider: args.provider ?? 'ccrt',
+      label: args.label ?? 'trace import'
     });
   }
   throw new Error(`Unsupported harness command: ${command}`);
