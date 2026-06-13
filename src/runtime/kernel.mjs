@@ -16,6 +16,7 @@ import { createPolicyDecision } from './policy.mjs';
 import { compileHarnessPackage, defaultSpec } from './assembler.mjs';
 import { pullCcrtTraceRows } from './trace-provider.mjs';
 import { loadAdapterRegistry } from './adapter-registry.mjs';
+import { adapterOutputHash, normalizeAdapterResult } from './adapter-result.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -1004,6 +1005,14 @@ export async function recordAdapterInvocation({
       ...(error ? { error } : {})
     }
   });
+  const normalizedResult = normalizeAdapterResult({
+    adapterId,
+    operation,
+    capability,
+    status,
+    output,
+    error
+  });
   const record = createEvidenceRecord({
     runId: resolvedRunId,
     kind: 'adapter_result',
@@ -1014,7 +1023,8 @@ export async function recordAdapterInvocation({
       operation,
       capability,
       status,
-      output,
+      normalized_result: normalizedResult,
+      output_hash: adapterOutputHash(output),
       ...(error ? { error } : {})
     },
     gateRefs: gateRefsForRequirement(packageLock, currentStage, {

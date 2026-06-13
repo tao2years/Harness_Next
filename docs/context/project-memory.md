@@ -240,12 +240,9 @@ mcp_call: observed
 
 当前仍待深化：
 
-- MCP manifest
-- Git / GitHub manifest
-- CI manifest
-- Human Approval manifest
-- runtime capability invocation
-- adapter result normalization
+- Git / CI / MCP 真实执行器
+- Adapter invocation 与 trace detail 的关联
+- Workbench Evidence 详情展开归一化结果
 
 ## 12. Workbench Adapter Registry 当前边界
 
@@ -287,7 +284,6 @@ human_approval:
 
 - Runtime 统一 Adapter invocation。
 - Adapter invocation 事件账本。
-- Adapter result normalization。
 - Policy / Evidence 与 Adapter result 绑定。
 
 ## 13. Runtime Adapter Invocation 当前边界
@@ -322,12 +318,51 @@ evidence.created
 证据：
 
 - 新增 `adapter_result`。
-- `payload.status == "success"` 时为 `valid`。
+- `payload.normalized_result.status == "success"` 时为 `valid`。
 - 其他状态为 `invalid`。
 - validation 会校验 `adapter.invocation.completed` 上的 `approval_id` 引用。
 
 下一步主线：
 
-- Adapter result normalization schema。
 - MCP / Git / CI 真实执行器。
 - Adapter invocation 与 trace detail 的关联。
+
+## 14. Adapter Result 归一化当前边界
+
+当前 `adapter_result` 已进入统一结果契约：
+
+- Runtime 通过 `normalizeAdapterResult()` 生成 `normalized_result`。
+- Evidence payload 不保存原始 `output`。
+- Evidence payload 保存 `output_hash`，用于追溯原始输出摘要。
+- Evidence validation 读取 `payload.normalized_result.status`。
+- Workbench adapter invoke API 返回归一化结果。
+
+当前 `normalized_result` 字段：
+
+```text
+schema_version
+adapter_id
+operation
+capability
+status
+kind
+summary
+refs[]
+metrics{}
+diagnostics[]
+```
+
+首批归一化类型：
+
+```text
+git_commit
+ci_check
+mcp_call
+human_decision
+```
+
+下一步主线：
+
+- 接入 Git / CI / MCP 真实执行器。
+- 将 Adapter invocation 与 Trace Center 详情定位关联。
+- 在 Workbench Evidence 详情中展开 `normalized_result.refs`、`metrics` 和 `diagnostics`。

@@ -1340,3 +1340,36 @@ fail 0
 ```text
 docs/trace/2026-06-14-runtime-adapter-invocation.md
 ```
+
+## 34. Adapter Result 归一化
+
+本轮把 `adapter_result` 从保存 Adapter 私有输出推进到统一结果契约。
+
+新增行为：
+
+- 新增 `src/runtime/adapter-result.mjs`。
+- Runtime 创建 `adapter_result` evidence 前生成 `normalized_result`。
+- Evidence payload 保存 `output_hash`，不保存原始 `output`。
+- Evidence 校验改为读取 `payload.normalized_result.status`。
+- Workbench adapter invoke 返回归一化结果，避免控制面依赖 Adapter 私有字段。
+- 首批归一化覆盖 `git_commit`、`ci_check`、`mcp_call`、`human_decision`。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs test\workbench.test.mjs
+红灯:
+fail: normalized_result 未生成
+fail: Workbench adapter invoke 返回仍依赖 payload.output
+
+绿灯:
+tests 42
+pass 42
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-adapter-result-normalization.md
+```

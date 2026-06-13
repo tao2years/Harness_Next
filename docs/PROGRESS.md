@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 01:20:00 +08:00
+最后更新：2026-06-14 02:05:04 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation 已形成可运行产品主链；本轮新增 Adapter invocation 的 Runtime API、CLI、Workbench API、adapter_result evidence 和 approval 审计。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation 和 Adapter result 归一化已形成可运行产品主链；本轮新增 `adapter_result` 的统一结果契约、原始输出哈希和 Workbench 输出链路。
 
 ## 1. 当前结论
 
@@ -47,10 +47,11 @@ Design Studio / Design / Spec
 -> Evolution
 -> Adapter Manifest Registry
 -> Runtime Adapter Invocation
+-> Adapter Result 归一化
 -> Workbench Control Plane
 ```
 
-最重要的进展：Adapter 已经不只是 manifest 和 Workbench 展示对象；Runtime 现在可以按 package capability binding 调用 Adapter，经过 Policy / Approval，生成 Adapter invocation 事件和 `adapter_result` evidence。
+最重要的进展：Adapter 已经不只是 manifest 和 Workbench 展示对象；Runtime 现在可以按 package capability binding 调用 Adapter，经过 Policy / Approval，生成 Adapter invocation 事件和 `adapter_result` evidence，并把结果归一化为稳定 schema。
 
 ## 2. 最近 checkpoint
 
@@ -61,22 +62,21 @@ e10c27b feat: add workbench trace center
 3d85ac2 feat: harden package registry governance
 9f1c9a0 feat: add adapter manifest registry
 ab82aba feat: surface adapter registry in workbench
+d558a42 feat: add runtime adapter invocation
 ```
 
 当前待提交主题：
 
 ```text
-Runtime Adapter Invocation
+Adapter Result 归一化
 ```
 
 涉及文件：
 
 ```text
+src/runtime/adapter-result.mjs
 src/runtime/kernel.mjs
 src/runtime/evidence.mjs
-src/runtime/validation.mjs
-scripts/harness-next.mjs
-src/workbench/server.mjs
 test/kernel.test.mjs
 test/workbench.test.mjs
 docs/PROGRESS.md
@@ -84,26 +84,18 @@ docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-runtime-adapter-invocation.md
+docs/trace/2026-06-14-adapter-result-normalization.md
 ```
 
 ## 3. 本轮新增能力
 
-- Runtime 新增 `recordAdapterInvocation()`。
-- CLI 新增 `adapter invoke`。
-- Workbench 新增 `POST /api/adapters/invoke`。
-- Workbench `Adapter Registry` 面板新增 `Invoke Adapter` 表单。
-- Runtime 调用前校验 package capability binding 与 adapter manifest coverage。
-- Runtime 对 Adapter invocation 写入：
-  - `policy.evaluated`
-  - `approval.requested`
-  - `run.blocked`
-  - `action.blocked`
-  - `adapter.invocation.requested`
-  - `adapter.invocation.completed`
-  - `evidence.created`
-- Evidence 新增 `adapter_result` 机器可校验规则。
-- Validation 新增对 `adapter.invocation.completed` 审批引用的审计。
+- 新增 `src/runtime/adapter-result.mjs`。
+- `adapter_result` evidence 新增 `normalized_result`。
+- `adapter_result` evidence 新增 `output_hash`。
+- `adapter_result` evidence 不再保存原始 `output` 字段。
+- Evidence 校验改为读取 `payload.normalized_result.status`。
+- Workbench adapter invoke API 返回归一化结果，控制面不再依赖 Adapter 私有输出字段。
+- 首批归一化覆盖 `git_commit`、`ci_check`、`mcp_call`、`human_decision`。
 
 ## 4. 模块进度
 
@@ -113,7 +105,7 @@ docs/trace/2026-06-14-runtime-adapter-invocation.md
 | 中文文档体系 | 持续维护 | `docs/PROGRESS.md`、`docs/INDEX.md`、`docs/READING_ORDER.md`、`docs/context/project-memory.md` 作为入口。 |
 | Runtime Kernel | 已形成可运行主链 | 支持 run、hash-chained event ledger、checkpoint、evidence、trace、validation、policy、approval、recovery、adapter invocation。 |
 | Event Ledger | 已加固 | 支持 `seq`、`prev_event_hash`、`event_hash` 和文件锁保护。 |
-| Evidence Gate | 已接入主链 | command evidence、file artifact evidence、adapter result evidence、artifact snapshot、drift validation 已接入。 |
+| Evidence Gate | 已接入主链 | command evidence、file artifact evidence、adapter result evidence、artifact snapshot、drift validation 已接入；adapter result 已使用归一化结果契约。 |
 | Policy | 已接入执行链路 | PackageLock `policy_bundle` 已进入 command evidence 和 adapter invocation 链路。 |
 | Approval Broker | 已闭环 | 支持 command 和 adapter invocation 的 approval request、decision、validation 引用校验。 |
 | Stage Transition | 已实现条件语义 | 支持 gate、validation、evidence、all/any/not/always。 |
@@ -126,7 +118,7 @@ docs/trace/2026-06-14-runtime-adapter-invocation.md
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
 | Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Recovery、Evolution、Trace、Adapter Registry、Adapter invoke。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
-| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口，后续接真实外部执行器与结果归一。 |
+| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口和结果归一化契约，后续接真实外部执行器。 |
 
 ## 5. 当前可用入口
 
@@ -178,6 +170,11 @@ node --test test\workbench.test.mjs
 tests 18
 pass 18
 fail 0
+
+node --test test\kernel.test.mjs test\workbench.test.mjs
+tests 42
+pass 42
+fail 0
 ```
 
 本轮提交前已刷新：
@@ -223,16 +220,16 @@ console_errors: []
 14. Package 曾无法发布、解析、安装，已新增本地 Registry 和 InstanceLock 链路。
 15. Workbench 曾只能查看状态，已补齐首批写入动作和 Design Studio。
 16. Adapter 曾只停留在文档概念，已进入 manifest registry、编译期校验、Workbench 审视入口和 Runtime invocation。
+17. `adapter_result` 曾依赖 Adapter 私有输出字段，已改为保存 `normalized_result` 和 `output_hash`。
 
 ## 8. 下一批执行顺序
 
-1. 提交 Runtime Adapter Invocation checkpoint。
-2. 建设 Adapter result normalization schema。
-3. 接入 MCP / Git / CI 的真实执行器。
-4. 将 Adapter invocation 与 Trace Center 的调用定位关联。
-5. 深化 Package promote、多级 scope 解析和递归依赖图校验。
-6. 深化 Recovery checkpoint replay 与 artifact rollback。
-7. 增强 Workbench 的 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作。
+1. 提交 Adapter Result 归一化 checkpoint。
+2. 接入 MCP / Git / CI 的真实执行器。
+3. 将 Adapter invocation 与 Trace Center 的调用定位关联。
+4. 深化 Package promote、多级 scope 解析和递归依赖图校验。
+5. 深化 Recovery checkpoint replay 与 artifact rollback。
+6. 增强 Workbench 的 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作。
 
 ## 9. 阅读顺序
 
@@ -247,13 +244,14 @@ console_errors: []
 7. `docs/trace/2026-06-14-adapter-manifest-registry.md`
 8. `docs/trace/2026-06-14-workbench-adapter-registry.md`
 9. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
-10. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-11. `docs/trace/2026-06-14-workbench-trace-center.md`
-12. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+10. `docs/trace/2026-06-14-adapter-result-normalization.md`
+11. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+12. `docs/trace/2026-06-14-workbench-trace-center.md`
+13. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
-- Runtime Adapter invocation 已形成统一事实链，但真实 MCP / Git / CI 执行器和结果归一仍需继续建设。
+- Runtime Adapter invocation 和结果归一已经形成统一事实链，但真实 MCP / Git / CI 执行器仍需继续建设。
 - Workbench 已进入可操作阶段，但 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作仍需补齐。
 - Trace 已支持 ccrt JSON/JSONL 导入和 SQLite / REST 拉取；Trace Center 当前展示摘要，后续需要补详情定位能力。
 - Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。

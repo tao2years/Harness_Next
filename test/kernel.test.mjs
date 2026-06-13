@@ -260,7 +260,11 @@ test('recordAdapterInvocation records governed adapter result evidence', async (
   assert.equal(evidence.record.validation_status, 'valid');
   assert.equal(evidence.record.payload.adapter_id, 'git');
   assert.equal(evidence.record.payload.operation, 'commit');
-  assert.equal(evidence.record.payload.output.commit_sha, 'abc123');
+  assert.equal(evidence.record.payload.normalized_result.kind, 'git_commit');
+  assert.equal(evidence.record.payload.normalized_result.refs[0].kind, 'commit_sha');
+  assert.equal(evidence.record.payload.normalized_result.refs[0].value, 'abc123');
+  assert.match(evidence.record.payload.output_hash, /^[a-f0-9]{64}$/);
+  assert.equal('output' in evidence.record.payload, false);
   assert.equal(evidence.record.gate_refs[0], 'git-commit');
   assert.equal(requested.result.policy_decision_id, completed.result.policy_decision_id);
   assert.equal(completed.result.invocation_id, evidence.invocation.invocation_id);
@@ -409,7 +413,11 @@ test('adapter invoke CLI records adapter result evidence', async () => {
   const report = await validateRunById({ root, runId: 'latest' });
 
   assert.equal(result.record.kind, 'adapter_result');
-  assert.equal(result.record.payload.output.check, 'unit');
+  assert.equal(result.record.payload.normalized_result.kind, 'ci_check');
+  assert.equal(result.record.payload.normalized_result.summary, 'unit');
+  assert.equal(result.record.payload.normalized_result.status, 'success');
+  assert.equal(result.record.payload.normalized_result.refs[0].kind, 'ci_conclusion');
+  assert.equal(result.record.payload.normalized_result.refs[0].value, 'success');
   assert.equal(report.status, 'pass');
 });
 

@@ -1064,7 +1064,9 @@ test('workbench adapter registry invokes adapters through the runtime api', asyn
     assert.match(app, /name="adapter_id"/);
     assert.equal(invokeResponse.status, 201);
     assert.equal(invoked.record.kind, 'adapter_result');
-    assert.equal(invoked.record.payload.output.check, 'unit');
+    assert.equal(invoked.record.payload.normalized_result.kind, 'ci_check');
+    assert.equal(invoked.record.payload.normalized_result.summary, 'unit');
+    assert.equal(invoked.record.payload.normalized_result.refs[0].value, 'success');
     assert.equal(snapshot.runs[0].evidence_count, 1);
     assert.equal(snapshot.evidence[0].records[0].kind, 'adapter_result');
   } finally {

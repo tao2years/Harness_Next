@@ -73,7 +73,7 @@ export function validateEvidencePayload(kind, payload = {}) {
     return Number.isInteger(payload.exit_code) && payload.exit_code === 0 ? 'valid' : 'invalid';
   }
   if (kind === 'adapter_result') {
-    return payload.status === 'success' ? 'valid' : 'invalid';
+    return payload.normalized_result?.status === 'success' ? 'valid' : 'invalid';
   }
   return 'valid';
 }

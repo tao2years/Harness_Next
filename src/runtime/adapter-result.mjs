@@ -1,0 +1,83 @@
+import { sha256Hex } from '../core/hash.mjs';
+
+export function normalizeAdapterResult({ adapterId, operation, capability, status, output = {}, error = null }) {
+  const base = {
+    schema_version: 1,
+    adapter_id: adapterId,
+    operation,
+    capability,
+    status,
+    kind: `${adapterId}_${operation}`.replace(/[^A-Za-z0-9_-]+/g, '_'),
+    summary: `${adapterId}.${operation} ${status}`,
+    refs: [],
+    metrics: {},
+    diagnostics: []
+  };
+  const normalized = normalizeKnownAdapterResult(base, output);
+  if (error) {
+    normalized.diagnostics.push({
+      level: 'error',
+      message: typeof error.message === 'string' ? error.message : JSON.stringify(error)
+    });
+  }
+  return normalized;
+}
+
+export function adapterOutputHash(output = {}) {
+  return sha256Hex(output);
+}
+
+function normalizeKnownAdapterResult(base, output) {
+  if (base.adapter_id === 'git' && base.operation === 'commit') {
+    return {
+      ...base,
+      kind: 'git_commit',
+      summary: stringOrDefault(output.message, output.commit_sha ?? 'git commit'),
+      refs: [
+        ...(output.commit_sha ? [{ kind: 'commit_sha', value: String(output.commit_sha) }] : []),
+        ...(output.branch ? [{ kind: 'branch', value: String(output.branch) }] : [])
+      ]
+    };
+  }
+  if (base.adapter_id === 'ci' && base.operation === 'run_check') {
+    return {
+      ...base,
+      kind: 'ci_check',
+      summary: stringOrDefault(output.check, 'ci check'),
+      refs: [
+        ...(output.conclusion ? [{ kind: 'ci_conclusion', value: String(output.conclusion) }] : []),
+        ...(output.url ? [{ kind: 'external_url', value: String(output.url) }] : [])
+      ],
+      metrics: {
+        ...(Number.isFinite(output.duration_ms) ? { duration_ms: output.duration_ms } : {})
+      }
+    };
+  }
+  if (base.adapter_id === 'mcp') {
+    return {
+      ...base,
+      kind: 'mcp_call',
+      summary: stringOrDefault(output.tool ?? output.resource, 'mcp call'),
+      refs: [
+        ...(output.tool ? [{ kind: 'mcp_tool', value: String(output.tool) }] : []),
+        ...(output.resource ? [{ kind: 'mcp_resource', value: String(output.resource) }] : [])
+      ]
+    };
+  }
+  if (base.adapter_id === 'human_approval') {
+    return {
+      ...base,
+      kind: 'human_decision',
+      summary: stringOrDefault(output.decision, 'human decision'),
+      refs: [
+        ...(output.decision ? [{ kind: 'decision', value: String(output.decision) }] : []),
+        ...(output.approver ? [{ kind: 'approver', value: String(output.approver) }] : [])
+      ]
+    };
+  }
+  return base;
+}
+
+function stringOrDefault(value, fallback) {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : String(fallback);
+}
