@@ -87,12 +87,14 @@ c2f8b32 feat: execute adapters from workbench
 057f57a feat: correlate adapter traces by record
 6da080e docs: sync harness progress checkpoint
 14734ee feat: resolve package dependency graphs
+e7cb73d docs: sync package registry progress
+725dc3e feat: promote packages across scopes
 ```
 
 当前待提交主题：
 
 ```text
-Package Registry promote 与多级 scope resolution
+Dependency Graph Policy Validation
 ```
 
 涉及文件：
