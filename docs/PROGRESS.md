@@ -7,6 +7,7 @@
 最近关键 checkpoint：
 
 ```text
+feat: add workbench snapshot surface
 feat: install packages from registry
 feat: govern package registry versions
 feat: add local package registry
@@ -23,7 +24,7 @@ b873191 feat: snapshot file artifact evidence
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、本地 Package Registry 发布/解析/治理/安装链路、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义、Recovery plan 的首批机器执行闭环，以及 ccrt trace 导出的 hash-only 导入链路。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、本地 Package Registry 发布/解析/治理/安装链路、Workbench 首批只读界面、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义、Recovery plan 的首批机器执行闭环，以及 ccrt trace 导出的 hash-only 导入链路。
 
 已经跑通的核心链路：
 
@@ -52,7 +53,7 @@ Design / Spec 文件
 尚未完成的成品化能力：
 
 ```text
-Workbench UI
+Workbench UI 操作面深化
 Package Registry 签名 / 依赖兼容 / promote / 多级 scope 深化
 多 Adapter Runtime
 ccrt SQLite / REST Trace 拉取
@@ -82,7 +83,7 @@ Evolution 沉淀与晋升治理
 | CodeAgentCLI Adapter | 已完成首批真实宿主验证 | 插件 manifest、slash command、hook bridge、host event append、state projection、外部目录 E2E 已验证。 |
 | MOCO Dogfood | 已完成首批多阶段验证 | 已在 MOCO 副本生成真实 `.harness/`，完成 design evidence、stage advance、`mvn test` command evidence、validation pass 和 run completed。 |
 | Assembler | 已完成首批产品化实现 | 新增 `src/runtime/assembler.mjs`，可将多阶段 Spec 编译为稳定 PackageLock，输出 runtime plan、stage contracts、capability plan、policy bundle、evidence contract、checkpoint/recovery/trace/evolution plan。 |
-| Workbench UI | 未开始 | 还没有产品界面。 |
+| Workbench UI | 已完成首批只读界面 | 新增 Workbench snapshot model、本地 HTTP server、`/api/snapshot`、浏览器首屏；当前可查看 packages、instances、runs 和 latest run。Design Studio、Package install 表单、Run Console 操作、Evidence Browser、Recovery Center、Evolution Inbox 尚未完成。 |
 | Package Registry | 已完成首批本地治理与安装链路 | 支持 `package publish`、`package resolve`、`package list`、`package deprecate`、`package rollback`、`package pin/unpin`、`package check-compatibility`、`package install`；生成 version record、channel record、pin record 和带 `registry_ref` 的 InstanceLock；同一 package id/version 不允许被不同 package hash 覆盖；deprecated 默认不可解析/不可安装；publish 不能暗中回拨 channel；resolve 会校验 PackageLock 漂移；`run start --instance-lock` 可从 InstanceLock 找回冻结 PackageLock。签名、依赖兼容、promote、多级 scope、install event ledger 和 registry-owned copy 尚未完成。 |
 | 多 Adapter Runtime | 未开始 | MCP/Git/CI/Human Approval 等 Adapter 尚未实现。 |
 | Evolution Governance | 未开始 | lessons candidate、review、promotion 尚未实现。 |
@@ -108,6 +109,10 @@ Evolution 沉淀与晋升治理
 - `test/kernel.test.mjs`：新增 approval drift validation 和 recovery execution 测试，覆盖审批文件漂移、补证据后恢复验证和恢复事件记录。
 - `test/trace-import.test.mjs`：新增 ccrt JSONL trace import 测试，覆盖 hash-only raw payload 策略、token stats 和 `trace.imported`。
 - `test/package-registry.test.mjs`：新增 Package Registry 测试，覆盖发布、latest 解析、列表、同版本 hash 漂移拒绝、deprecate 默认拒绝解析、rollback、scope pin/unpin、compatibility check、禁止 publish 暗中回拨 channel、resolve 时 PackageLock 漂移拒绝、package install 创建 registry-backed Instance、deprecated/incompatible package 安装拒绝。
+- `src/workbench/model.mjs`：新增 Workbench snapshot 聚合，读取 packages、instances、runs 和 latest run。
+- `src/workbench/server.mjs`：新增本地 Workbench server、`/api/snapshot` 和首批只读界面。
+- `scripts/workbench-server.mjs`：新增 Workbench 启动脚本。
+- `test/workbench.test.mjs`：新增 Workbench snapshot、server、package script 测试。
 
 ## 4. 已落地代码入口
 
@@ -175,6 +180,7 @@ node scripts/harness-next.mjs evidence command-result --root <repo> --run-id lat
 node scripts/harness-next.mjs evidence list --root <repo> --run-id latest
 node scripts/harness-next.mjs trace attach --root <repo> --run-id latest --uri <trace-uri>
 node scripts/harness-next.mjs trace import --root <repo> --run-id latest --provider ccrt --path <trace.jsonl> --label <label>
+npm run workbench -- --root <repo> --host 127.0.0.1 --port 4788
 ```
 
 本机 CodeAgentCLI：
@@ -197,8 +203,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 80
-pass 80
+tests 83
+pass 83
 fail 0
 ```
 
@@ -356,6 +362,9 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 21. Registry 解析结果无法直接安装为 Instance，Workbench 后续只能绕过 Registry 传 package lock path。
     处理：新增 `package install` 和 `installPackage`；安装前执行兼容性检查；InstanceLock 记录 `registry_ref` 和 `compatibility`；`run start --instance-lock` 可从 InstanceLock 找回冻结 PackageLock。
 
+22. Workbench UI 完全缺失，用户只能通过 CLI、JSON 和 Markdown 观察系统。
+    处理：新增 Workbench snapshot model、本地 HTTP server、`/api/snapshot`、首批只读界面和浏览器验证；当前可查看 Package Registry、Instances、Runs、Latest Run。
+
 ## 8. 下一批交付优先级
 
 1. CodeAgentCLI + ccrt MOCO Dogfood：让真实宿主和 trace provider 参与 MOCO run。
@@ -363,7 +372,7 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 3. Assembler 深化：补齐 manifest、template/rule/policy resolution、adapter manifest coverage、input/output/artifact 数据流校验。
 4. Recovery 深化：从补证据后 rerun validation 扩展到 checkpoint replay、artifact rollback 和审批保护。
 5. ccrt Trace Adapter 深化：从 JSON/JSONL 导入扩展到 SQLite / REST API session 拉取，并接入真实 MOCO dogfood。
-6. Workbench UI：建设 Design Studio、Instance Console、Run Console、Evidence Browser、Recovery Center、Evolution Inbox。
+6. Workbench UI：从只读界面深化到 Design Studio、Package install 表单、Instance Console、Run Console、Evidence Browser、Recovery Center、Evolution Inbox。
 7. Package Registry 深化：建设签名、依赖兼容、promote、多级 scope 解析、registry-owned PackageLock copy。
 
 ## 9. 阅读顺序
@@ -382,13 +391,14 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 10. `docs/trace/2026-06-13-package-registry.md`
 11. `docs/trace/2026-06-13-package-registry-governance.md`
 12. `docs/trace/2026-06-13-package-registry-install.md`
-13. `docs/design/harness-next-product-architecture.md`
-14. `docs/implementation/harness-next-delivery-plan.md`
-15. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-16. `docs/context/project-memory.md`
-17. `.harness/runs/dev-20260613/artifacts/validation.md`
-18. `.harness/runs/dev-20260613/reports/validation.json`
-19. `.harness/runs/dev-20260613/events.jsonl`
+13. `docs/trace/2026-06-13-workbench-first-surface.md`
+14. `docs/design/harness-next-product-architecture.md`
+15. `docs/implementation/harness-next-delivery-plan.md`
+16. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+17. `docs/context/project-memory.md`
+18. `.harness/runs/dev-20260613/artifacts/validation.md`
+19. `.harness/runs/dev-20260613/reports/validation.json`
+20. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 
@@ -398,4 +408,5 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 - 当前 recovery 已有补证据后 rerun validation 执行器，但还没有 checkpoint replay / artifact rollback。
 - 当前 trace 已支持 ccrt JSON/JSONL 导入，但尚未直接读取 ccrt SQLite / REST API。
 - 当前 package / instance schema 尚未冻结，Assembler 还缺 manifest、签名、template/rule/policy resolution。
-- 当前没有 Workbench UI；Package Registry 仍缺签名、依赖兼容、promote、多级 scope 解析、install event ledger 和 registry-owned PackageLock copy。
+- 当前 Workbench 是首批只读界面；尚缺 Design Studio、Package install 表单、Run Console 操作、Evidence Browser、Recovery Center、Evolution Inbox。
+- Package Registry 仍缺签名、依赖兼容、promote、多级 scope 解析、install event ledger 和 registry-owned PackageLock copy。

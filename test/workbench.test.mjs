@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { compilePackage } from '../src/runtime/kernel.mjs';
+import { runCli } from '../scripts/harness-next.mjs';
+import { buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
+import { createWorkbenchServer } from '../src/workbench/server.mjs';
+
+test('workbench snapshot summarizes registry packages instances and runs from harness facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-snapshot-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-flow',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [{ stage_id: 'design', gates: ['design-doc'] }],
+      gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-flow',
+    '--version',
+    'latest',
+    '--runtime-schema-version',
+    '1',
+    '--request',
+    'design workbench flow'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-workbench',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'design workbench flow'
+  ]);
+
+  const snapshot = await buildWorkbenchSnapshot({ root });
+
+  assert.equal(snapshot.workspace.root, root);
+  assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+  assert.equal(snapshot.packages[0].latest, '1.0.0');
+  assert.equal(snapshot.packages[0].versions[0].status, 'published');
+  assert.equal(snapshot.instances[0].instance_id, installed.instanceId);
+  assert.equal(snapshot.instances[0].package_ref.package_id, 'workbench-flow');
+  assert.equal(snapshot.instances[0].registry_ref.resolved_version, '1.0.0');
+  assert.equal(snapshot.runs[0].run_id, 'run-workbench');
+  assert.equal(snapshot.runs[0].status, 'running');
+  assert.equal(snapshot.runs[0].current_stage, 'design');
+  assert.equal(snapshot.latest_run.run_id, 'run-workbench');
+});
+
+test('workbench server serves the app shell and snapshot api', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-server-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-flow',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const appResponse = await fetch(`http://127.0.0.1:${port}/`);
+    const app = await appResponse.text();
+    const snapshotResponse = await fetch(`http://127.0.0.1:${port}/api/snapshot`);
+    const snapshot = await snapshotResponse.json();
+
+    assert.equal(appResponse.status, 200);
+    assert.match(app, /Harness_Next Workbench/);
+    assert.match(app, /api\/snapshot/);
+    assert.equal(snapshotResponse.status, 200);
+    assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+  } finally {
+    await close(server);
+  }
+});
+
+test('package scripts expose the workbench server command', async () => {
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+
+  assert.equal(pkg.scripts.workbench, 'node scripts/workbench-server.mjs');
+});
+
+function listen(server) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+}
+
+function close(server) {
+  return new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}

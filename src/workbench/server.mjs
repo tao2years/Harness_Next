@@ -1,0 +1,324 @@
+import { createServer } from 'node:http';
+import { buildWorkbenchSnapshot } from './model.mjs';
+
+export function createWorkbenchServer({ root }) {
+  return createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, 'http://127.0.0.1');
+      if (request.method !== 'GET') {
+        sendText(response, 405, 'Method not allowed');
+        return;
+      }
+      if (url.pathname === '/') {
+        sendHtml(response, appHtml());
+        return;
+      }
+      if (url.pathname === '/styles.css') {
+        sendCss(response, appCss());
+        return;
+      }
+      if (url.pathname === '/app.js') {
+        sendJs(response, appJs());
+        return;
+      }
+      if (url.pathname === '/api/snapshot') {
+        sendJson(response, 200, await buildWorkbenchSnapshot({ root }));
+        return;
+      }
+      sendText(response, 404, 'Not found');
+    } catch (error) {
+      sendJson(response, 500, {
+        error: error.message,
+        stack: process.env.NODE_ENV === 'test' ? error.stack : undefined
+      });
+    }
+  });
+}
+
+function appHtml() {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harness_Next Workbench</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-snapshot-path="/api/snapshot">
+  <header class="topbar">
+    <div class="brand-mark" aria-hidden="true">HN</div>
+    <div>
+      <h1>Harness_Next Workbench</h1>
+      <p id="workspace-root">Loading workspace</p>
+    </div>
+    <button id="refresh" class="icon-button" type="button" title="刷新数据" aria-label="刷新数据">↻</button>
+  </header>
+
+  <main class="layout">
+    <section class="summary-band" aria-label="运行总览">
+      <div class="metric"><span id="package-count">0</span><small>Packages</small></div>
+      <div class="metric"><span id="instance-count">0</span><small>Instances</small></div>
+      <div class="metric"><span id="run-count">0</span><small>Runs</small></div>
+      <div class="metric"><span id="latest-run">none</span><small>Latest Run</small></div>
+    </section>
+
+    <section class="grid">
+      <div class="panel">
+        <div class="panel-title"><h2>Package Registry</h2></div>
+        <div id="packages" class="stack"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>Instances</h2></div>
+        <div id="instances" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Runs</h2></div>
+        <div id="runs" class="run-table"></div>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>`;
+}
+
+function appCss() {
+  return `:root {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --ink: #17202a;
+  --muted: #5d6776;
+  --line: #d9dee7;
+  --panel: #ffffff;
+  --green: #176b53;
+  --blue: #2458a6;
+  --amber: #91610a;
+  --red: #a33b32;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.topbar {
+  min-height: 72px;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line);
+  background: #ffffff;
+}
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #aeb7c5;
+  background: #17202a;
+  color: #ffffff;
+  font-weight: 700;
+  border-radius: 8px;
+}
+h1, h2, p { margin: 0; }
+h1 { font-size: 18px; letter-spacing: 0; }
+h2 { font-size: 15px; letter-spacing: 0; }
+.topbar p { margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
+.icon-button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fdfefe;
+  color: var(--ink);
+  font-size: 20px;
+  cursor: pointer;
+}
+.layout {
+  width: min(1280px, 100%);
+  margin: 0 auto;
+  padding: 18px 22px 28px;
+}
+.summary-band {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+.metric {
+  min-height: 74px;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 12px;
+  background: #ffffff;
+}
+.metric span { font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.metric small { color: var(--muted); }
+.grid {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.panel {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.panel.wide { grid-column: 1 / -1; }
+.panel-title {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.stack { display: grid; gap: 10px; padding: 12px; }
+.item-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.item-head { display: flex; justify-content: space-between; gap: 10px; }
+.item-title { font-weight: 700; overflow-wrap: anywhere; }
+.muted { color: var(--muted); overflow-wrap: anywhere; }
+.badge {
+  min-width: 72px;
+  text-align: center;
+  align-self: start;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.badge.running { color: var(--blue); border-color: #9bb2dc; background: #eef4ff; }
+.badge.blocked, .badge.deprecated { color: var(--red); border-color: #ddb0aa; background: #fff1ef; }
+.badge.published, .badge.completed { color: var(--green); border-color: #9fcbbc; background: #edf8f4; }
+.badge.unknown { color: var(--amber); border-color: #dbc28c; background: #fff8e8; }
+.run-table { display: grid; padding: 12px; gap: 1px; background: var(--line); }
+.run-row {
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 110px 140px minmax(180px, 1.2fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  background: #ffffff;
+}
+.empty {
+  color: var(--muted);
+  padding: 14px;
+}
+@media (max-width: 760px) {
+  .topbar { padding: 12px; grid-template-columns: 40px minmax(0, 1fr) 36px; }
+  .layout { padding: 12px; }
+  .summary-band, .grid { grid-template-columns: 1fr; }
+  .panel.wide { grid-column: auto; }
+  .run-row { grid-template-columns: 1fr; gap: 4px; }
+}`;
+}
+
+function appJs() {
+  return `const state = { snapshot: null };
+
+async function load() {
+  const response = await fetch('/api/snapshot');
+  state.snapshot = await response.json();
+  render(state.snapshot);
+}
+
+function render(snapshot) {
+  document.getElementById('workspace-root').textContent = snapshot.workspace.root;
+  document.getElementById('package-count').textContent = snapshot.packages.length;
+  document.getElementById('instance-count').textContent = snapshot.instances.length;
+  document.getElementById('run-count').textContent = snapshot.runs.length;
+  document.getElementById('latest-run').textContent = snapshot.latest_run?.run_id ?? 'none';
+  renderPackages(snapshot.packages);
+  renderInstances(snapshot.instances);
+  renderRuns(snapshot.runs);
+}
+
+function renderPackages(packages) {
+  const target = document.getElementById('packages');
+  if (packages.length === 0) {
+    target.innerHTML = '<div class="empty">No packages published</div>';
+    return;
+  }
+  target.innerHTML = packages.map((pkg) => {
+    const versions = pkg.versions.map((version) => '<span class="badge ' + className(version.status) + '">' + escapeHtml(version.version) + ' ' + escapeHtml(version.status) + '</span>').join(' ');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(pkg.package_id) + '</div><div class="muted">latest: ' + escapeHtml(pkg.latest ?? 'none') + '</div></div><span class="badge published">' + pkg.versions.length + ' versions</span></div><div>' + versions + '</div></article>';
+  }).join('');
+}
+
+function renderInstances(instances) {
+  const target = document.getElementById('instances');
+  if (instances.length === 0) {
+    target.innerHTML = '<div class="empty">No instances installed</div>';
+    return;
+  }
+  target.innerHTML = instances.map((instance) => {
+    const registry = instance.registry_ref ? instance.registry_ref.package_id + '@' + instance.registry_ref.resolved_version : 'direct package lock';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? 'compatible' : 'unchecked') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div></article>';
+  }).join('');
+}
+
+function renderRuns(runs) {
+  const target = document.getElementById('runs');
+  if (runs.length === 0) {
+    target.innerHTML = '<div class="empty">No runs yet</div>';
+    return;
+  }
+  target.innerHTML = runs.map((run) => {
+    const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : 'unknown package';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + '</span></div>';
+  }).join('');
+}
+
+function className(value) {
+  return String(value ?? 'unknown').replace(/[^a-z0-9_-]+/gi, '-').toLowerCase();
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+
+document.getElementById('refresh').addEventListener('click', load);
+load().catch((error) => {
+  document.body.innerHTML = '<main class="layout"><div class="panel"><div class="empty">' + escapeHtml(error.message) + '</div></div></main>';
+});`;
+}
+
+function sendHtml(response, body) {
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  response.end(body);
+}
+
+function sendCss(response, body) {
+  response.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+  response.end(body);
+}
+
+function sendJs(response, body) {
+  response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+  response.end(body);
+}
+
+function sendJson(response, status, body) {
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  response.end(`${JSON.stringify(body, null, 2)}\n`);
+}
+
+function sendText(response, status, body) {
+  response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+  response.end(body);
+}

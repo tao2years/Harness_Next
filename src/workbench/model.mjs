@@ -1,0 +1,90 @@
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readJsonFile } from '../core/fs.mjs';
+import { listPackages } from '../runtime/kernel.mjs';
+
+export async function buildWorkbenchSnapshot({ root }) {
+  const harnessRoot = join(root, '.harness');
+  const packageSummary = await listPackages({ root });
+  const instances = await readInstances(harnessRoot);
+  const runs = await readRuns(harnessRoot);
+  const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
+
+  return {
+    schema_version: 1,
+    generated_at: new Date().toISOString(),
+    workspace: {
+      root,
+      harness_root: harnessRoot
+    },
+    packages: packageSummary.packages,
+    instances,
+    runs,
+    latest_run: latestRun
+      ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
+      : null
+  };
+}
+
+async function readInstances(harnessRoot) {
+  const instanceIds = await listDirNames(join(harnessRoot, 'instances'));
+  const instances = [];
+  for (const instanceId of instanceIds) {
+    const lock = await readJsonFile(join(harnessRoot, 'instances', instanceId, 'instance.lock.json'), null);
+    if (!lock) {
+      continue;
+    }
+    instances.push({
+      instance_id: lock.instance_id,
+      instance_hash: lock.instance_hash,
+      package_hash: lock.package_hash,
+      package_ref: lock.package_ref,
+      package_lock_path: lock.package_lock_path ?? null,
+      registry_ref: lock.registry_ref ?? null,
+      compatibility: lock.compatibility ?? null,
+      request: lock.request,
+      environment: lock.environment,
+      actors: lock.actors ?? [],
+      approvers: lock.approvers ?? []
+    });
+  }
+  return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
+}
+
+async function readRuns(harnessRoot) {
+  const runIds = await listDirNames(join(harnessRoot, 'runs'));
+  const runs = [];
+  for (const runId of runIds) {
+    const run = await readJsonFile(join(harnessRoot, 'runs', runId, 'run.json'), null);
+    const state = await readJsonFile(join(harnessRoot, 'runs', runId, 'state.json'), null);
+    const instance = await readJsonFile(join(harnessRoot, 'runs', runId, 'instance.lock.json'), null);
+    const packageLock = await readJsonFile(join(harnessRoot, 'runs', runId, 'package.lock.json'), null);
+    runs.push({
+      run_id: runId,
+      request: run?.request ?? null,
+      status: state?.status ?? 'unknown',
+      current_stage: state?.current_stage ?? null,
+      blocked_reason: state?.blocked_reason ?? null,
+      event_count: state?.event_count ?? 0,
+      package_hash: run?.package_hash ?? packageLock?.package_hash ?? null,
+      package_ref: instance?.package_ref ?? null,
+      instance_hash: run?.instance_hash ?? instance?.instance_hash ?? null,
+      registry_ref: instance?.registry_ref ?? null
+    });
+  }
+  return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function listDirNames(path) {
+  try {
+    return (await readdir(path, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}

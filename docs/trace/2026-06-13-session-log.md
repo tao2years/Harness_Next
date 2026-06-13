@@ -616,3 +616,58 @@ fail 0
 ```text
 docs/trace/2026-06-13-package-registry-install.md
 ```
+
+## 18. Workbench 首批只读界面
+
+本轮补齐 Workbench 的第一条浏览器可用链路。
+
+新增行为：
+
+- `buildWorkbenchSnapshot`。
+- `createWorkbenchServer`。
+- `scripts/workbench-server.mjs`。
+- `npm run workbench`。
+- `/api/snapshot`。
+- 浏览器首屏展示 packages / instances / runs / latest run。
+
+Workbench 数据边界：
+
+- 只读取 `.harness/` 事实。
+- 不创建新的事实源。
+- Package 数据来自 Registry。
+- Instance 数据来自 InstanceLock。
+- Run 数据来自 run.json、state.json、package.lock.json、instance.lock.json。
+
+TDD 覆盖：
+
+- Workbench snapshot 聚合 packages / instances / runs。
+- Workbench server 提供 app shell 和 snapshot API。
+- package script 暴露 Workbench server 命令。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 3
+pass 3
+fail 0
+```
+
+浏览器验证：
+
+```text
+url: http://127.0.0.1:4788/
+title: Harness_Next Workbench
+workspace: D:\harness_repos\Harness_Next
+packages: 0
+instances: 1
+runs: 3
+latest_run: dev-20260613
+console_errors: []
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-first-surface.md
+```
