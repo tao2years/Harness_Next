@@ -78,6 +78,9 @@ export function parseCliArgs(argv) {
     } else if (token === '--output-json') {
       parsed.outputJson = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--input-json') {
+      parsed.inputJson = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--error-json') {
       parsed.errorJson = requireOptionValue(args, index, token);
       index += 1;
@@ -172,6 +175,8 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--execute') {
       parsed.execute = true;
+    } else if (token === '--execute-adapter') {
+      parsed.executeAdapter = true;
     } else {
       throw new Error(`Unknown argument: ${token}`);
     }
@@ -335,7 +340,9 @@ export async function runCli(argv = process.argv.slice(2)) {
       subject: args.subject,
       status: args.status,
       output: args.outputJson ? JSON.parse(args.outputJson) : {},
-      error: args.errorJson ? JSON.parse(args.errorJson) : null
+      error: args.errorJson ? JSON.parse(args.errorJson) : null,
+      executeAdapter: args.executeAdapter ?? false,
+      input: args.inputJson ? JSON.parse(args.inputJson) : {}
     });
   }
   if (command === 'approval' && args.subcommand === 'decide') {

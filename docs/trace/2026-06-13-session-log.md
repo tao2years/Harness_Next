@@ -1373,3 +1373,40 @@ fail 0
 ```text
 docs/trace/2026-06-14-adapter-result-normalization.md
 ```
+
+## 35. Git Adapter 真实执行器
+
+本轮把 Adapter invocation 从“调用方提供结果”推进到“Runtime 真实执行 Adapter 并生成 evidence”。
+
+新增行为：
+
+- 新增 `src/runtime/adapter-executor.mjs`。
+- CLI `adapter invoke` 新增 `--execute-adapter`。
+- CLI `adapter invoke` 新增 `--input-json`。
+- Runtime `recordAdapterInvocation()` 支持执行 Adapter 后再写 `adapter.invocation.completed` 和 `adapter_result`。
+- 首批真实执行器覆盖 `git.commit`。
+- `git.commit` evidence 中写入真实 `commit_sha` 和 `branch`。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI can execute a real git commit adapter"
+红灯:
+fail: Unknown argument: --execute-adapter
+
+绿灯:
+tests 25
+pass 25
+fail 0
+
+node --test test\kernel.test.mjs
+tests 25
+pass 25
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-git-adapter-executor.md
+```

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import {
   initWorkspace,
   compilePackage,
@@ -18,6 +20,8 @@ import {
 } from '../src/runtime/kernel.mjs';
 import { readEvents } from '../src/runtime/events.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
+
+const execFileAsync = promisify(execFile);
 
 test('initWorkspace creates Harness project directories', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-init-'));
@@ -418,6 +422,93 @@ test('adapter invoke CLI records adapter result evidence', async () => {
   assert.equal(result.record.payload.normalized_result.status, 'success');
   assert.equal(result.record.payload.normalized_result.refs[0].kind, 'ci_conclusion');
   assert.equal(result.record.payload.normalized_result.refs[0].value, 'success');
+  assert.equal(report.status, 'pass');
+});
+
+test('adapter invoke CLI can execute a real git commit adapter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-git-adapter-exec-'));
+  await execFileAsync('git', ['init'], { cwd: root });
+  await execFileAsync('git', ['config', 'user.email', 'harness@example.invalid'], { cwd: root });
+  await execFileAsync('git', ['config', 'user.name', 'Harness Runtime'], { cwd: root });
+  await writeFile(join(root, 'README.md'), '# Harness Git Adapter\n', 'utf8');
+
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'git-adapter-execute-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['git-commit'],
+          capabilities: ['git.commit']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'git-commit',
+          required_evidence: [{ kind: 'adapter_result', subject: 'git commit' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'git.commit',
+          adapter_id: 'git',
+          operation: 'commit',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'git.commit',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'git adapter execution validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'git adapter execution validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'git',
+    '--operation',
+    'commit',
+    '--capability',
+    'git.commit',
+    '--subject',
+    'git commit',
+    '--execute-adapter',
+    '--input-json',
+    '{"message":"harness managed commit"}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+  const gitHead = (await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout.trim();
+
+  assert.equal(result.status, 'valid');
+  assert.equal(result.record.payload.normalized_result.kind, 'git_commit');
+  assert.equal(result.record.payload.normalized_result.refs[0].value, gitHead);
+  assert.equal(result.record.payload.normalized_result.summary, 'harness managed commit');
   assert.equal(report.status, 'pass');
 });
 

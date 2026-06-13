@@ -17,6 +17,7 @@ import { compileHarnessPackage, defaultSpec } from './assembler.mjs';
 import { pullCcrtTraceRows } from './trace-provider.mjs';
 import { loadAdapterRegistry } from './adapter-registry.mjs';
 import { adapterOutputHash, normalizeAdapterResult } from './adapter-result.mjs';
+import { executeAdapterOperation } from './adapter-executor.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -833,7 +834,9 @@ export async function recordAdapterInvocation({
   subject,
   status,
   output = {},
-  error = null
+  error = null,
+  executeAdapter = false,
+  input = {}
 }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
@@ -959,6 +962,21 @@ export async function recordAdapterInvocation({
     };
   }
 
+  let finalStatus = status;
+  let finalOutput = output;
+  let finalError = error;
+  if (executeAdapter) {
+    const executed = await executeAdapterOperation({
+      root,
+      adapterId,
+      operation,
+      input
+    });
+    finalStatus = executed.status;
+    finalOutput = executed.output;
+    finalError = executed.error;
+  }
+
   const invocation = createAdapterInvocationRecord({
     runId: resolvedRunId,
     stageId: currentStage,
@@ -966,9 +984,9 @@ export async function recordAdapterInvocation({
     operation,
     capability,
     subject,
-    status,
-    output,
-    error
+    status: finalStatus,
+    output: finalOutput,
+    error: finalError
   });
   const requested = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
@@ -993,7 +1011,7 @@ export async function recordAdapterInvocation({
     actor: { actor_id: adapterId, actor_type: adapter.kind ?? 'adapter' },
     policy_decision_id: policy.policy_decision_id,
     result: {
-      status,
+      status: finalStatus,
       invocation_id: invocation.invocation_id,
       adapter_id: adapterId,
       operation,
@@ -1002,16 +1020,16 @@ export async function recordAdapterInvocation({
       requested_event_hash: requested.event_hash,
       policy_decision_id: policy.policy_decision_id,
       ...(approval?.status === 'approved' ? { approval_id: approval.approval_id } : {}),
-      ...(error ? { error } : {})
+      ...(finalError ? { error: finalError } : {})
     }
   });
   const normalizedResult = normalizeAdapterResult({
     adapterId,
     operation,
     capability,
-    status,
-    output,
-    error
+    status: finalStatus,
+    output: finalOutput,
+    error: finalError
   });
   const record = createEvidenceRecord({
     runId: resolvedRunId,
@@ -1022,10 +1040,10 @@ export async function recordAdapterInvocation({
       adapter_id: adapterId,
       operation,
       capability,
-      status,
+      status: finalStatus,
       normalized_result: normalizedResult,
-      output_hash: adapterOutputHash(output),
-      ...(error ? { error } : {})
+      output_hash: adapterOutputHash(finalOutput),
+      ...(finalError ? { error: finalError } : {})
     },
     gateRefs: gateRefsForRequirement(packageLock, currentStage, {
       kind: 'adapter_result',

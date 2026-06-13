@@ -324,7 +324,7 @@ evidence.created
 
 下一步主线：
 
-- MCP / Git / CI 真实执行器。
+- CI / MCP / Human Approval 真实执行器。
 - Adapter invocation 与 trace detail 的关联。
 
 ## 14. Adapter Result 归一化当前边界
@@ -363,6 +363,41 @@ human_decision
 
 下一步主线：
 
-- 接入 Git / CI / MCP 真实执行器。
+- 接入 CI / MCP / Human Approval 真实执行器。
 - 将 Adapter invocation 与 Trace Center 详情定位关联。
 - 在 Workbench Evidence 详情中展开 `normalized_result.refs`、`metrics` 和 `diagnostics`。
+
+## 15. Git Adapter 真实执行器当前边界
+
+当前 Runtime 已能真实执行首个 Adapter operation：
+
+- CLI：`adapter invoke --execute-adapter --input-json <json>`。
+- Runtime：`recordAdapterInvocation()` 在 policy / approval 通过后调用 `executeAdapterOperation()`。
+- Executor：`src/runtime/adapter-executor.mjs`。
+- 首批 operation：`git.commit`。
+
+`git.commit` 当前行为：
+
+```text
+git add -A
+git commit -m <message>
+git rev-parse HEAD
+git rev-parse --abbrev-ref HEAD
+```
+
+执行结果会进入 `adapter_result`：
+
+- `normalized_result.kind = git_commit`
+- `normalized_result.refs[]` 包含 `commit_sha` 和 `branch`
+- `normalized_result.summary` 使用 commit message
+- `output_hash` 保存原始执行输出摘要
+
+当前仍待深化：
+
+- `git.diff`
+- `git.branch`
+- `ci.run_check`
+- `ci.fetch_logs`
+- `mcp.invoke`
+- `mcp.read_resource`
+- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
