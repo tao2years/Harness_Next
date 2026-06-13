@@ -7,12 +7,15 @@ import {
   advanceRun,
   compilePackage,
   executeRecovery,
+  extractEvolutionCandidates,
   installPackage,
   initWorkspace,
+  promoteEvolutionCandidate,
   publishPackage,
   recordCommandEvidence,
   recordFileArtifactEvidence,
   recoverRun,
+  reviewEvolutionCandidate,
   startRun,
   validateRunById
 } from '../runtime/kernel.mjs';
@@ -154,6 +157,51 @@ export function createWorkbenchServer({ root }) {
           ? await executeRecovery({ root, runId: body.run_id ?? 'latest' })
           : await recoverRun({ root, runId: body.run_id ?? 'latest' });
         sendJson(response, 200, result);
+        return;
+      }
+      if (url.pathname === '/api/evolution/extract') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await extractEvolutionCandidates({ root, runId: body.run_id ?? 'latest' }));
+        return;
+      }
+      if (url.pathname === '/api/evolution/review') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await reviewEvolutionCandidate({
+            root,
+            candidateId: body.candidate_id,
+            decision: body.decision,
+            reviewer: body.reviewer ?? 'reviewer',
+            reason: body.reason ?? ''
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/evolution/promote') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await promoteEvolutionCandidate({
+            root,
+            candidateId: body.candidate_id,
+            target: body.target ?? null
+          })
+        );
         return;
       }
       if (url.pathname === '/api/evidence/command-result') {
@@ -344,6 +392,29 @@ function appHtml() {
       <div class="panel wide">
         <div class="panel-title"><h2>Recovery Center</h2></div>
         <div id="recovery" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Evolution Inbox</h2></div>
+        <form id="evolution-extract-form" class="form-grid compact">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <button class="primary-button" type="submit">Extract Lessons</button>
+          <p id="evolution-extract-status" class="muted full" role="status"></p>
+        </form>
+        <form id="evolution-review-form" class="form-grid compact">
+          <label>Candidate ID<input name="candidate_id" autocomplete="off" required></label>
+          <label>Decision<input name="decision" value="accept" autocomplete="off" required></label>
+          <label>Reviewer<input name="reviewer" value="architect" autocomplete="off"></label>
+          <label>Reason<input name="reason" value="reviewed for promotion" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">Review Candidate</button>
+          <p id="evolution-review-status" class="muted full" role="status"></p>
+        </form>
+        <form id="evolution-promote-form" class="form-grid compact">
+          <label>Candidate ID<input name="candidate_id" autocomplete="off" required></label>
+          <label>Target<input name="target" autocomplete="off" placeholder="auto"></label>
+          <button class="secondary-button" type="submit">Promote Lesson</button>
+          <p id="evolution-promote-status" class="muted full" role="status"></p>
+        </form>
+        <div id="evolution" class="stack"></div>
       </div>
     </section>
   </main>
@@ -779,6 +850,7 @@ function render(snapshot) {
   renderRuns(snapshot.runs);
   renderEvidence(snapshot.evidence);
   renderRecovery(snapshot.recovery);
+  renderEvolution(snapshot.evolution);
 }
 
 function renderChanges(changes) {
@@ -860,6 +932,23 @@ function renderRecovery(recoveryGroups) {
     }).join('');
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">' + planLine + '</div></div><span class="badge ' + className(group.executions?.[0]?.status ?? 'planned') + '">' + escapeHtml(group.executions?.[0]?.status ?? 'planned') + '</span></div>' + executions + '</article>';
   }).join('');
+}
+
+function renderEvolution(evolution) {
+  const target = document.getElementById('evolution');
+  const inbox = evolution ?? { candidates: [], reviewed: [], promoted: [], patterns: [], pitfalls: [] };
+  if (inbox.candidates.length === 0 && inbox.promoted.length === 0) {
+    target.innerHTML = '<div class="empty">No evolution candidates recorded</div>';
+    return;
+  }
+  const candidates = inbox.candidates.map((candidate) => {
+    const source = candidate.source ? candidate.source.run_id + ' · ' + candidate.source.status : 'unknown source';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(candidate.candidate_id) + '</div><div class="muted">' + escapeHtml(candidate.summary) + '</div></div><span class="badge ' + className(candidate.status) + '">' + escapeHtml(candidate.status) + '</span></div><div class="muted">' + escapeHtml(candidate.type) + ' · ' + escapeHtml(source) + ' · evidence ' + escapeHtml((candidate.evidence_refs ?? []).length) + '</div></article>';
+  }).join('');
+  const promoted = inbox.promoted.map((item) => {
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div></div><span class="badge promoted">promoted</span></div></article>';
+  }).join('');
+  target.innerHTML = candidates + promoted;
 }
 
 function className(value) {
@@ -1068,6 +1157,76 @@ document.getElementById('file-evidence-form').addEventListener('submit', async (
     return;
   }
   status.textContent = 'Submitted ' + result.record.evidence_id;
+  await load();
+});
+document.getElementById('evolution-extract-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evolution-extract-status');
+  const data = new FormData(event.currentTarget);
+  const payload = { run_id: data.get('run_id') || 'latest' };
+  status.textContent = 'Extracting';
+  const response = await fetch('/api/evolution/extract', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Extract failed';
+    return;
+  }
+  const first = result.candidates?.[0]?.candidate_id;
+  if (first) {
+    document.querySelector('#evolution-review-form [name="candidate_id"]').value = first;
+    document.querySelector('#evolution-promote-form [name="candidate_id"]').value = first;
+  }
+  status.textContent = 'Extracted ' + (result.candidates?.length ?? 0) + ' candidate(s)';
+  await load();
+});
+document.getElementById('evolution-review-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evolution-review-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    candidate_id: data.get('candidate_id'),
+    decision: data.get('decision') || 'accept',
+    reviewer: data.get('reviewer') || 'reviewer',
+    reason: data.get('reason') || ''
+  };
+  status.textContent = 'Reviewing';
+  const response = await fetch('/api/evolution/review', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Review failed';
+    return;
+  }
+  status.textContent = 'Reviewed ' + result.candidate_id + ' as ' + result.status;
+  await load();
+});
+document.getElementById('evolution-promote-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evolution-promote-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    candidate_id: data.get('candidate_id'),
+    target: data.get('target') || undefined
+  };
+  status.textContent = 'Promoting';
+  const response = await fetch('/api/evolution/promote', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Promote failed';
+    return;
+  }
+  status.textContent = 'Promoted ' + result.candidate_id + ' to ' + result.target;
   await load();
 });
 load().catch((error) => {

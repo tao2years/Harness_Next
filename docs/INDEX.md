@@ -65,45 +65,48 @@
 21. `docs/trace/2026-06-13-workbench-recovery-center.md`
    Workbench Recovery Center、recovery plan / execution 聚合和恢复事实展示验证记录。
 
+22. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+   Workbench Evolution Inbox、lesson candidate 提取、审核、晋升和浏览器验证记录。
+
 ## 主设计
 
-22. `docs/design/harness-next-product-architecture.md`
+23. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档，定义产品定位、主链路、对象模型、Runtime Kernel、Adapter、Evidence、Policy、Recovery、Evolution、Governance 和 `.harness/` 目录。
 
 ## 实施计划
 
-23. `docs/implementation/harness-next-delivery-plan.md`
+24. `docs/implementation/harness-next-delivery-plan.md`
    工程实施批次、验收标准、dogfood 场景和实施风险。
 
-24. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+25. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime Host Adapter 集成契约。
 
 ## 研究与参考
 
-25. `docs/research/2026-06-13-open-source-harness-research.md`
+26. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研与可借鉴实践。
 
-26. `docs/research/2026-06-13-local-reference-analysis.md`
+27. `docs/research/2026-06-13-local-reference-analysis.md`
    本地 CodeAgentCLI、旧 Harness、ccrt、MOCO 等参考材料分析。
 
 ## 审视与溯源
 
-27. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+28. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-28. `docs/context/project-memory.md`
+29. `docs/context/project-memory.md`
    项目长期记忆：路径、命令、依赖、集成边界、dogfood 目标和持久化约定。
 
-29. `docs/trace/2026-06-13-session-log.md`
+30. `docs/trace/2026-06-13-session-log.md`
    会话级溯源记录。
 
 ## Harness 工作区
 
-30. `.harness/index.md`
+31. `.harness/index.md`
    Harness 工作区入口。
 
-31. `.harness/specs/design.md`
+32. `.harness/specs/design.md`
     规格层设计入口。
 
-32. `.harness/specs/spec.md`
+33. `.harness/specs/spec.md`
     当前项目规格摘要。

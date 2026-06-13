@@ -102,9 +102,11 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Design Studio/);
     assert.match(app, /name="change_id"/);
     assert.match(app, /Publish Change Package/);
+    assert.match(app, /Evolution Inbox/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
     assert.deepEqual(snapshot.changes, []);
+    assert.deepEqual(snapshot.evolution.candidates, []);
   } finally {
     await close(server);
   }
@@ -780,6 +782,105 @@ test('workbench snapshot exposes recovery plans and executions', async () => {
     assert.equal(snapshot.recovery[0].executions.length, 1);
     assert.equal(snapshot.recovery[0].executions[0].execution_id, execution.execution_id);
     assert.equal(snapshot.recovery[0].executions[0].status, 'blocked');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench evolution inbox extracts reviews and promotes lessons', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-evolution-inbox-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-evolution',
+      version: '1.0.0',
+      evolution: { candidate_types: ['pattern', 'pitfall'] },
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-evolution',
+    '--version',
+    'latest',
+    '--request',
+    'install for evolution inbox'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-evolution-inbox',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'evolution inbox flow'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-evolution-inbox',
+        subject: 'npm test',
+        exit_code: 0,
+        stdout: 'pass'
+      })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/runs/advance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-evolution-inbox' })
+    });
+
+    const extractResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/extract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-evolution-inbox' })
+    });
+    const extraction = await extractResponse.json();
+    const candidate = extraction.candidates[0];
+    const reviewResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        candidate_id: candidate.candidate_id,
+        decision: 'accept',
+        reviewer: 'architect',
+        reason: '稳定通过的测试闭环'
+      })
+    });
+    const review = await reviewResponse.json();
+    const promoteResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/promote`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ candidate_id: candidate.candidate_id })
+    });
+    const promotion = await promoteResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(extractResponse.status, 200);
+    assert.equal(candidate.type, 'pattern');
+    assert.equal(reviewResponse.status, 200);
+    assert.equal(review.status, 'accepted');
+    assert.equal(promoteResponse.status, 200);
+    assert.equal(promotion.status, 'promoted');
+    assert.equal(snapshot.evolution.candidates.length, 1);
+    assert.equal(snapshot.evolution.candidates[0].candidate_id, candidate.candidate_id);
+    assert.equal(snapshot.evolution.candidates[0].status, 'promoted');
+    assert.equal(snapshot.evolution.reviewed.length, 1);
+    assert.equal(snapshot.evolution.promoted.length, 1);
+    assert.equal(snapshot.evolution.patterns[0].candidate_id, candidate.candidate_id);
   } finally {
     await close(server);
   }

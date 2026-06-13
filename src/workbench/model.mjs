@@ -11,6 +11,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const evidence = await readEvidence(root, harnessRoot);
   const runs = await readRuns(harnessRoot, evidence);
   const recovery = await readRecovery(harnessRoot);
+  const evolution = await readEvolution(harnessRoot);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -26,6 +27,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     runs,
     evidence,
     recovery,
+    evolution,
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
@@ -56,6 +58,64 @@ async function readChanges(harnessRoot) {
     });
   }
   return changes.sort((a, b) => a.change_id.localeCompare(b.change_id));
+}
+
+async function readEvolution(harnessRoot) {
+  const candidates = await readJsonFiles(join(harnessRoot, 'evo', 'candidates'));
+  const reviewed = await readJsonFiles(join(harnessRoot, 'evo', 'reviewed'));
+  const promoted = await readJsonFiles(join(harnessRoot, 'evo', 'promoted'));
+  return {
+    candidates: candidates.map(summarizeEvolutionCandidate),
+    reviewed: reviewed.map(summarizeEvolutionReview),
+    promoted: promoted.map(summarizeEvolutionPromotion),
+    patterns: promoted
+      .filter((item) => item.target === 'patterns')
+      .map(summarizeEvolutionPromotion),
+    pitfalls: promoted
+      .filter((item) => item.target === 'pitfalls')
+      .map(summarizeEvolutionPromotion)
+  };
+}
+
+function summarizeEvolutionCandidate(candidate) {
+  return {
+    candidate_id: candidate.candidate_id,
+    type: candidate.type,
+    status: candidate.status,
+    summary: candidate.summary,
+    source: candidate.source,
+    evidence_refs: candidate.evidence_refs ?? [],
+    failure: candidate.failure ?? null,
+    review_ref: candidate.review_ref ?? null,
+    promotion_ref: candidate.promotion_ref ?? null,
+    created_at: candidate.created_at ?? null,
+    reviewed_at: candidate.reviewed_at ?? null,
+    promoted_at: candidate.promoted_at ?? null
+  };
+}
+
+function summarizeEvolutionReview(review) {
+  return {
+    review_id: review.review_id,
+    candidate_id: review.candidate_id,
+    decision: review.decision,
+    status: review.status,
+    reviewer: review.reviewer,
+    reason: review.reason,
+    reviewed_at: review.reviewed_at
+  };
+}
+
+function summarizeEvolutionPromotion(promotion) {
+  return {
+    promotion_id: promotion.promotion_id,
+    candidate_id: promotion.candidate_id,
+    type: promotion.type,
+    target: promotion.target,
+    status: promotion.status,
+    promoted_at: promotion.promoted_at,
+    artifact_path: promotion.artifact_path
+  };
 }
 
 async function readInstances(harnessRoot) {

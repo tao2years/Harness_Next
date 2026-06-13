@@ -1257,6 +1257,175 @@ export async function executeRecovery({ root, runId }) {
   return execution;
 }
 
+export async function extractEvolutionCandidates({ root, runId }) {
+  await initWorkspace({ root });
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const state = await statusRun({ root, runId: resolvedRunId });
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const evidenceRecords = await readEvidenceRecords(join(runDir, 'evidence'));
+  const validation = await readJsonFile(join(runDir, 'reports', 'validation.json'), null);
+  const candidateTypes = new Set(packageLock.evolution_plan?.candidate_types ?? []);
+  const candidates = [];
+  if ((state.status === 'completed' || state.status === 'validated') && candidateTypes.has('pattern')) {
+    candidates.push(
+      createEvolutionCandidate({
+        root,
+        runId: resolvedRunId,
+        state,
+        packageLock,
+        validation,
+        evidenceRecords,
+        type: 'pattern',
+        summary: `validated run ${resolvedRunId} completed with ${evidenceRecords.length} evidence record(s)`
+      })
+    );
+  }
+  if (state.status === 'blocked' && candidateTypes.has('pitfall')) {
+    const failure = firstValidationFailure(validation) ?? {
+      reason: state.blocked_reason ?? 'blocked',
+      gate_id: null
+    };
+    candidates.push(
+      createEvolutionCandidate({
+        root,
+        runId: resolvedRunId,
+        state,
+        packageLock,
+        validation,
+        evidenceRecords,
+        type: 'pitfall',
+        summary: `blocked run ${resolvedRunId} surfaced ${failure.reason}`,
+        failure
+      })
+    );
+  }
+
+  const written = [];
+  let appended = false;
+  for (const candidate of candidates) {
+    const candidatePath = evolutionCandidatePath(root, candidate.candidate_id);
+    const existing = await readJsonFile(candidatePath, null);
+    if (existing) {
+      written.push(existing);
+      continue;
+    }
+    await writeJsonFile(candidatePath, candidate);
+    await appendEvent(join(runDir, 'events.jsonl'), {
+      run_id: resolvedRunId,
+      type: 'lesson.candidate.created',
+      stage_id: state.current_stage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'proposed',
+        candidate_id: candidate.candidate_id,
+        candidate_type: candidate.type
+      }
+    });
+    appended = true;
+    written.push(candidate);
+  }
+  if (appended) {
+    await writeState(runDir);
+  }
+  return {
+    status: 'extracted',
+    run_id: resolvedRunId,
+    candidates: written
+  };
+}
+
+export async function reviewEvolutionCandidate({
+  root,
+  candidateId,
+  decision,
+  reviewer = 'reviewer',
+  reason = ''
+}) {
+  await initWorkspace({ root });
+  const safeCandidateId = safeIdSegment(candidateId, 'candidate id');
+  const candidatePath = evolutionCandidatePath(root, safeCandidateId);
+  const candidate = await readJsonFile(candidatePath, null);
+  if (!candidate) {
+    throw new Error(`Evolution candidate not found: ${safeCandidateId}`);
+  }
+  const normalizedDecision = normalizeEvolutionReviewDecision(decision);
+  const status = normalizedDecision === 'accept' ? 'accepted' : 'rejected';
+  const reviewedAt = new Date().toISOString();
+  const review = {
+    schema_version: 1,
+    review_id: `er-${sha256Hex({ candidate_id: safeCandidateId, decision: normalizedDecision, reviewed_at: reviewedAt }).slice(0, 16)}`,
+    candidate_id: safeCandidateId,
+    decision: normalizedDecision,
+    status,
+    reviewer,
+    reason,
+    reviewed_at: reviewedAt
+  };
+  await writeJsonFile(join(harnessPath(root), 'evo', 'reviewed', `${safeCandidateId}.json`), review);
+  await writeJsonFile(candidatePath, {
+    ...candidate,
+    status,
+    review_ref: review.review_id,
+    reviewed_at: reviewedAt
+  });
+  return review;
+}
+
+export async function promoteEvolutionCandidate({ root, candidateId, target = null }) {
+  await initWorkspace({ root });
+  const safeCandidateId = safeIdSegment(candidateId, 'candidate id');
+  const candidatePath = evolutionCandidatePath(root, safeCandidateId);
+  const candidate = await readJsonFile(candidatePath, null);
+  if (!candidate) {
+    throw new Error(`Evolution candidate not found: ${safeCandidateId}`);
+  }
+  if (candidate.status !== 'accepted') {
+    throw new Error(`Evolution candidate must be accepted before promotion: ${safeCandidateId}`);
+  }
+  const promotionTarget = target ?? defaultEvolutionPromotionTarget(candidate.type);
+  if (!['patterns', 'pitfalls'].includes(promotionTarget)) {
+    throw new Error(`Invalid evolution promotion target: ${promotionTarget}`);
+  }
+  const review = await readJsonFile(join(harnessPath(root), 'evo', 'reviewed', `${safeCandidateId}.json`), null);
+  const promotedAt = new Date().toISOString();
+  const artifactPath = join(harnessPath(root), 'evo', promotionTarget, `${safeCandidateId}.md`);
+  const promotion = {
+    schema_version: 1,
+    promotion_id: `ep-${sha256Hex({ candidate_id: safeCandidateId, target: promotionTarget, promoted_at: promotedAt }).slice(0, 16)}`,
+    candidate_id: safeCandidateId,
+    type: candidate.type,
+    target: promotionTarget,
+    status: 'promoted',
+    promoted_at: promotedAt,
+    artifact_path: artifactPath,
+    review_ref: candidate.review_ref ?? review?.review_id ?? null
+  };
+  await writeTextFile(
+    artifactPath,
+    [
+      `# ${candidate.type}: ${candidate.summary}`,
+      '',
+      `Run: ${candidate.source.run_id}`,
+      `Status: ${candidate.source.status}`,
+      `Reason: ${review?.reason ?? ''}`,
+      '',
+      '## Evidence',
+      ...(candidate.evidence_refs.length > 0
+        ? candidate.evidence_refs.map((evidenceId) => `- ${evidenceId}`)
+        : ['- none'])
+    ].join('\n') + '\n'
+  );
+  await writeJsonFile(join(harnessPath(root), 'evo', 'promoted', `${safeCandidateId}.json`), promotion);
+  await writeJsonFile(candidatePath, {
+    ...candidate,
+    status: 'promoted',
+    promotion_ref: promotion.promotion_id,
+    promoted_at: promotedAt
+  });
+  return promotion;
+}
+
 export async function listEvidence({ root, runId }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
@@ -1479,6 +1648,81 @@ function normalizeHashInput(value) {
     return '';
   }
   return typeof value === 'string' ? value : value;
+}
+
+function createEvolutionCandidate({
+  runId,
+  state,
+  packageLock,
+  validation,
+  evidenceRecords,
+  type,
+  summary,
+  failure = null
+}) {
+  const body = {
+    schema_version: 1,
+    type,
+    status: 'proposed',
+    summary,
+    source: {
+      run_id: runId,
+      status: state.status,
+      current_stage: state.current_stage ?? null,
+      package_ref: {
+        package_id: packageLock.package_id,
+        version: packageLock.version
+      },
+      package_hash: packageLock.package_hash,
+      validation_status: validation?.status ?? null
+    },
+    evidence_refs: evidenceRecords.map((record) => record.evidence_id).sort(),
+    failure,
+    created_at: new Date().toISOString()
+  };
+  const stable = {
+    type,
+    run_id: runId,
+    status: state.status,
+    current_stage: state.current_stage ?? null,
+    package_hash: packageLock.package_hash,
+    evidence_refs: body.evidence_refs,
+    failure_reason: failure?.reason ?? null
+  };
+  return {
+    ...body,
+    candidate_id: `lc-${sha256Hex(stable).slice(0, 16)}`
+  };
+}
+
+function firstValidationFailure(validation) {
+  if (!Array.isArray(validation?.failures) || validation.failures.length === 0) {
+    return null;
+  }
+  const failure = validation.failures[0];
+  return {
+    gate_id: failure.gate_id ?? null,
+    reason: failure.reason ?? 'validation_failed',
+    required: failure.required ?? null
+  };
+}
+
+function normalizeEvolutionReviewDecision(decision) {
+  if (decision === 'accept' || decision === 'reject') {
+    return decision;
+  }
+  throw new Error(`Invalid evolution review decision: ${decision}`);
+}
+
+function defaultEvolutionPromotionTarget(type) {
+  if (type === 'pattern') {
+    return 'patterns';
+  }
+  return 'pitfalls';
+}
+
+function evolutionCandidatePath(root, candidateId) {
+  return join(harnessPath(root), 'evo', 'candidates', `${safeIdSegment(candidateId, 'candidate id')}.json`);
 }
 
 function usageValue(body, ...keys) {

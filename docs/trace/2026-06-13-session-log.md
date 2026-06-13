@@ -1039,3 +1039,60 @@ console_errors: []
 ```text
 docs/trace/2026-06-13-workbench-design-studio.md
 ```
+
+## 27. Workbench Evolution Inbox
+
+本轮补齐 Runtime 与 Workbench 对 `Lessons -> Evolution` 尾链的首批实现。
+
+新增行为：
+
+- Runtime 新增 `extractEvolutionCandidates`。
+- Runtime 新增 `reviewEvolutionCandidate`。
+- Runtime 新增 `promoteEvolutionCandidate`。
+- `.harness/evo/candidates/` 保存 lesson candidate。
+- `.harness/evo/reviewed/` 保存审核事实。
+- `.harness/evo/promoted/` 保存晋升事实。
+- `.harness/evo/patterns/` 和 `.harness/evo/pitfalls/` 保存晋升后的 markdown 沉淀。
+- Workbench snapshot 新增 `evolution` 聚合。
+- Workbench 新增 Evolution Inbox 面板。
+- Workbench 新增 `/api/evolution/extract`、`/api/evolution/review`、`/api/evolution/promote`。
+
+TDD 覆盖：
+
+- completed run 提取 `pattern` candidate。
+- blocked run 提取 `pitfall` candidate。
+- candidate 审核前不能晋升。
+- accepted candidate 可以晋升。
+- Workbench API 可完成 extract / review / promote。
+- snapshot 暴露 candidates、reviewed、promoted、patterns。
+
+验证记录：
+
+```text
+node --test test\evolution.test.mjs
+tests 2
+pass 2
+fail 0
+
+node --test test\workbench.test.mjs
+tests 16
+pass 16
+fail 0
+```
+
+浏览器验证：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\workbench-evolution-inbox-20260613-230644
+url: http://127.0.0.1:4794/
+run_id: run-browser-evolution
+candidate_id: lc-9106cf01cc67594b
+promotion_target: patterns
+console_errors: []
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-evolution-inbox.md
+```

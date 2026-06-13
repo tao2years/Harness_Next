@@ -141,6 +141,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Run Console：启动、validate、advance、recover、recover execute。
 - Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
 - Recovery Center：展示 recovery plan 和 execution。
+- Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 
 Design Studio 的首批默认生命周期是：
 
@@ -149,3 +150,33 @@ design -> implementation -> validation
 ```
 
 其中 `design` gate 使用 `file_artifact: design.md`，`implementation` gate 使用 `command_result: npm test`。
+
+## 9. Evolution 当前边界
+
+当前 Evolution 事实目录：
+
+```text
+.harness/evo/candidates/
+.harness/evo/reviewed/
+.harness/evo/promoted/
+.harness/evo/patterns/
+.harness/evo/pitfalls/
+```
+
+当前 Runtime 行为：
+
+- completed 或 validated run 可以提取 `pattern` candidate。
+- blocked run 可以提取 `pitfall` candidate。
+- candidate 必须先 review 为 accepted，才能 promotion。
+- promotion 会生成 markdown 沉淀文档。
+- Workbench 通过 Evolution Inbox 操作 extract、review、promote。
+
+当前验证样例：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\workbench-evolution-inbox-20260613-230644
+run_id: run-browser-evolution
+candidate_id: lc-9106cf01cc67594b
+promotion_target: patterns
+console_errors: []
+```
