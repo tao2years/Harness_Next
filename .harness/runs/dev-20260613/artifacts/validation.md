@@ -60,3 +60,9 @@ node scripts/harness-next.mjs status --root .tmp/self-loop
 - 修复 `latest` Run 指针解析。
 - 修复成功 revalidation 后 projection 仍保持 blocked 的问题。
 - 修正 `hooks/hooks.json` 为 CodeAgentCLI loader 期望的 `{ description, hooks }` 包装结构。
+
+## CodeAgentCLI 约束记录
+
+- 当前 PowerShell 环境中 `where.exe cac` 没有返回可执行路径，因此本轮未记录真实 `cac` 端到端加载证据。
+- CodeAgentCLI 参考源码显示插件命令默认按 `pluginName:commandName` 暴露；当前插件名为 `harness-next`，命令文件为 `commands/harness.md`，预期 slash command 入口为 `/harness-next:harness`。
+- `hooks/hooks.json` 已按标准包装结构落地，并给 command hook 显式声明 `shell: powershell`。
