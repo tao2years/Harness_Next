@@ -28,8 +28,13 @@ export function projectRunState(events) {
       state.current_stage = event.stage_id ?? state.current_stage;
       state.blocked_reason = event.result?.reason ?? 'blocked';
     }
+    if (event.type === 'validation.completed' && event.result?.status === 'pass') {
+      state.status = 'validated';
+      delete state.blocked_reason;
+    }
     if (event.type === 'run.completed') {
       state.status = 'completed';
+      delete state.blocked_reason;
     }
   }
 

@@ -1,0 +1,362 @@
+import { copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
+import { sha256Hex } from '../core/hash.mjs';
+import { appendEvent, readEvents } from './events.mjs';
+import { projectRunState, stateHash } from './state.mjs';
+import { createCheckpoint } from './checkpoint.mjs';
+import { validateRun } from './validation.mjs';
+import { createEvidenceRecord, writeEvidenceRecord } from './evidence.mjs';
+
+const DEFAULT_GATES = [
+  {
+    gate_id: 'tests',
+    required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+  }
+];
+
+export async function initWorkspace({ root }) {
+  const harnessRoot = harnessPath(root);
+  for (const dir of [
+    'rules',
+    'specs',
+    'packages',
+    'instances',
+    'runs',
+    'evo',
+    'changes',
+    'templates',
+    'legacy'
+  ]) {
+    await ensureDir(join(harnessRoot, dir));
+  }
+  await writeTextFile(join(harnessRoot, 'index.md'), '# Harness Workspace\n');
+  await writeJsonFile(join(harnessRoot, 'harness.json'), {
+    schema_version: 1,
+    runtime: 'harness_next',
+    authority: 'events.jsonl'
+  });
+  return { harnessRoot };
+}
+
+export async function compilePackage({ root, spec = defaultSpec() }) {
+  await initWorkspace({ root });
+  const packageId = spec.package_id ?? 'default-engineering-flow';
+  const version = spec.version ?? '1.0.0';
+  const body = {
+    schema_version: 1,
+    package_id: packageId,
+    version,
+    spec_snapshot: spec,
+    gates: spec.gates ?? DEFAULT_GATES,
+    runtime_plan: {
+      stages: ['implementation'],
+      entry_stage: 'implementation'
+    }
+  };
+  const packageHash = sha256Hex(body);
+  const lock = {
+    ...body,
+    package_hash: packageHash
+  };
+  const packageDir = join(harnessPath(root), 'packages', packageId, version);
+  const packageLockPath = join(packageDir, 'package.lock.json');
+  await writeJsonFile(packageLockPath, lock);
+  return { packageId, version, packageHash, packageLockPath, lock };
+}
+
+export async function createInstance({
+  root,
+  packageLockPath,
+  request,
+  environment = 'local',
+  actor = 'agent',
+  approver = 'human'
+}) {
+  await initWorkspace({ root });
+  const packageLock = await readJsonFile(packageLockPath);
+  const body = {
+    schema_version: 1,
+    package_hash: packageLock.package_hash,
+    package_ref: {
+      package_id: packageLock.package_id,
+      version: packageLock.version
+    },
+    request,
+    environment,
+    actors: [{ actor_id: actor, actor_type: 'agent' }],
+    approvers: [{ actor_id: approver, actor_type: 'human' }],
+    adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host' }]
+  };
+  const instanceHash = sha256Hex(body);
+  const instanceId = `inst-${instanceHash.slice(0, 12)}`;
+  const lock = {
+    ...body,
+    instance_id: instanceId,
+    instance_hash: instanceHash
+  };
+  const instanceDir = join(harnessPath(root), 'instances', instanceId);
+  const instanceLockPath = join(instanceDir, 'instance.lock.json');
+  await writeJsonFile(instanceLockPath, lock);
+  return { instanceId, instanceHash, instanceLockPath, lock };
+}
+
+export async function startRun({
+  root,
+  runId = `run-${new Date().toISOString().replace(/[:.]/g, '-')}`,
+  request = 'Harness run',
+  packageLockPath = null,
+  instanceLockPath = null
+}) {
+  await initWorkspace({ root });
+  let compiled = null;
+  let instance = null;
+  if (!packageLockPath) {
+    compiled = await compilePackage({ root, spec: defaultSpec() });
+    packageLockPath = compiled.packageLockPath;
+  }
+  if (!instanceLockPath) {
+    instance = await createInstance({ root, packageLockPath, request });
+    instanceLockPath = instance.instanceLockPath;
+  }
+
+  const packageLock = await readJsonFile(packageLockPath);
+  const instanceLock = await readJsonFile(instanceLockPath);
+  const runDir = join(harnessPath(root), 'runs', runId);
+  await ensureDir(runDir);
+  await ensureDir(join(runDir, 'evidence'));
+  await ensureDir(join(runDir, 'checkpoints'));
+  await ensureDir(join(runDir, 'recovery'));
+  await ensureDir(join(runDir, 'traces'));
+  await copyFile(packageLockPath, join(runDir, 'package.lock.json'));
+  await copyFile(instanceLockPath, join(runDir, 'instance.lock.json'));
+  await writeJsonFile(join(runDir, 'run.json'), {
+    schema_version: 1,
+    run_id: runId,
+    request,
+    package_hash: packageLock.package_hash,
+    instance_hash: instanceLock.instance_hash
+  });
+
+  const eventsPath = join(runDir, 'events.jsonl');
+  await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'run.started',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: { status: 'running' }
+  });
+  const stageEvent = await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'stage.entered',
+    stage_id: 'implementation',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: { status: 'running' }
+  });
+  const state = projectRunState(await readEvents(eventsPath));
+  const checkpoint = createCheckpoint({
+    runId,
+    eventSeq: stageEvent.seq,
+    eventHash: stageEvent.event_hash,
+    packageHash: packageLock.package_hash,
+    instanceHash: instanceLock.instance_hash,
+    state,
+    reason: 'stage.entered'
+  });
+  await writeJsonFile(join(runDir, 'checkpoints', `${checkpoint.checkpoint_id}.json`), checkpoint);
+  await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'checkpoint.created',
+    stage_id: 'implementation',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    checkpoint_ref: checkpoint.checkpoint_id,
+    result: { status: 'created' }
+  });
+  await writeState(runDir);
+  await writeJsonFile(join(runDir, 'latest.json'), {
+    run_id: runId,
+    status: 'running',
+    current_stage: 'implementation'
+  });
+  await writeJsonFile(join(harnessPath(root), 'latest-run.json'), {
+    run_id: runId,
+    run_dir: runDir
+  });
+
+  return { runId, runDir, packageLockPath, instanceLockPath };
+}
+
+export async function statusRun({ root, runId }) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  return readJsonFile(join(runDir, 'state.json'));
+}
+
+export async function validateRunById({ root, runId }) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const report = await validateRun({ runDir, gates: packageLock.gates ?? [] });
+  await writeJsonFile(join(runDir, 'reports', 'validation.json'), report);
+  const eventsPath = join(runDir, 'events.jsonl');
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'validation.completed',
+    stage_id: 'implementation',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: { status: report.status, failures: report.failures }
+  });
+  if (report.status !== 'pass') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: 'implementation',
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: report.failures[0]?.reason ?? 'validation_failed'
+      }
+    });
+  }
+  await writeState(runDir);
+  await writeJsonFile(join(runDir, 'latest.json'), {
+    run_id: resolvedRunId,
+    status: report.status === 'pass' ? 'validated' : 'blocked',
+    validation: report.status
+  });
+  return report;
+}
+
+export async function recordCommandEvidence({
+  root,
+  runId,
+  subject,
+  exitCode,
+  stdout = '',
+  stderr = ''
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const event = await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'command.completed',
+    stage_id: 'implementation',
+    actor: { actor_id: 'codeagentcli', actor_type: 'runtime_host' },
+    result: {
+      status: exitCode === 0 ? 'success' : 'failed',
+      subject,
+      exit_code: exitCode
+    }
+  });
+  const record = createEvidenceRecord({
+    runId: resolvedRunId,
+    kind: 'command_result',
+    producerEventId: event.event_hash,
+    subject,
+    payload: {
+      exit_code: exitCode,
+      stdout,
+      stderr
+    },
+    gateRefs: ['tests'],
+    source: 'codeagentcli'
+  });
+  const evidencePath = await writeEvidenceRecord(join(runDir, 'evidence'), record);
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'evidence.created',
+    stage_id: 'implementation',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    evidence_refs: [record.evidence_id],
+    result: { status: 'created', evidence_id: record.evidence_id }
+  });
+  await writeState(runDir);
+  return { record, evidencePath };
+}
+
+export async function recoverRun({ root, runId }) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const report = await readJsonFile(join(runDir, 'reports', 'validation.json'), {
+    failures: [{ reason: 'validation_required' }]
+  });
+  const state = await statusRun({ root, runId });
+  const plan = {
+    recovery_id: `recovery-${resolvedRunId}`,
+    run_id: resolvedRunId,
+    failure_code: report.failures?.[0]?.reason ?? 'validation_failed',
+    failed_stage: state.current_stage,
+    safe_checkpoint_candidates: await checkpointIds(runDir),
+    data_loss_risk: 'none',
+    affected_artifacts: [],
+    required_approval: false,
+    next_actions: ['collect_required_evidence', 'rerun_validation'],
+    validation_after_recovery: 'harness run validate'
+  };
+  const recoveryPlanPath = join(runDir, 'recovery', 'plan.json');
+  await writeJsonFile(recoveryPlanPath, plan);
+  await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'recovery.planned',
+    stage_id: state.current_stage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: { status: 'planned', failure_code: plan.failure_code }
+  });
+  await writeState(runDir);
+  return { plan, recoveryPlanPath };
+}
+
+function defaultSpec() {
+  return {
+    package_id: 'refactor-standard',
+    version: '1.0.0',
+    gates: DEFAULT_GATES
+  };
+}
+
+function harnessPath(root) {
+  return join(root, '.harness');
+}
+
+function runPath(root, runId) {
+  return join(harnessPath(root), 'runs', runId);
+}
+
+async function resolveRunId(root, runId) {
+  if (runId && runId !== 'latest') {
+    return runId;
+  }
+  const latest = await readJsonFile(join(harnessPath(root), 'latest-run.json'), null);
+  return latest?.run_id ?? runId;
+}
+
+async function writeState(runDir) {
+  const events = await readEvents(join(runDir, 'events.jsonl'));
+  const projection = projectRunState(events);
+  await writeJsonFile(join(runDir, 'state.json'), {
+    ...projection,
+    projection_hash: stateHash(projection)
+  });
+}
+
+async function checkpointIds(runDir) {
+  const { readdir } = await import('node:fs/promises');
+  try {
+    return (await readdir(join(runDir, 'checkpoints')))
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.replace(/\.json$/, ''))
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function writeTextFile(path, text) {
+  const { writeFile } = await import('node:fs/promises');
+  const { ensureParentDir } = await import('../core/fs.mjs');
+  await ensureParentDir(path);
+  await writeFile(path, text, 'utf8');
+}

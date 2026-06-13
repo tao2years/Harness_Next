@@ -1,0 +1,77 @@
+{
+  "description": "Harness_Next hook bridge for CodeAgentCLI host events.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "shell": "powershell"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "shell": "powershell"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "shell": "powershell"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "shell": "powershell"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "shell": "powershell"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "shell": "powershell"
+          }
+        ]
+      }
+    ]
+  }
+}

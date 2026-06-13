@@ -1,0 +1,7 @@
+run_id: dev-20260613
+branch: wt/runtime-kernel-dev
+purpose: "Runtime Kernel and CodeAgentCLI first adapter development"
+authority: "events.jsonl"
+verification:
+  unit_tests: "npm test"
+  self_loop: "node scripts/harness-next.mjs init/run/validate/evidence/validate/status"

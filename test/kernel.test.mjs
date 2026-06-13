@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  initWorkspace,
+  compilePackage,
+  createInstance,
+  startRun,
+  statusRun,
+  validateRunById,
+  recoverRun,
+  recordCommandEvidence
+} from '../src/runtime/kernel.mjs';
+
+test('initWorkspace creates Harness project directories', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-init-'));
+  await initWorkspace({ root });
+
+  for (const dir of ['rules', 'specs', 'packages', 'instances', 'runs', 'evo']) {
+    assert.equal(existsSync(join(root, '.harness', dir)), true);
+  }
+  assert.equal(existsSync(join(root, '.harness', 'index.md')), true);
+});
+
+test('compilePackage and createInstance write hash locked control files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-locks-'));
+  await initWorkspace({ root });
+
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'refactor-standard',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'refactor this project',
+    environment: 'local'
+  });
+
+  assert.match(compiled.packageHash, /^[a-f0-9]{64}$/);
+  assert.match(instance.instanceHash, /^[a-f0-9]{64}$/);
+  assert.equal(existsSync(compiled.packageLockPath), true);
+  assert.equal(existsSync(instance.instanceLockPath), true);
+});
+
+test('startRun writes events, checkpoint and readable status projection', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-run-'));
+  await initWorkspace({ root });
+
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'self loop validation'
+  });
+  const status = await statusRun({ root, runId: 'run-fixed' });
+
+  assert.equal(run.runId, 'run-fixed');
+  assert.equal(status.status, 'running');
+  assert.equal(status.current_stage, 'implementation');
+  assert.equal(status.event_count, 3);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'events.jsonl')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'checkpoints')), true);
+});
+
+test('statusRun resolves latest run pointer', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-latest-'));
+  await initWorkspace({ root });
+  await startRun({
+    root,
+    runId: 'run-latest',
+    request: 'latest pointer validation'
+  });
+
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(status.run_id, 'run-latest');
+  assert.equal(status.status, 'running');
+});
+
+test('validateRunById blocks missing required evidence and recoverRun writes a plan', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-validate-'));
+  await initWorkspace({ root });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'self loop validation'
+  });
+
+  const report = await validateRunById({ root, runId: 'run-fixed' });
+  const status = await statusRun({ root, runId: 'run-fixed' });
+  const recovery = await recoverRun({ root, runId: 'run-fixed' });
+  const planText = await readFile(recovery.recoveryPlanPath, 'utf8');
+
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures[0].reason, 'missing_required_evidence');
+  assert.equal(status.status, 'blocked');
+  assert.equal(status.blocked_reason, 'missing_required_evidence');
+  assert.equal(recovery.plan.failure_code, 'missing_required_evidence');
+  assert.match(planText, /validation_after_recovery/);
+});
+
+test('recordCommandEvidence lets required command gate validate successfully', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-evidence-'));
+  await initWorkspace({ root });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'self loop validation'
+  });
+
+  const evidence = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: '22 tests pass'
+  });
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(evidence.record.kind, 'command_result');
+  assert.equal(evidence.record.subject, 'npm test');
+  assert.equal(report.status, 'pass');
+});
+
+test('successful revalidation clears previous blocked projection', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-revalidate-'));
+  await initWorkspace({ root });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'self loop validation'
+  });
+  await validateRunById({ root, runId: 'latest' });
+  assert.equal((await statusRun({ root, runId: 'latest' })).status, 'blocked');
+
+  await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: '24 tests pass'
+  });
+  await validateRunById({ root, runId: 'latest' });
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(status.status, 'validated');
+  assert.equal('blocked_reason' in status, false);
+});
