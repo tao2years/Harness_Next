@@ -101,6 +101,7 @@ export async function publishPackage({
       package_hash: packageLock.package_hash,
       spec_hash: packageLock.spec_hash,
       dependencies: packageLock.dependencies ?? [],
+      policy_bundle: packageLock.policy_bundle ?? { rules: [] },
       status: 'published',
       published_at: new Date().toISOString(),
       package_lock_path: registryPackageLockPath,
@@ -452,6 +453,10 @@ export async function installPackage({
     rootPackage: resolved,
     dependencies: resolved.dependencies ?? [],
     runtimeSchemaVersion: runtimeVersion
+  });
+  validateDependencyGraphPolicy({
+    dependencyGraph: dependencyResolution.dependencyGraph,
+    policyBundle: resolved.policy_bundle ?? {}
   });
   const registryRef = {
     package_id: resolved.package_id,
@@ -2701,6 +2706,28 @@ function dependencyGraphNode({ resolved, scope, depth }) {
     scope,
     depth
   };
+}
+
+function validateDependencyGraphPolicy({ dependencyGraph, policyBundle }) {
+  const policy = policyBundle?.dependency_graph;
+  if (!policy || typeof policy !== 'object') {
+    return;
+  }
+  const maxDepth = typeof policy.max_depth === 'number' && Number.isFinite(policy.max_depth)
+    ? policy.max_depth
+    : null;
+  const deniedPackages = Array.isArray(policy.denied_packages) ? new Set(policy.denied_packages) : new Set();
+  for (const node of dependencyGraph.nodes ?? []) {
+    if (node.key === dependencyGraph.root) {
+      continue;
+    }
+    if (maxDepth != null && node.depth > maxDepth) {
+      throw new Error(`Package dependency graph policy max depth exceeded: ${node.package_id}@${node.resolved_version} depth ${node.depth} > ${maxDepth}`);
+    }
+    if (deniedPackages.has(node.package_id)) {
+      throw new Error(`Package dependency graph policy denied package: ${node.package_id}`);
+    }
+  }
 }
 
 function signRegistryRecord(record) {

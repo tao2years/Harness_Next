@@ -162,6 +162,13 @@ fail 0
 - signature 仍是 `unsigned`，尚未接入签名和校验。
 - dependency compatibility 尚未实现。
 - scope 目前是单层显式值，尚未实现 org / team / project 解析优先级。
-- promote 尚未实现。
+- 当时 Package channel 推进动作还没有进入 Registry API。
 - Registry 仍记录 PackageLock 路径，没有生成 registry-owned PackageLock 副本。
 - compatibility 当前只检查 schema version，尚未覆盖 adapter / capability / policy / evidence contract。
+
+后续补齐记录：
+
+- `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+- `docs/trace/2026-06-14-package-registry-dependency-graph.md`
+- `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
+- `docs/trace/2026-06-14-package-registry-promote-scope.md`

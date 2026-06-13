@@ -43,11 +43,11 @@ Evolution 是经审查的经验提升机制
 | Stage Transition | 已满足首批 | gate、condition、all/any/not/always 测试 |
 | Checkpoint | 已满足首批 | event、package、instance、state hash 锚定测试 |
 | Recovery | 部分满足 | plan、execute、rerun validation 已有；replay/rollback 待补 |
-| Trace | 部分满足 | ccrt import/pull、Workbench Trace Center 已有；detail/correlation 待补 |
+| Trace | 已满足首批 | ccrt import/pull、Workbench Trace Center、Evidence Detail、Trace Detail、record 级 correlation 已有 |
 | Workbench | 部分满足 | Design Studio、Run、Evidence、Recovery、Evolution、Trace Center 已有；stage graph/detail 待补 |
-| Package Registry | 部分满足 | publish/install/rollback/pin/compatibility 已有；签名、依赖、promote、多级 scope 待补 |
+| Package Registry | 已满足首批 | publish/install/rollback/promote/pin/multi-scope/compatibility/signature/dependency graph/policy validation 已有 |
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
-| 多 Adapter Runtime | 未满足 | MCP、Git/GitHub、CI、Human Approval 尚未形成统一 adapter registry |
+| 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
 | Context Lifecycle | 部分满足 | 设计已定义；Load/Inject/Distill/Unload/Freeze/Promote 未完整产品化 |
 | Governance / Audit | 部分满足 | 事件链、hash、文档边界已有；组织策略、审计、留存、外部锚点待补 |
 
@@ -55,14 +55,14 @@ Evolution 是经审查的经验提升机制
 
 | 缺口 | 影响 | 下一步可验证动作 |
 |---|---|---|
-| Adapter Runtime 没有统一 registry | MCP、Git、CI、Human Approval 无法以同一协议接入 | 增加 adapter manifest registry、coverage level、capability invocation schema |
-| Package Registry 缺签名与依赖解析 | Package 仍偏本地治理，跨包复用和组织发布不足 | 增加 package signature、dependencies、promote、多级 scope resolution |
+| Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
+| Package Registry 仍需外部锚点 | 当前签名和 ledger 是本地治理，组织级不可抵赖不足 | 增加 external signature provider、remote audit anchor |
 | Workbench 缺 stage graph 与 detail 页面 | 用户无法完整配置和审查业务流程图 | 增加 stage graph snapshot 和 stage contract editor |
-| Trace Explorer 只有摘要 | 排障时无法关联 event、evidence、checkpoint | 增加 trace detail API 和 correlation view |
+| Trace Explorer 仍需交互深化 | API 已有关联详情，页面内点击加载和 graph view 仍需补齐 | 增加 evidence / trace 页面内自动加载和 graph view |
 | Recovery 仍偏计划与重验 | 失败恢复没有形成 replay / rollback 控制面 | 增加 checkpoint replay、artifact rollback、workspace recovery approval |
 | Context Lifecycle 未产品化 | 长任务上下文治理仍主要停留在设计层 | 增加 context plan、freeze/promote event 和 validation |
-| Human Approval Adapter 未实现 | 内部 approval 模型已有，但外部人工审批接入不足 | 增加 human adapter manifest、decision source、expiry、scope validation |
-| Git / CI Adapter 未实现 | delivery、test、review 证据缺真实外部系统来源 | 增加 Git diff evidence、CI check evidence 和 policy coverage |
+| Human Approval Adapter 仍需审批生命周期深化 | request / decision 已有，expiry 和责任链还需加强 | 增加 decision source、expiry、scope validation |
+| Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
 | Tamper-proof 外部锚点缺失 | 当前本地 hash chain 可验篡改，但不是不可篡改存储 | 增加 signed audit anchor 或远端 append-only store adapter |
 
@@ -70,17 +70,16 @@ Evolution 是经审查的经验提升机制
 
 优先级按“推动完整控制平面”排序：
 
-1. Package Registry 治理深化：签名、依赖兼容、promote、多级 scope、install event ledger。
-2. Adapter Runtime：统一 adapter manifest、coverage level、capability invocation、adapter event。
-3. Workbench Stage Graph / Contract Editor：让用户真正配置完整工程流程意图。
-4. Trace Explorer Detail：让 trace 与 run event、evidence、checkpoint 关联。
-5. Recovery Replay / Rollback：让 checkpoint 从记录变成可恢复控制面。
-6. Context Lifecycle：把 Load/Inject/Distill/Unload/Freeze/Promote 变成事件和验证规则。
-7. Governance / Audit：组织策略、审计报告、外部锚点。
+1. Recovery Replay / Rollback：让 checkpoint 从记录变成可恢复控制面。
+2. Workbench Stage Graph / Contract Editor：让用户真正配置完整工程流程意图。
+3. Trace Explorer Interaction：让 trace 与 run event、evidence、checkpoint 在页面内联动。
+4. Package Registry 外部签名和远端审计锚点。
+5. Context Lifecycle：把 Load/Inject/Distill/Unload/Freeze/Promote 变成事件和验证规则。
+6. Governance / Audit：组织策略、审计报告、外部锚点。
 
 ## 5. 当前选择
 
-下一块实现选择：
+当前已推进完成：
 
 ```text
 Package Registry 治理深化
@@ -93,12 +92,17 @@ Package Registry 治理深化
 - 当前已有基础 Registry，适合在现有测试上继续 TDD。
 - 依赖、签名、promote、多级 scope 和 install event ledger 能直接加强完整控制平面。
 
-首批落地点：
+已落地点：
 
 ```text
 package dependencies
 package signature
 install event ledger
+recursive dependency graph
+dependency cycle detection
+dependency graph policy validation
+package promote
+multi-scope resolution
 ```
 
 验收命令：

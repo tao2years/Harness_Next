@@ -874,6 +874,104 @@ test('package install writes recursive dependency graph and rejects dependency c
   );
 });
 
+test('package install rejects dependencies denied by graph policy', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-graph-policy-deny-'));
+  const base = await compilePackage({
+    root,
+    spec: {
+      package_id: 'base-rules',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', base.packageLockPath, '--channel', 'latest']);
+  const app = await compilePackage({
+    root,
+    spec: {
+      package_id: 'app-flow',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'base-rules', version: 'latest' }],
+      policy: {
+        rules: [],
+        dependency_graph: {
+          denied_packages: ['base-rules']
+        }
+      },
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', app.packageLockPath, '--channel', 'latest']);
+
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'install',
+        '--root',
+        root,
+        '--package-id',
+        'app-flow',
+        '--version',
+        'latest'
+      ]),
+    /Package dependency graph policy denied package: base-rules/
+  );
+});
+
+test('package install rejects dependency graphs deeper than policy allows', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-graph-policy-depth-'));
+  const base = await compilePackage({
+    root,
+    spec: {
+      package_id: 'base-rules',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', base.packageLockPath, '--channel', 'latest']);
+  const middle = await compilePackage({
+    root,
+    spec: {
+      package_id: 'middle-rules',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'base-rules', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', middle.packageLockPath, '--channel', 'latest']);
+  const app = await compilePackage({
+    root,
+    spec: {
+      package_id: 'app-flow',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'middle-rules', version: 'latest' }],
+      policy: {
+        rules: [],
+        dependency_graph: {
+          max_depth: 1
+        }
+      },
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', app.packageLockPath, '--channel', 'latest']);
+
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'install',
+        '--root',
+        root,
+        '--package-id',
+        'app-flow',
+        '--version',
+        'latest'
+      ]),
+    /Package dependency graph policy max depth exceeded: base-rules@1.0.0 depth 2 > 1/
+  );
+});
+
 test('package install rejects deprecated and incompatible package versions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-install-reject-'));
   const compiled = await compilePackage({

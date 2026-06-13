@@ -1768,3 +1768,42 @@ fail 0
 ```text
 docs/trace/2026-06-14-package-registry-promote-scope.md
 ```
+
+## 46. Package Registry Dependency Graph Policy Validation
+
+本轮把 Package install 的递归依赖图接入 root package policy。
+
+新增行为：
+
+- Registry version record 保存 root PackageLock 的 `policy_bundle`。
+- `installPackage()` 在生成 `dependency_graph` 后执行 policy validation。
+- `policy_bundle.dependency_graph.denied_packages[]` 可以阻断指定依赖包。
+- `policy_bundle.dependency_graph.max_depth` 可以限制递归依赖深度。
+
+TDD 记录：
+
+```text
+node --test test\package-registry.test.mjs --test-name-pattern "package install rejects dependencies denied by graph policy"
+红灯:
+AssertionError: Missing expected rejection
+
+绿灯:
+tests 15
+pass 15
+fail 0
+
+node --test test\package-registry.test.mjs --test-name-pattern "package install rejects dependency graphs deeper than policy allows"
+红灯:
+AssertionError: Missing expected rejection
+
+绿灯:
+tests 16
+pass 16
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-package-registry-dependency-graph-policy.md
+```

@@ -19,6 +19,7 @@ package install event ledger
 - Package record 可校验，不再只是普通 JSON 记录。
 - Package 可以声明依赖，并在 install 时解析和冻结依赖结果。
 - Package install 会生成递归依赖图并检测循环依赖。
+- Package install 会执行 dependency graph policy validation。
 - Package 可以通过 promote 显式推进到目标 channel。
 - Package pin 支持多级 scope 继承。
 - Package install 不再是静默创建 InstanceLock，而是写入 registry event ledger。
@@ -96,6 +97,7 @@ Promote Package 时：
 - 拒绝 schema 不兼容依赖。
 - 将依赖解析结果冻结到 `instance.lock.json` 的 `registry_ref.dependencies[]`。
 - 将递归依赖图冻结到 `instance.lock.json` 的 `registry_ref.dependency_graph`。
+- 根据 root Package 的 `policy_bundle.dependency_graph` 校验依赖图。
 - 写入 `.harness/registry/events.jsonl`。
 
 ## 4. TDD 记录
@@ -108,6 +110,8 @@ package registry promotes a published version to a target channel
 package registry resolves pins through parent scopes
 package install resolves package dependencies and writes an install event ledger
 package install writes recursive dependency graph and rejects dependency cycles
+package install rejects dependencies denied by graph policy
+package install rejects dependency graphs deeper than policy allows
 ```
 
 RED：
@@ -134,6 +138,8 @@ fail 0
 - dependent package install 会解析 dependency。
 - dependency resolved version 被写入 InstanceLock。
 - dependency graph 被写入 InstanceLock 和 registry install event。
+- dependency graph policy 可以阻断 denied package。
+- dependency graph policy 可以阻断超过最大深度的依赖图。
 - promote 会写入目标 channel 和 `package.promoted` event。
 - `org/team/project` 可继承 `org/team` 或 `org` 上的 pin。
 - registry event ledger 写入 `package.installed`。
@@ -152,7 +158,6 @@ fail 0
 Package Registry 还需要继续补齐：
 
 ```text
-dependency graph policy validation
 external signature provider
 audit anchor
 registry governance view

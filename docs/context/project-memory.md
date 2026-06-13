@@ -213,11 +213,11 @@ console_errors: []
 - package dependencies direct resolution
 - package dependency recursive graph
 - package dependency cycle detection
+- package dependency graph policy validation
 - install event ledger：`.harness/registry/events.jsonl`
 
 当前仍待深化：
 
-- dependency graph policy validation
 - external signature provider
 - remote audit anchor
 
