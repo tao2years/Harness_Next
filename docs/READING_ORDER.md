@@ -25,38 +25,39 @@
 13. `docs/trace/2026-06-13-ccrt-trace-import.md`
 14. `docs/trace/2026-06-13-ccrt-trace-provider.md`
 15. `docs/trace/2026-06-14-workbench-trace-center.md`
-16. `docs/trace/2026-06-13-package-registry.md`
-17. `docs/trace/2026-06-13-package-registry-governance.md`
-18. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-19. `docs/trace/2026-06-14-adapter-manifest-registry.md`
-20. `docs/trace/2026-06-14-workbench-adapter-registry.md`
-21. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
-22. `docs/trace/2026-06-14-adapter-result-normalization.md`
-23. `docs/trace/2026-06-14-git-adapter-executor.md`
-24. `docs/trace/2026-06-13-package-registry-install.md`
+16. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
+17. `docs/trace/2026-06-13-package-registry.md`
+18. `docs/trace/2026-06-13-package-registry-governance.md`
+19. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+20. `docs/trace/2026-06-14-adapter-manifest-registry.md`
+21. `docs/trace/2026-06-14-workbench-adapter-registry.md`
+22. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
+23. `docs/trace/2026-06-14-adapter-result-normalization.md`
+24. `docs/trace/2026-06-14-git-adapter-executor.md`
+25. `docs/trace/2026-06-13-package-registry-install.md`
 
 ## Workbench 操作链路
 
-25. `docs/trace/2026-06-13-workbench-first-surface.md`
-26. `docs/trace/2026-06-13-workbench-design-studio.md`
-27. `docs/trace/2026-06-13-workbench-package-publish.md`
-28. `docs/trace/2026-06-13-workbench-package-install.md`
-29. `docs/trace/2026-06-13-workbench-run-start.md`
-30. `docs/trace/2026-06-13-workbench-run-actions.md`
-31. `docs/trace/2026-06-13-workbench-evidence.md`
-32. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
-33. `docs/trace/2026-06-13-workbench-recovery-center.md`
-34. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+26. `docs/trace/2026-06-13-workbench-first-surface.md`
+27. `docs/trace/2026-06-13-workbench-design-studio.md`
+28. `docs/trace/2026-06-13-workbench-package-publish.md`
+29. `docs/trace/2026-06-13-workbench-package-install.md`
+30. `docs/trace/2026-06-13-workbench-run-start.md`
+31. `docs/trace/2026-06-13-workbench-run-actions.md`
+32. `docs/trace/2026-06-13-workbench-evidence.md`
+33. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+34. `docs/trace/2026-06-13-workbench-recovery-center.md`
+35. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
 
 ## 支撑材料
 
-35. `docs/research/2026-06-13-open-source-harness-research.md`
-36. `docs/research/2026-06-13-local-reference-analysis.md`
-37. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
-38. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+36. `docs/research/2026-06-13-open-source-harness-research.md`
+37. `docs/research/2026-06-13-local-reference-analysis.md`
+38. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+39. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 工作区入口
 
-39. `.harness/index.md`
-40. `.harness/specs/design.md`
-41. `.harness/specs/spec.md`
+40. `.harness/index.md`
+41. `.harness/specs/design.md`
+42. `.harness/specs/spec.md`

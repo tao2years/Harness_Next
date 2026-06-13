@@ -401,3 +401,43 @@ git rev-parse --abbrev-ref HEAD
 - `mcp.invoke`
 - `mcp.read_resource`
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
+
+## 16. Workbench Evidence / Trace 详情关联当前边界
+
+当前 Workbench 已支持 evidence 和 trace 的只读详情关联：
+
+- Evidence detail API：`GET /api/evidence/detail?run_id=<run-id>&evidence_id=<evidence-id>`。
+- Trace detail API：`GET /api/traces/detail?run_id=<run-id>&trace_id=<trace-id>`。
+- Evidence detail projection：`buildEvidenceDetail()`。
+- Trace detail projection：`buildTraceDetail()`。
+- 页面入口：`Evidence Detail`、`Trace Detail`。
+
+Evidence detail 当前返回：
+
+```text
+run_id
+record
+producer_event
+created_event
+related_traces[]
+```
+
+Trace detail 当前返回：
+
+```text
+run_id
+trace
+related_events[]
+```
+
+安全边界：
+
+- trace records 仍为 hash-only 摘要。
+- 不返回 raw prompt。
+- 不返回 raw response。
+
+当前仍待深化：
+
+- evidence 与 trace record 的语义级匹配。
+- Adapter invocation 与 trace record 的 correlation key。
+- Workbench 页面内点击 evidence / trace 后自动加载详情。

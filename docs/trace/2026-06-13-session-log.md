@@ -1410,3 +1410,42 @@ fail 0
 ```text
 docs/trace/2026-06-14-git-adapter-executor.md
 ```
+
+## 36. Workbench Evidence / Trace 详情关联
+
+本轮把 Workbench 从 evidence / trace 摘要展示推进到单个 Run 内的详情关联查询。
+
+新增行为：
+
+- `src/workbench/model.mjs` 新增 `buildEvidenceDetail()`。
+- `src/workbench/model.mjs` 新增 `buildTraceDetail()`。
+- `src/workbench/server.mjs` 新增 `GET /api/evidence/detail`。
+- `src/workbench/server.mjs` 新增 `GET /api/traces/detail`。
+- Workbench 页面新增 `Evidence Detail` 和 `Trace Detail` 入口。
+- Evidence detail 返回 producer event、created event 和 related traces。
+- Trace detail 返回 trace records 和 related events。
+- 详情结果不暴露 raw prompt / raw response。
+
+TDD 记录：
+
+```text
+node --test test\workbench.test.mjs --test-name-pattern "workbench exposes evidence and trace detail correlation for a run"
+红灯:
+fail: app shell 缺少 Evidence Detail
+
+绿灯:
+tests 19
+pass 19
+fail 0
+
+node --test test\workbench.test.mjs
+tests 19
+pass 19
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-workbench-evidence-trace-detail.md
+```

@@ -24,80 +24,82 @@
     ccrt SQLite / REST provider 拉取记录。
 11. `docs/trace/2026-06-14-workbench-trace-center.md`
     Workbench Trace Center provider 拉取、trace 摘要展示和浏览器验证记录。
-12. `docs/trace/2026-06-13-package-registry.md`
+12. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
+    Workbench Evidence / Trace 详情关联、producer event 和 trace event 查询记录。
+13. `docs/trace/2026-06-13-package-registry.md`
     Package Registry 本地发布和解析记录。
-13. `docs/trace/2026-06-13-package-registry-governance.md`
+14. `docs/trace/2026-06-13-package-registry-governance.md`
     Package Registry 治理能力深化记录。
-14. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+15. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
     Package Registry 签名、依赖解析和安装事件账本记录。
-15. `docs/trace/2026-06-14-adapter-manifest-registry.md`
+16. `docs/trace/2026-06-14-adapter-manifest-registry.md`
     Adapter Manifest Registry、编译期 coverage 校验和 CodeAgentCLI manifest 更新记录。
-16. `docs/trace/2026-06-14-workbench-adapter-registry.md`
+17. `docs/trace/2026-06-14-workbench-adapter-registry.md`
     Workbench Adapter Registry、五类 Adapter manifest 和治理覆盖面展示记录。
-17. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
+18. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
     Runtime Adapter invocation、CLI、Workbench API 和 adapter_result evidence 记录。
-18. `docs/trace/2026-06-14-adapter-result-normalization.md`
+19. `docs/trace/2026-06-14-adapter-result-normalization.md`
     Adapter result 归一化契约、Evidence payload 和 Workbench 输出记录。
-19. `docs/trace/2026-06-14-git-adapter-executor.md`
+20. `docs/trace/2026-06-14-git-adapter-executor.md`
     Git Adapter 真实执行器、CLI 执行参数和真实 commit evidence 记录。
-20. `docs/trace/2026-06-13-package-registry-install.md`
+21. `docs/trace/2026-06-13-package-registry-install.md`
     Package Registry 到 Instance 的安装链路记录。
-21. `docs/trace/2026-06-13-workbench-first-surface.md`
+22. `docs/trace/2026-06-13-workbench-first-surface.md`
     Workbench 首批只读界面记录。
-22. `docs/trace/2026-06-13-workbench-design-studio.md`
+23. `docs/trace/2026-06-13-workbench-design-studio.md`
     Workbench Design Studio 与 change workspace 记录。
-23. `docs/trace/2026-06-13-workbench-package-install.md`
+24. `docs/trace/2026-06-13-workbench-package-install.md`
     Workbench Package Install 操作记录。
-24. `docs/trace/2026-06-13-workbench-run-start.md`
+25. `docs/trace/2026-06-13-workbench-run-start.md`
     Workbench Run Start 操作记录。
-25. `docs/trace/2026-06-13-workbench-run-actions.md`
+26. `docs/trace/2026-06-13-workbench-run-actions.md`
     Workbench Run Actions 操作记录。
-26. `docs/trace/2026-06-13-workbench-evidence.md`
+27. `docs/trace/2026-06-13-workbench-evidence.md`
     Workbench Evidence 提交与观察记录。
-27. `docs/trace/2026-06-13-workbench-package-publish.md`
+28. `docs/trace/2026-06-13-workbench-package-publish.md`
     Workbench Package 发布为 Registry-owned PackageLock 记录。
-28. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+29. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
     Workbench 文件产物证据提交与阶段推进记录。
-29. `docs/trace/2026-06-13-workbench-recovery-center.md`
+30. `docs/trace/2026-06-13-workbench-recovery-center.md`
     Workbench Recovery Center 恢复事实展示记录。
-30. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+31. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
     Workbench Evolution Inbox 中 lesson candidate 审核晋升记录。
 
 ## 主设计
 
-31. `docs/design/harness-next-product-architecture.md`
+32. `docs/design/harness-next-product-architecture.md`
     成品系统架构主文档。
 
 ## 实施计划
 
-32. `docs/implementation/harness-next-delivery-plan.md`
+33. `docs/implementation/harness-next-delivery-plan.md`
     工程实施批次、验收标准和风险。
-33. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+34. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
     CodeAgentCLI 首批 Runtime Host Adapter 集成契约。
 
 ## 研究与参考
 
-34. `docs/research/2026-06-13-open-source-harness-research.md`
+35. `docs/research/2026-06-13-open-source-harness-research.md`
     开源方案调研。
-35. `docs/research/2026-06-13-local-reference-analysis.md`
+36. `docs/research/2026-06-13-local-reference-analysis.md`
     本地参考材料分析。
 
 ## 审视与溯源
 
-36. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+37. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
     成品系统设计对抗审视结论。
-37. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+38. `docs/review/2026-06-14-product-completion-gap-matrix.md`
     成品系统缺口矩阵和下一步实现优先级。
-38. `docs/context/project-memory.md`
+39. `docs/context/project-memory.md`
     项目长期记忆。
-39. `docs/trace/2026-06-13-session-log.md`
+40. `docs/trace/2026-06-13-session-log.md`
     会话级溯源记录。
 
 ## Harness 工作区
 
-40. `.harness/index.md`
+41. `.harness/index.md`
     Harness 工作区入口。
-41. `.harness/specs/design.md`
+42. `.harness/specs/design.md`
     规格层设计入口。
-42. `.harness/specs/spec.md`
+43. `.harness/specs/spec.md`
     当前项目规格摘要。

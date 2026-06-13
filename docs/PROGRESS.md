@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 02:35:00 +08:00
+最后更新：2026-06-14 03:05:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化和 Git Adapter 真实执行器已形成可运行产品主链；本轮新增 Runtime 执行本地 `git.commit` 并生成真实 commit evidence。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 Workbench 只读详情 API，把 evidence、producer event、created event、trace bundle 和 trace event 串起来。
 
 ## 1. 当前结论
 
@@ -49,10 +49,11 @@ Design Studio / Design / Spec
 -> Runtime Adapter Invocation
 -> Adapter Result 归一化
 -> Git Adapter 真实执行器
+-> Workbench Evidence / Trace 详情关联
 -> Workbench Control Plane
 ```
 
-最重要的进展：Adapter 已经不只是 manifest、Workbench 展示对象或手填结果入口；Runtime 现在可以按 package capability binding 真实执行 `git.commit`，经过 Policy / Approval，生成 Adapter invocation 事件和 `adapter_result` evidence，并把真实 commit sha 归一化为稳定证据引用。
+最重要的进展：Workbench 不再只展示 evidence 和 trace 摘要；现在可以查询单条 evidence 的 producer event、created event 和同 Run trace，也可以查询 trace bundle 的 records 与 `trace.pulled` / `trace.imported` 事件。
 
 ## 2. 最近 checkpoint
 
@@ -65,38 +66,39 @@ e10c27b feat: add workbench trace center
 ab82aba feat: surface adapter registry in workbench
 d558a42 feat: add runtime adapter invocation
 da363b3 feat: normalize adapter results
+21db6d8 feat: execute git adapter commits
 ```
 
 当前待提交主题：
 
 ```text
-Git Adapter 真实执行器
+Workbench Evidence / Trace 详情关联
 ```
 
 涉及文件：
 
 ```text
-src/runtime/adapter-executor.mjs
-src/runtime/kernel.mjs
-scripts/harness-next.mjs
-test/kernel.test.mjs
+src/workbench/model.mjs
+src/workbench/server.mjs
+test/workbench.test.mjs
 docs/PROGRESS.md
 docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-git-adapter-executor.md
+docs/trace/2026-06-14-workbench-evidence-trace-detail.md
 ```
 
 ## 3. 本轮新增能力
 
-- 新增 `src/runtime/adapter-executor.mjs`。
-- CLI `adapter invoke` 新增 `--execute-adapter`。
-- CLI `adapter invoke` 新增 `--input-json`。
-- Runtime `recordAdapterInvocation()` 支持由 Adapter executor 生成 `status/output/error`。
-- 首批真实执行器实现 `git.commit`。
-- `git.commit` 执行器会运行 `git add -A`、`git commit -m <message>`、`git rev-parse HEAD`。
-- Evidence 中 `normalized_result.refs[]` 写入真实 `commit_sha` 和 `branch`。
+- 新增 Workbench Evidence detail projection。
+- 新增 Workbench Trace detail projection。
+- 新增 `GET /api/evidence/detail?run_id=...&evidence_id=...`。
+- 新增 `GET /api/traces/detail?run_id=...&trace_id=...`。
+- Workbench 页面新增 `Evidence Detail` 与 `Trace Detail` 入口。
+- Evidence detail 返回 `producer_event`、`created_event` 和 `related_traces[]`。
+- Trace detail 返回 `records[]` 和 `related_events[]`。
+- 详情接口保持 hash-only trace 语义，不暴露 raw prompt / raw response。
 
 ## 4. 模块进度
 
@@ -112,12 +114,12 @@ docs/trace/2026-06-14-git-adapter-executor.md
 | Stage Transition | 已实现条件语义 | 支持 gate、validation、evidence、all/any/not/always。 |
 | Checkpoint | 已记录恢复锚点 | checkpoint 绑定 event、package、instance、state hash。 |
 | Recovery | 已具备执行链路 | 支持 recovery plan、execute、rerun validation、execution 文件和恢复事件。 |
-| Trace | 已支持 ccrt 导入与拉取 | 支持 JSON/JSONL、SQLite、REST，Workbench Trace Center 已接入。 |
+| Trace | 已支持 ccrt 导入、拉取和详情关联 | 支持 JSON/JSONL、SQLite、REST，Workbench Trace Center 与 Trace Detail 已接入。 |
 | CodeAgentCLI Adapter | 已真实宿主验证 | 本机命令使用 `codeagentcli`，manifest 和 hook bridge 已验证。 |
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
-| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Recovery、Evolution、Trace、Adapter Registry、Adapter invoke。 |
+| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约和首个 Git 真实执行器，后续接 CI/MCP/Human 执行器。 |
 
@@ -169,13 +171,13 @@ pass 25
 fail 0
 
 node --test test\workbench.test.mjs
-tests 18
-pass 18
+tests 19
+pass 19
 fail 0
 
 node --test test\kernel.test.mjs test\workbench.test.mjs
-tests 43
-pass 43
+tests 44
+pass 44
 fail 0
 ```
 
@@ -183,8 +185,8 @@ fail 0
 
 ```text
 npm test
-tests 109
-pass 109
+tests 110
+pass 110
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -198,9 +200,10 @@ exit: 0
 
 Workbench browser verification
 title: Harness_Next Workbench
-has Adapter Registry: true
-has Invoke Adapter: true
-has adapter_id / operation / capability inputs: true
+has Evidence Detail: true
+has Trace Detail: true
+has evidence-detail container: true
+has trace-detail container: true
 console_errors: []
 ```
 
@@ -224,16 +227,17 @@ console_errors: []
 16. Adapter 曾只停留在文档概念，已进入 manifest registry、编译期校验、Workbench 审视入口和 Runtime invocation。
 17. `adapter_result` 曾依赖 Adapter 私有输出字段，已改为保存 `normalized_result` 和 `output_hash`。
 18. Adapter invocation 曾只能由调用方提供结果，已接入首个本地真实执行器 `git.commit`。
+19. Workbench 曾只能展示 evidence / trace 摘要，已新增 Evidence Detail 与 Trace Detail 关联查询。
 
 ## 8. 下一批执行顺序
 
-1. 提交 Git Adapter 真实执行器 checkpoint。
+1. 提交 Workbench Evidence / Trace 详情关联 checkpoint。
 2. 接入 CI / MCP 的真实执行器。
 3. 将 Workbench Adapter invoke 表单接入 `--execute-adapter` 等价能力。
-4. 将 Adapter invocation 与 Trace Center 的调用定位关联。
+4. 将 Adapter invocation 与 Trace Center 的调用定位关联到 record 级别。
 5. 深化 Package promote、多级 scope 解析和递归依赖图校验。
 6. 深化 Recovery checkpoint replay 与 artifact rollback。
-7. 增强 Workbench 的 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作。
+7. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
 
 ## 9. 阅读顺序
 
@@ -250,14 +254,15 @@ console_errors: []
 9. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
 10. `docs/trace/2026-06-14-adapter-result-normalization.md`
 11. `docs/trace/2026-06-14-git-adapter-executor.md`
-12. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-13. `docs/trace/2026-06-14-workbench-trace-center.md`
-14. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+12. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
+13. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+14. `docs/trace/2026-06-14-workbench-trace-center.md`
+15. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
 - Runtime Adapter invocation、结果归一和 Git 真实执行器已经形成统一事实链，但 CI / MCP / Human Approval 执行器仍需继续建设。
-- Workbench 已进入可操作阶段，但 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作仍需补齐。
-- Trace 已支持 ccrt JSON/JSONL 导入和 SQLite / REST 拉取；Trace Center 当前展示摘要，后续需要补详情定位能力。
+- Workbench 已进入可操作阶段，但 stage graph 和 Recovery replay/rollback 操作仍需补齐。
+- Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取和 Workbench 详情关联；后续需要补 record 级调用定位能力。
 - Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。
 - 当前本地文件事实链具备 tamper-evident 能力，不等同于 tamper-proof 存储。

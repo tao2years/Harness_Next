@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
-import { buildWorkbenchSnapshot } from './model.mjs';
+import { buildEvidenceDetail, buildTraceDetail, buildWorkbenchSnapshot } from './model.mjs';
 import {
   advanceRun,
   compilePackage,
@@ -230,6 +230,26 @@ export function createWorkbenchServer({ root }) {
         );
         return;
       }
+      if (url.pathname === '/api/evidence/detail') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const runId = safeSegment(url.searchParams.get('run_id') ?? 'latest', 'run id');
+        const evidenceId = safeSegment(url.searchParams.get('evidence_id'), 'evidence id');
+        sendJson(response, 200, await buildEvidenceDetail({ root, runId, evidenceId }));
+        return;
+      }
+      if (url.pathname === '/api/traces/detail') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const runId = safeSegment(url.searchParams.get('run_id') ?? 'latest', 'run id');
+        const traceId = safeSegment(url.searchParams.get('trace_id'), 'trace id');
+        sendJson(response, 200, await buildTraceDetail({ root, runId, traceId }));
+        return;
+      }
       if (url.pathname === '/api/evidence/command-result') {
         if (request.method !== 'POST') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -454,6 +474,10 @@ function appHtml() {
         <div id="evidence" class="stack"></div>
       </div>
       <div class="panel wide">
+        <div class="panel-title"><h2>Evidence Detail</h2></div>
+        <div id="evidence-detail" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>Recovery Center</h2></div>
         <div id="recovery" class="stack"></div>
       </div>
@@ -496,6 +520,10 @@ function appHtml() {
           <p id="trace-pull-status" class="muted full" role="status"></p>
         </form>
         <div id="traces" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Trace Detail</h2></div>
+        <div id="trace-detail" class="stack"></div>
       </div>
     </section>
   </main>

@@ -975,6 +975,104 @@ test('workbench trace center pulls ccrt REST traces and exposes trace summaries'
   }
 });
 
+test('workbench exposes evidence and trace detail correlation for a run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-detail-correlation-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-detail-correlation',
+      version: '1.0.0',
+      trace: { provider: 'ccrt', required: true },
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-detail-correlation',
+    '--version',
+    'latest',
+    '--request',
+    'install detail correlation package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-detail-correlation',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'detail correlation flow'
+  ]);
+  const ccrtServer = createWorkbenchCcrtRestServer();
+  await listen(ccrtServer);
+  const baseUrl = `http://127.0.0.1:${ccrtServer.address().port}`;
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-detail-correlation',
+        subject: 'npm test',
+        exit_code: 0,
+        stdout: 'pass'
+      })
+    });
+    const evidence = await evidenceResponse.json();
+    const pullResponse = await fetch(`http://127.0.0.1:${port}/api/traces/pull`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-detail-correlation',
+        provider: 'ccrt',
+        from: 'rest',
+        base_url: baseUrl,
+        session_id: 'session-workbench',
+        label: 'Detail trace pull'
+      })
+    });
+    const pulled = await pullResponse.json();
+    const evidenceDetailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/evidence/detail?run_id=run-detail-correlation&evidence_id=${encodeURIComponent(evidence.record.evidence_id)}`
+    );
+    const evidenceDetail = await evidenceDetailResponse.json();
+    const traceDetailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/traces/detail?run_id=run-detail-correlation&trace_id=${encodeURIComponent(pulled.trace_id)}`
+    );
+    const traceDetail = await traceDetailResponse.json();
+
+    assert.match(app, /Evidence Detail/);
+    assert.match(app, /Trace Detail/);
+    assert.equal(evidenceDetailResponse.status, 200);
+    assert.equal(evidenceDetail.record.evidence_id, evidence.record.evidence_id);
+    assert.equal(evidenceDetail.producer_event.event_hash, evidence.record.producer_event_id);
+    assert.equal(evidenceDetail.producer_event.type, 'command.completed');
+    assert.equal(evidenceDetail.created_event.type, 'evidence.created');
+    assert.equal(evidenceDetail.related_traces[0].trace_id, pulled.trace_id);
+    assert.equal(traceDetailResponse.status, 200);
+    assert.equal(traceDetail.trace.trace_id, pulled.trace_id);
+    assert.equal(traceDetail.related_events[0].type, 'trace.pulled');
+    assert.equal(traceDetail.related_events[0].trace_refs[0], pulled.trace_id);
+    assert.equal(traceDetail.trace.records[0].source_id, 'workbench-trace-1');
+    assert.equal(JSON.stringify(evidenceDetail).includes('workbench raw prompt'), false);
+    assert.equal(JSON.stringify(traceDetail).includes('workbench raw answer'), false);
+  } finally {
+    await close(server);
+    await close(ccrtServer);
+  }
+});
+
 test('workbench adapter registry invokes adapters through the runtime api', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-adapter-invoke-'));
   const compiled = await compilePackage({

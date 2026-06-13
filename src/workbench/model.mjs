@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
 import { loadAdapterRegistry } from '../runtime/adapter-registry.mjs';
 import { listEvidence, listPackages } from '../runtime/kernel.mjs';
+import { readEvents } from '../runtime/events.mjs';
 
 export async function buildWorkbenchSnapshot({ root }) {
   const harnessRoot = join(root, '.harness');
@@ -36,6 +37,44 @@ export async function buildWorkbenchSnapshot({ root }) {
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
+  };
+}
+
+export async function buildEvidenceDetail({ root, runId, evidenceId }) {
+  const harnessRoot = join(root, '.harness');
+  const runDir = join(harnessRoot, 'runs', runId);
+  const records = await listEvidence({ root, runId });
+  const record = records.find((item) => item.evidence_id === evidenceId);
+  if (!record) {
+    throw new Error(`Evidence record not found: ${evidenceId}`);
+  }
+  const events = await readRunEvents(runDir);
+  const traces = await readRunTraceBundles(runDir);
+  return {
+    run_id: runId,
+    record: summarizeEvidenceRecord(record),
+    producer_event: summarizeEvent(events.find((event) => event.event_hash === record.producer_event_id)),
+    created_event: summarizeEvent(
+      events.find((event) => event.type === 'evidence.created' && (event.evidence_refs ?? []).includes(record.evidence_id))
+    ),
+    related_traces: traces.map(summarizeTraceBundle)
+  };
+}
+
+export async function buildTraceDetail({ root, runId, traceId }) {
+  const harnessRoot = join(root, '.harness');
+  const runDir = join(harnessRoot, 'runs', runId);
+  const bundle = await readJsonFile(join(runDir, 'traces', `${traceId}.json`), null);
+  if (!bundle) {
+    throw new Error(`Trace bundle not found: ${traceId}`);
+  }
+  const events = await readRunEvents(runDir);
+  return {
+    run_id: runId,
+    trace: summarizeTraceBundle(bundle),
+    related_events: events
+      .filter((event) => (event.trace_refs ?? []).includes(traceId))
+      .map(summarizeEvent)
   };
 }
 
@@ -220,6 +259,54 @@ async function readTraces(harnessRoot) {
   return traces.sort((a, b) => a.run_id.localeCompare(b.run_id));
 }
 
+async function readRunTraceBundles(runDir) {
+  return readJsonFiles(join(runDir, 'traces'));
+}
+
+async function readRunEvents(runDir) {
+  try {
+    return await readEvents(join(runDir, 'events.jsonl'));
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+function summarizeEvidenceRecord(record) {
+  return {
+    evidence_id: record.evidence_id,
+    kind: record.kind,
+    subject: record.subject,
+    validation_status: record.validation_status,
+    source: record.source,
+    scope: record.scope,
+    producer_event_id: record.producer_event_id,
+    gate_refs: record.gate_refs ?? [],
+    artifact_refs: record.artifact_refs ?? [],
+    payload: summarizePayload(record.payload)
+  };
+}
+
+function summarizeEvent(event) {
+  if (!event) {
+    return null;
+  }
+  return {
+    event_hash: event.event_hash,
+    seq: event.seq,
+    type: event.type,
+    timestamp: event.timestamp,
+    stage_id: event.stage_id ?? null,
+    actor: event.actor ?? null,
+    policy_decision_id: event.policy_decision_id ?? null,
+    evidence_refs: event.evidence_refs ?? [],
+    trace_refs: event.trace_refs ?? [],
+    result: event.result ?? null
+  };
+}
+
 function summarizeTraceBundle(bundle) {
   return {
     trace_id: bundle.trace_id,
@@ -264,17 +351,7 @@ async function readEvidence(root, harnessRoot) {
     const records = await listEvidence({ root, runId });
     evidence.push({
       run_id: runId,
-      records: records.map((record) => ({
-        evidence_id: record.evidence_id,
-        kind: record.kind,
-        subject: record.subject,
-        validation_status: record.validation_status,
-        source: record.source,
-        scope: record.scope,
-        gate_refs: record.gate_refs ?? [],
-        artifact_refs: record.artifact_refs ?? [],
-        payload: summarizePayload(record.payload)
-      }))
+      records: records.map(summarizeEvidenceRecord)
     });
   }
   return evidence;
