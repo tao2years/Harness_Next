@@ -397,8 +397,6 @@ git rev-parse --abbrev-ref HEAD
 - `git.diff`
 - `git.branch`
 - `ci.fetch_logs`
-- `mcp.read_resource`
-- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 
 ## 16. Workbench Evidence / Trace 详情关联当前边界
 
@@ -478,8 +476,6 @@ args[]
 
 - `ci.fetch_logs`
 - 远端 CI provider 调用
-- Human Approval Adapter 真实执行器
-- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 
 ## 18. MCP Adapter 真实执行器当前边界
 
@@ -517,8 +513,6 @@ args[]
 当前仍待深化：
 
 - MCP server session / transport 生命周期
-- Human Approval `request_decision` 执行器
-- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - MCP 输出与 Trace Center 的 correlation key
 
 ## 19. MCP Resource 真实执行器当前边界
@@ -558,7 +552,6 @@ path
 
 - MCP server session / transport 生命周期
 - 资源内容敏感信息策略
-- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - MCP resource 与 Trace Center 的 correlation key
 
 ## 20. Human Approval Adapter 真实执行器当前边界
@@ -597,7 +590,6 @@ scope
 当前仍待深化：
 
 - 与现有 approval broker 的 approval file 生命周期关联
-- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - Human decision 与 Policy / Trace 的 record 级 correlation key
 
 ## 21. Human Approval Request 真实执行器当前边界
@@ -638,5 +630,37 @@ scope
 当前仍待深化：
 
 - 与现有 approval broker 的 approval file 生命周期关联
-- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - Human approval request 与 Policy / Trace 的 record 级 correlation key
+
+## 22. Workbench Adapter 真实执行输入当前边界
+
+当前 Workbench Adapter Registry 已支持真实执行输入：
+
+- API：`POST /api/adapters/invoke`。
+- 表单：`Adapter Registry` -> `Invoke Adapter`。
+- 控件：`Execute Adapter`。
+- 控件：`Input JSON`。
+- 保留：`Output JSON` 手填结果模式。
+
+API 当前输入契约：
+
+```text
+execute_adapter
+input
+output
+status
+```
+
+当前行为：
+
+- `execute_adapter = true` 时调用 Runtime executor。
+- `input` 会进入 `recordAdapterInvocation({ executeAdapter, input })`。
+- `execute_adapter = false` 时保留手填 `status` / `output`。
+- 表单提交后刷新 snapshot。
+- 当前测试覆盖 Workbench 触发 `ci.run_check` 真实执行并生成 `ci_check` evidence。
+
+当前仍待深化：
+
+- 页面根据 Adapter manifest 自动生成输入字段。
+- Adapter invocation 与 Trace Center 的 record 级 correlation key。
+- Workbench 页面内点击 evidence / trace 后自动加载详情。

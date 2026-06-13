@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 04:15:00 +08:00
+最后更新：2026-06-14 04:25:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 `human_approval.request_decision` 执行器，并生成 pending `human_decision` evidence。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 Workbench Adapter 真实执行输入，控制台可触发 Runtime executor。
 
 ## 1. 当前结论
 
@@ -54,11 +54,12 @@ Design Studio / Design / Spec
 -> MCP Resource 真实执行器
 -> Human Approval Adapter 真实执行器
 -> Human Approval Request 真实执行器
+-> Workbench Adapter 真实执行输入
 -> Workbench Evidence / Trace 详情关联
 -> Workbench Control Plane
 ```
 
-最重要的进展：Runtime 的 Adapter executor 已覆盖 Git、CI、MCP 和 Human Approval 四类关键软件工程能力；`human_approval.request_decision` 现在可以把人工审批请求写成 pending `human_decision` evidence，并对缺少审批责任方的请求生成 failed evidence。
+最重要的进展：Workbench Adapter Registry 不再只能手填 Adapter result；页面和 API 已支持 `execute_adapter` 与 Input JSON，可以直接触发 Runtime 的真实 Adapter executor 并刷新 evidence snapshot。
 
 ## 2. 最近 checkpoint
 
@@ -77,36 +78,36 @@ da363b3 feat: normalize adapter results
 a230bed feat: execute mcp adapter tools
 6c0faf2 feat: execute mcp resource reads
 82e3f00 feat: execute human approval decisions
+56a43fc feat: execute human approval requests
 ```
 
 当前待提交主题：
 
 ```text
-Human Approval Request 真实执行器
+Workbench Adapter 真实执行输入
 ```
 
 涉及文件：
 
 ```text
-src/runtime/adapter-executor.mjs
-src/runtime/adapter-result.mjs
-test/kernel.test.mjs
+src/workbench/server.mjs
+test/workbench.test.mjs
 docs/PROGRESS.md
 docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-human-approval-request-executor.md
+docs/trace/2026-06-14-workbench-adapter-execute-input.md
 ```
 
 ## 3. 本轮新增能力
 
-- `src/runtime/adapter-executor.mjs` 新增 `human_approval.request_decision` 执行器。
-- Human Approval request executor 校验 `request` 和 `approver_group`。
-- Human Approval request executor 输出 `decision = pending`、`approval_id`、`approver_group`、`request`、`scope`、`requested_at`。
-- `src/runtime/adapter-result.mjs` 将 `approver_group` 归一化为 `approver` 引用，并保留 `approval_id` 引用。
-- pending `human_decision` evidence 能满足 `adapter_result: approval request` gate。
-- 缺少 `approver_group` 会生成 failed adapter result evidence。
+- Workbench `POST /api/adapters/invoke` 支持 `execute_adapter`。
+- Workbench `POST /api/adapters/invoke` 支持 `input`。
+- Adapter Registry 表单新增 `Execute Adapter` 复选框。
+- Adapter Registry 表单新增 `Input JSON`。
+- 表单提交时同时解析 `input_json` 和 `output_json`。
+- Workbench 可以通过真实执行模式生成 `ci_check` evidence 并刷新 snapshot。
 
 ## 4. 模块进度
 
@@ -127,7 +128,7 @@ docs/trace/2026-06-14-human-approval-request-executor.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
-| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke。 |
+| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke 和真实 Adapter execute 输入。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
 
@@ -184,13 +185,13 @@ pass 33
 fail 0
 
 node --test test\workbench.test.mjs
-tests 19
-pass 19
+tests 20
+pass 20
 fail 0
 
 node --test test\kernel.test.mjs test\workbench.test.mjs
-tests 45
-pass 45
+tests 53
+pass 53
 fail 0
 ```
 
@@ -198,8 +199,8 @@ fail 0
 
 ```text
 npm test
-tests 118
-pass 118
+tests 119
+pass 119
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -246,15 +247,15 @@ console_errors: []
 22. MCP resource 曾只能停留在 manifest 覆盖，已接入 root 内本地资源读取执行器和越界路径保护。
 23. Human decision 曾只能停留在 manifest 覆盖，已接入 `human_approval.record_decision` 执行器和非法 decision 保护。
 24. Human approval request 曾只能停留在 manifest 覆盖，已接入 `human_approval.request_decision` 执行器和缺少审批责任方保护。
+25. Workbench Adapter invoke 曾只能手填输出，已接入真实执行开关和 Input JSON。
 
 ## 8. 下一批执行顺序
 
-1. 提交 Human Approval Request 真实执行器 checkpoint。
-2. 将 Workbench Adapter invoke 表单接入 `--execute-adapter` 等价能力。
-3. 将 Adapter invocation 与 Trace Center 的调用定位关联到 record 级别。
-4. 深化 Package promote、多级 scope 解析和递归依赖图校验。
-5. 深化 Recovery checkpoint replay 与 artifact rollback。
-6. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
+1. 提交 Workbench Adapter 真实执行输入 checkpoint。
+2. 将 Adapter invocation 与 Trace Center 的调用定位关联到 record 级别。
+3. 深化 Package promote、多级 scope 解析和递归依赖图校验。
+4. 深化 Recovery checkpoint replay 与 artifact rollback。
+5. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
 
 ## 9. 阅读顺序
 
@@ -276,14 +277,15 @@ console_errors: []
 14. `docs/trace/2026-06-14-mcp-resource-executor.md`
 15. `docs/trace/2026-06-14-human-approval-adapter-executor.md`
 16. `docs/trace/2026-06-14-human-approval-request-executor.md`
-17. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
-18. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-19. `docs/trace/2026-06-14-workbench-trace-center.md`
-20. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+17. `docs/trace/2026-06-14-workbench-adapter-execute-input.md`
+18. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
+19. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+20. `docs/trace/2026-06-14-workbench-trace-center.md`
+21. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
-- Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器已经形成统一事实链，但 Workbench 真实执行输入和 record 级 trace correlation 仍需继续建设。
+- Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器和 Workbench 真实执行输入已经形成统一事实链，但 record 级 trace correlation 仍需继续建设。
 - Workbench 已进入可操作阶段，但 stage graph 和 Recovery replay/rollback 操作仍需补齐。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取和 Workbench 详情关联；后续需要补 record 级调用定位能力。
 - Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。

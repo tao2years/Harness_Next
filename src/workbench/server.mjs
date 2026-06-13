@@ -286,7 +286,9 @@ export function createWorkbenchServer({ root }) {
             subject: body.subject,
             status: body.status,
             output: body.output ?? {},
-            error: body.error ?? null
+            error: body.error ?? null,
+            executeAdapter: body.execute_adapter === true,
+            input: body.input ?? {}
           })
         );
         return;
@@ -455,6 +457,8 @@ function appHtml() {
           <label>Capability<input name="capability" value="ci.run_check" autocomplete="off" required></label>
           <label>Subject<input name="subject" value="ci check" autocomplete="off" required></label>
           <label>Status<input name="status" value="success" autocomplete="off" required></label>
+          <label class="full checkbox-row"><input name="execute_adapter" type="checkbox"> Execute Adapter</label>
+          <label class="full">Input JSON<textarea name="input_json" rows="3" spellcheck="false">{}</textarea></label>
           <label class="full">Output JSON<textarea name="output_json" rows="3" spellcheck="false">{}</textarea></label>
           <button class="primary-button" type="submit">Invoke Adapter</button>
           <p id="adapter-invoke-status" class="muted full" role="status"></p>
@@ -1310,12 +1314,15 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
   const status = document.getElementById('adapter-invoke-status');
   const data = new FormData(event.currentTarget);
   let output;
+  let input;
   try {
     output = JSON.parse(data.get('output_json') || '{}');
+    input = JSON.parse(data.get('input_json') || '{}');
   } catch (error) {
     status.textContent = 'Invalid JSON: ' + error.message;
     return;
   }
+  const executeAdapter = data.get('execute_adapter') === 'on';
   const payload = {
     run_id: data.get('run_id') || 'latest',
     adapter_id: data.get('adapter_id'),
@@ -1323,6 +1330,8 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
     capability: data.get('capability'),
     subject: data.get('subject'),
     status: data.get('status') || 'success',
+    execute_adapter: executeAdapter,
+    input,
     output
   };
   status.textContent = 'Invoking';

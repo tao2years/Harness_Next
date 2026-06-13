@@ -1635,3 +1635,36 @@ fail 0
 ```text
 docs/trace/2026-06-14-human-approval-request-executor.md
 ```
+
+## 42. Workbench Adapter 真实执行输入
+
+本轮把 Workbench Adapter Registry 从手填结果推进到可触发真实 Runtime executor。
+
+新增行为：
+
+- `src/workbench/server.mjs` 的 `POST /api/adapters/invoke` 支持 `execute_adapter`。
+- `src/workbench/server.mjs` 的 `POST /api/adapters/invoke` 支持 `input`。
+- Adapter Registry 表单新增 `Execute Adapter` 复选框。
+- Adapter Registry 表单新增 `Input JSON`。
+- 表单提交时同时解析 `input_json` 和 `output_json`。
+- 真实执行模式会把 Input JSON 传入 `recordAdapterInvocation()`。
+- 手填结果模式继续保留。
+
+TDD 记录：
+
+```text
+node --test test\workbench.test.mjs --test-name-pattern "workbench adapter registry can execute adapters with input json"
+红灯:
+fail: app shell 缺少 name="execute_adapter"
+
+绿灯:
+tests 20
+pass 20
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-workbench-adapter-execute-input.md
+```
