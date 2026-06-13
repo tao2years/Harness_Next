@@ -298,7 +298,7 @@ test('plugin manifest, command file and hook file reference existing runtime scr
   assert.equal(adapterManifest.adapter_id, 'codeagentcli');
   assert.deepEqual(
     adapterManifest.capabilities.map((capability) => capability.operation),
-    ['bash_command', 'file_edit', 'mcp_call']
+    ['execute', 'agent_delegate', 'file_edit', 'mcp_call']
   );
   assert.match(command, /\$ARGUMENTS/);
   assert.match(command, /harness-next\.mjs/);

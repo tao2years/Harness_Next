@@ -219,3 +219,30 @@ console_errors: []
 - dependency cycle detection
 - external signature provider
 - remote audit anchor
+
+## 11. Adapter Registry 当前边界
+
+当前 Adapter Registry 已支持：
+
+- 从插件源码目录加载 `adapters/*.manifest.json`。
+- Assembler 编译期校验 adapter manifest 是否存在。
+- Assembler 编译期校验 capability binding operation 是否被 adapter 覆盖。
+- binding 要求 `enforced` 时，adapter capability 必须声明 `enforced`。
+
+CodeAgentCLI manifest 当前声明：
+
+```text
+execute: enforced
+agent_delegate: observed
+file_edit: enforced
+mcp_call: observed
+```
+
+当前仍待深化：
+
+- MCP manifest
+- Git / GitHub manifest
+- CI manifest
+- Human Approval manifest
+- runtime capability invocation
+- adapter result normalization

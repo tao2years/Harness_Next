@@ -15,6 +15,7 @@ import {
 import { createPolicyDecision } from './policy.mjs';
 import { compileHarnessPackage, defaultSpec } from './assembler.mjs';
 import { pullCcrtTraceRows } from './trace-provider.mjs';
+import { loadAdapterRegistry } from './adapter-registry.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -43,7 +44,8 @@ export async function initWorkspace({ root }) {
 
 export async function compilePackage({ root, spec = defaultSpec() }) {
   await initWorkspace({ root });
-  const lock = compileHarnessPackage(spec);
+  const adapterRegistry = await loadAdapterRegistry();
+  const lock = compileHarnessPackage(spec, { adapterRegistry });
   const packageId = lock.package_id;
   const version = lock.version;
   const packageHash = lock.package_hash;

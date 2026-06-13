@@ -140,6 +140,41 @@ test('compilePackage rejects stage capabilities without adapter bindings', async
   await assert.rejects(() => compilePackage({ root, spec }), /Missing capability binding: mcp.invoke/);
 });
 
+test('compilePackage rejects capability bindings that are not covered by adapter manifests', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-adapter-coverage-'));
+  const missingAdapter = {
+    ...SPEC,
+    capability_bindings: [
+      ...SPEC.capability_bindings,
+      {
+        capability_id: 'ci.check',
+        adapter_id: 'ci',
+        operation: 'check',
+        enforceability: 'observed'
+      }
+    ],
+    stages: [{ ...SPEC.stages[0], capabilities: ['agent.plan', 'ci.check'] }, SPEC.stages[1]]
+  };
+  await assert.rejects(() => compilePackage({ root, spec: missingAdapter }), /Adapter manifest not found: ci/);
+
+  const unsupportedOperation = {
+    ...SPEC,
+    capability_bindings: [
+      {
+        capability_id: 'agent.plan',
+        adapter_id: 'codeagentcli',
+        operation: 'unknown_operation',
+        enforceability: 'observed'
+      },
+      SPEC.capability_bindings[1]
+    ]
+  };
+  await assert.rejects(
+    () => compilePackage({ root, spec: unsupportedOperation }),
+    /Adapter operation is not covered: codeagentcli unknown_operation/
+  );
+});
+
 test('compilePackage rejects package path segments that could escape the package store', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-assembler-unsafe-package-'));
 

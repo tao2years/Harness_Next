@@ -159,7 +159,7 @@ raw prompt in UI: false
 | Package Registry | 正在深化成品治理 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install；新增 package record signature、dependencies 和 install event ledger。 |
 | Workbench UI | 已进入可操作阶段 | 支持 snapshot、Design Studio、Package publish/install、Run start/actions、Evidence、Recovery Center、Evolution Inbox、Trace Center。 |
 | Evolution Governance | 已完成首批闭环 | Runtime candidate/review/promotion 与 Workbench Evolution Inbox 已通过局部测试、浏览器验证和全量自动化验证。 |
-| 多 Adapter Runtime | 尚未开始 | MCP、Git、CI、Human Approval 等 Adapter 仍待建设。 |
+| 多 Adapter Runtime | 已进入 manifest registry 阶段 | CodeAgentCLI adapter manifest 已接入 Assembler coverage 校验；MCP、Git、CI、Human Approval manifest 和 runtime invocation 仍待建设。 |
 
 ## 5. 当前可用入口
 
@@ -275,7 +275,7 @@ console_errors: []
 
 1. 完成 Package Registry 签名、依赖和 install ledger 的全量验证与 checkpoint。
 2. 深化 Package promote、多级 scope 解析和依赖图校验。
-3. 建设多 Adapter Runtime，包括 MCP、Git、CI、Human Approval。
+3. 建设多 Adapter Runtime，包括 MCP、Git、CI、Human Approval manifest 与 runtime invocation。
 4. 深化 Recovery checkpoint replay 与 artifact rollback。
 5. 增强 Workbench 的 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作。
 
@@ -298,6 +298,7 @@ console_errors: []
 13. `docs/trace/2026-06-14-workbench-trace-center.md`
 14. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 15. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+16. `docs/trace/2026-06-14-adapter-manifest-registry.md`
 
 ## 10. 当前主要风险
 
@@ -305,4 +306,4 @@ console_errors: []
 - Trace 已支持 ccrt JSON/JSONL 导入和 SQLite / REST API 直接拉取；Trace Center 当前只做摘要展示，后续要补 trace detail 和定位能力。
 - Package Registry 已补首批签名、直接依赖解析和 install event ledger；仍缺 promote、多级 scope 解析、递归依赖图和外部签名锚点。
 - Runtime 当前基于本地文件系统，具备 tamper-evident 事实链，但不是 tamper-proof 存储。
-- 多 Adapter Runtime 还没有开始，后续需要接入 MCP、Git、CI、Human Approval 等能力边界。
+- 多 Adapter Runtime 已有 manifest registry 和 CodeAgentCLI coverage 校验；后续需要接入 MCP、Git、CI、Human Approval manifest、统一调用事件和结果归一化。

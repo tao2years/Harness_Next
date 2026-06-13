@@ -1224,3 +1224,44 @@ fail 0
 ```text
 docs/trace/2026-06-14-package-registry-signature-dependencies.md
 ```
+
+## 31. Adapter Manifest Registry
+
+本轮把 Adapter 从文档概念推进到 Assembler 可校验的 manifest registry。
+
+新增行为：
+
+- 新增 `src/runtime/adapter-registry.mjs`。
+- `compilePackage` 加载 adapter manifest registry。
+- Assembler 校验 capability binding 的 adapter 是否存在。
+- Assembler 校验 capability binding 的 operation 是否被 adapter manifest 覆盖。
+- binding 要求 `enforced` 时，adapter capability 也必须是 `enforced`。
+- CodeAgentCLI manifest 更新为 `execute / agent_delegate / file_edit / mcp_call`。
+
+TDD 记录：
+
+```text
+node --test test\assembler.test.mjs
+RED:
+fail: Missing expected rejection
+
+GREEN:
+tests 11
+pass 11
+fail 0
+```
+
+集成修复：
+
+```text
+node --test test\codeagentcli.test.mjs
+tests 16
+pass 16
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-adapter-manifest-registry.md
+```

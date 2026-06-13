@@ -4,18 +4,23 @@
   "kind": "runtime_host",
   "capabilities": [
     {
-      "operation": "bash_command",
-      "enforceability": "policy_gate",
+      "operation": "execute",
+      "enforceability": "enforced",
       "evidence_producer": "command_result"
     },
     {
+      "operation": "agent_delegate",
+      "enforceability": "observed",
+      "evidence_producer": "event_ledger"
+    },
+    {
       "operation": "file_edit",
-      "enforceability": "policy_gate",
+      "enforceability": "enforced",
       "evidence_producer": "event_ledger"
     },
     {
       "operation": "mcp_call",
-      "enforceability": "policy_gate",
+      "enforceability": "observed",
       "evidence_producer": "event_ledger"
     }
   ],

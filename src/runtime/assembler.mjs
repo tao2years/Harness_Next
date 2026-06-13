@@ -55,9 +55,9 @@ export function defaultGates() {
   return structuredClone(DEFAULT_GATES);
 }
 
-export function compileHarnessPackage(spec = defaultSpec()) {
+export function compileHarnessPackage(spec = defaultSpec(), { adapterRegistry = null } = {}) {
   const normalized = normalizeSpec(spec);
-  validateSpec(normalized);
+  validateSpec(normalized, { adapterRegistry });
 
   const runtimePlan = compileRuntimePlan(normalized);
   const stageContracts = compileStageContracts(normalized);
@@ -145,7 +145,7 @@ function normalizeSpec(spec) {
   };
 }
 
-function validateSpec(spec) {
+function validateSpec(spec, { adapterRegistry = null } = {}) {
   if (!isNonEmptyString(spec.package_id)) {
     throw new Error('Spec package_id is required');
   }
@@ -207,6 +207,10 @@ function validateSpec(spec) {
     }
   }
 
+  if (adapterRegistry) {
+    validateAdapterCoverage(spec.capability_bindings, adapterRegistry);
+  }
+
   for (const dependency of spec.dependencies) {
     if (!isNonEmptyString(dependency.package_id)) {
       throw new Error('Dependency package_id is required');
@@ -216,6 +220,23 @@ function validateSpec(spec) {
       throw new Error(`Dependency version is required: ${dependency.package_id}`);
     }
     assertSafePathSegment(dependency.version, 'dependency package version');
+  }
+}
+
+function validateAdapterCoverage(capabilityBindings, adapterRegistry) {
+  for (const binding of capabilityBindings) {
+    const adapter = adapterRegistry.adapters?.[binding.adapter_id];
+    if (!adapter) {
+      throw new Error(`Adapter manifest not found: ${binding.adapter_id}`);
+    }
+    const covered = adapter.capabilities.some((capability) => capability.operation === binding.operation);
+    if (!covered) {
+      throw new Error(`Adapter operation is not covered: ${binding.adapter_id} ${binding.operation}`);
+    }
+    const capability = adapter.capabilities.find((item) => item.operation === binding.operation);
+    if (binding.enforceability === 'enforced' && capability.enforceability !== 'enforced') {
+      throw new Error(`Adapter cannot enforce operation: ${binding.adapter_id} ${binding.operation}`);
+    }
   }
 }
 

@@ -44,81 +44,84 @@
 14. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
    Package Registry 签名、依赖解析和安装事件账本记录。
 
-15. `docs/trace/2026-06-13-package-registry-install.md`
+15. `docs/trace/2026-06-14-adapter-manifest-registry.md`
+   Adapter Manifest Registry、编译期 coverage 校验和 CodeAgentCLI manifest 更新记录。
+
+16. `docs/trace/2026-06-13-package-registry-install.md`
    Package Registry -> Instance 安装链路、registry_ref、compatibility 和 instance-lock 启动记录。
 
-16. `docs/trace/2026-06-13-workbench-first-surface.md`
+17. `docs/trace/2026-06-13-workbench-first-surface.md`
    Workbench 首批只读界面、snapshot API、本地 server 和浏览器验证记录。
 
-17. `docs/trace/2026-06-13-workbench-design-studio.md`
+18. `docs/trace/2026-06-13-workbench-design-studio.md`
    Workbench Design Studio、change workspace、`package.spec.json` 生成、Package 发布和端到端证据链验证记录。
 
-18. `docs/trace/2026-06-13-workbench-package-install.md`
+19. `docs/trace/2026-06-13-workbench-package-install.md`
    Workbench Package Install 表单、POST API、Runtime install 调用和浏览器操作验证记录。
 
-19. `docs/trace/2026-06-13-workbench-run-start.md`
+20. `docs/trace/2026-06-13-workbench-run-start.md`
    Workbench Start Run 表单、POST API、Runtime run 启动和浏览器渲染验证记录。
 
-20. `docs/trace/2026-06-13-workbench-run-actions.md`
+21. `docs/trace/2026-06-13-workbench-run-actions.md`
    Workbench Run Actions 表单、validate/advance/recover API 和 blocked 状态刷新验证记录。
 
-21. `docs/trace/2026-06-13-workbench-evidence.md`
+22. `docs/trace/2026-06-13-workbench-evidence.md`
    Workbench Submit Evidence 表单、command evidence API、snapshot evidence 聚合和 Evidence Browser 验证记录。
 
-22. `docs/trace/2026-06-13-workbench-package-publish.md`
+23. `docs/trace/2026-06-13-workbench-package-publish.md`
    Workbench Package Publish 表单、Spec 编译发布 API、Registry-owned PackageLock 和失败原子性验证记录。
 
-23. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+24. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
    Workbench File Artifact Evidence 表单、文件产物 evidence API、artifact snapshot 和阶段推进验证记录。
 
-24. `docs/trace/2026-06-13-workbench-recovery-center.md`
+25. `docs/trace/2026-06-13-workbench-recovery-center.md`
    Workbench Recovery Center、recovery plan / execution 聚合和恢复事实展示验证记录。
 
-25. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+26. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
    Workbench Evolution Inbox、lesson candidate 提取、审核、晋升和浏览器验证记录。
 
 ## 主设计
 
-26. `docs/design/harness-next-product-architecture.md`
+27. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档，定义产品定位、主链路、对象模型、Runtime Kernel、Adapter、Evidence、Policy、Recovery、Evolution、Governance 和 `.harness/` 目录。
 
 ## 实施计划
 
-27. `docs/implementation/harness-next-delivery-plan.md`
+28. `docs/implementation/harness-next-delivery-plan.md`
    工程实施批次、验收标准、dogfood 场景和实施风险。
 
-28. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+29. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime Host Adapter 集成契约。
 
 ## 研究与参考
 
-29. `docs/research/2026-06-13-open-source-harness-research.md`
+30. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研与可借鉴实践。
 
-30. `docs/research/2026-06-13-local-reference-analysis.md`
+31. `docs/research/2026-06-13-local-reference-analysis.md`
    本地 CodeAgentCLI、旧 Harness、ccrt、MOCO 等参考材料分析。
 
 ## 审视与溯源
 
-31. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+32. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-32. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+33. `docs/review/2026-06-14-product-completion-gap-matrix.md`
    成品系统缺口矩阵、当前能力审视和下一步实现优先级。
 
-33. `docs/context/project-memory.md`
+34. `docs/context/project-memory.md`
    项目长期记忆：路径、命令、依赖、集成边界、dogfood 目标和持久化约定。
 
-34. `docs/trace/2026-06-13-session-log.md`
+35. `docs/trace/2026-06-13-session-log.md`
    会话级溯源记录。
 
 ## Harness 工作区
 
-35. `.harness/index.md`
+36. `.harness/index.md`
    Harness 工作区入口。
 
-36. `.harness/specs/design.md`
+37. `.harness/specs/design.md`
     规格层设计入口。
 
-37. `.harness/specs/spec.md`
+38. `.harness/specs/spec.md`
     当前项目规格摘要。
