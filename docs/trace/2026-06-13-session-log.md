@@ -299,6 +299,7 @@ TDD 覆盖：
 - 未批准前不写 `command.completed` 和 `evidence.created`。
 - 批准后 command evidence 绑定 `approval_id` 并通过 validation。
 - CLI `approval decide` 能写入结构化审批决定。
+- validation 会发现 approval 文件损坏或状态漂移。
 
 CLI 验证：
 
@@ -315,8 +316,8 @@ run start
 
 ```text
 npm test
-tests 64
-pass 64
+tests 66
+pass 66
 fail 0
 ```
 

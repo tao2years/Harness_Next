@@ -27,11 +27,18 @@
 - CLI 支持：
   - `approval decide --approval-id <id> --decision approve --approver <name> --reason <text>`
 
+- Validation 支持：
+  - `command.completed` 引用的 `approval_id` 必须存在。
+  - 对应 approval 文件必须是 `approved` 状态。
+  - approval 文件损坏会触发 `approval_record_invalid`。
+  - approval 状态漂移会触发 `approval_not_approved`。
+
 ## 3. 实现
 
 修改：
 
 - `src/runtime/kernel.mjs`
+- `src/runtime/validation.mjs`
 - `scripts/harness-next.mjs`
 - `test/kernel.test.mjs`
 
@@ -108,8 +115,8 @@ run start
 
 ```text
 npm test
-tests 64
-pass 64
+tests 66
+pass 66
 fail 0
 ```
 
@@ -120,9 +127,21 @@ codeagentcli plugin validate D:\harness_repos\Harness_Next
 Validation passed
 ```
 
-## 6. 后续缺口
+## 6. 新增验证防线
+
+新增 validation failures：
+
+```text
+approval_record_missing
+approval_record_invalid
+approval_not_approved
+```
+
+这些 failure 用于防止 command event 引用已删除、损坏或不再 approved 的审批记录。
+
+## 7. 后续缺口
 
 - Approval scope 目前绑定 capability + subject，还需要扩展到 path、command pattern、expiry 和 role。
 - Rejected approval 当前会阻断 action，后续需要结构化 recovery route。
 - Workbench UI 还没有 Approval Inbox。
-- Validation 还没有独立校验 `command.completed` 引用的 `approval_id` 是否存在且 approved。
+- Validation 已校验 approval 文件存在且 approved，但还没有校验 approver role、expiry、scope 和 signature。

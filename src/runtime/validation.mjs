@@ -46,6 +46,7 @@ export async function validateRun({ runDir, gates = [] }) {
     )
   ).flat();
   const lockFailures = await validateLockFiles(runDir);
+  const approvalFailures = await validateApprovalReferences({ runDir, events });
   const gateReport = validateGates({ gates, evidenceRecords });
   const projected = projectRunState(events);
   const recordedState = await readJsonFile(statePath, null);
@@ -54,6 +55,7 @@ export async function validateRun({ runDir, gates = [] }) {
   const failures = [
     ...eventValidation.failures,
     ...lockFailures,
+    ...approvalFailures,
     ...evidenceFailures,
     ...gateReport.failures,
     ...(projectionHashMatches
@@ -68,6 +70,46 @@ export async function validateRun({ runDir, gates = [] }) {
     projection: projectionHashMatches ? 'pass' : 'fail',
     failures
   };
+}
+
+async function validateApprovalReferences({ runDir, events }) {
+  const failures = [];
+  for (const event of events) {
+    if (event.type !== 'command.completed' || !event.result?.approval_id) {
+      continue;
+    }
+    const approvalId = event.result.approval_id;
+    let approval = null;
+    try {
+      approval = await readJsonFile(join(runDir, 'approvals', `${approvalId}.json`), null);
+    } catch {
+      failures.push({
+        gate_id: 'approval',
+        reason: 'approval_record_invalid',
+        approval_id: approvalId,
+        event_seq: event.seq
+      });
+      continue;
+    }
+    if (!approval) {
+      failures.push({
+        gate_id: 'approval',
+        reason: 'approval_record_missing',
+        approval_id: approvalId,
+        event_seq: event.seq
+      });
+      continue;
+    }
+    if (approval.status !== 'approved') {
+      failures.push({
+        gate_id: 'approval',
+        reason: 'approval_not_approved',
+        approval_id: approvalId,
+        event_seq: event.seq
+      });
+    }
+  }
+  return failures;
 }
 
 async function validateLockFiles(runDir) {

@@ -316,6 +316,80 @@ test('approved command policy lets the command evidence satisfy the gate', async
   assert.equal(report.status, 'pass');
 });
 
+test('validateRunById fails when a command approval file is missing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-approval-missing-'));
+  const { run } = await startApprovalRun({ root, runId: 'run-fixed' });
+  const requested = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  await recordApprovalDecision({
+    root,
+    runId: 'latest',
+    approvalId: requested.approval.approval_id,
+    decision: 'approve',
+    approver: 'reviewer',
+    reason: 'approved'
+  });
+  await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  await writeFile(
+    join(run.runDir, 'approvals', `${requested.approval.approval_id}.json`),
+    '',
+    'utf8'
+  );
+
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures.some((failure) => failure.reason === 'approval_record_invalid'), true);
+});
+
+test('validateRunById fails when a command approval is no longer approved', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-approval-drift-'));
+  const { run } = await startApprovalRun({ root, runId: 'run-fixed' });
+  const requested = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  const decision = await recordApprovalDecision({
+    root,
+    runId: 'latest',
+    approvalId: requested.approval.approval_id,
+    decision: 'approve',
+    approver: 'reviewer',
+    reason: 'approved'
+  });
+  await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  await writeFile(
+    join(run.runDir, 'approvals', `${requested.approval.approval_id}.json`),
+    `${JSON.stringify({ ...decision, status: 'pending' }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures.some((failure) => failure.reason === 'approval_not_approved'), true);
+});
+
 test('approval decide CLI records a structured approval decision', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-approval-cli-'));
   await startApprovalRun({ root, runId: 'run-fixed' });
