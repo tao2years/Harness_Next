@@ -714,3 +714,58 @@ console_errors: []
 ```text
 docs/trace/2026-06-13-workbench-package-install.md
 ```
+
+## 20. Workbench Run Start 操作
+
+本轮补齐 Workbench Run Console 的首批写入链路。
+
+新增行为：
+
+- `POST /api/runs/start`。
+- Workbench `Start Run` 表单。
+- server 根据 `instance_id` 定位 InstanceLock。
+- server 调用 Runtime `startRun`。
+- 启动成功后刷新 `/api/snapshot`。
+- Runs 面板展示新 run。
+
+TDD 覆盖：
+
+- app shell 包含 Start Run 表单和 `instance_id` 输入。
+- Workbench server 可从已安装 Instance 启动 run。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 5
+pass 5
+fail 0
+```
+
+API 写入验证：
+
+```json
+{
+  "status": 201,
+  "run": "run-browser-start",
+  "snapshotRunCount": 1,
+  "latest": "run-browser-start"
+}
+```
+
+浏览器渲染验证：
+
+```json
+{
+  "hasStartRun": true,
+  "runCount": "1",
+  "latestRun": "run-browser-start",
+  "runsText": "run-browser-startrunningimplementationrefactor-standard@1.0.0"
+}
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-run-start.md
+```

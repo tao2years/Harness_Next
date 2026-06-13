@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { buildWorkbenchSnapshot } from './model.mjs';
-import { installPackage } from '../runtime/kernel.mjs';
+import { installPackage, startRun } from '../runtime/kernel.mjs';
 
 export function createWorkbenchServer({ root }) {
   return createServer(async (request, response) => {
@@ -55,6 +56,22 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, install);
         return;
       }
+      if (url.pathname === '/api/runs/start') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const instanceId = safeSegment(body.instance_id, 'instance id');
+        const run = await startRun({
+          root,
+          runId: body.run_id || undefined,
+          request: body.request ?? 'Workbench run',
+          instanceLockPath: join(root, '.harness', 'instances', instanceId, 'instance.lock.json')
+        });
+        sendJson(response, 201, run);
+        return;
+      }
       sendJson(response, 404, { error: 'Not found' });
     } catch (error) {
       sendJson(response, 400, {
@@ -103,6 +120,16 @@ function appHtml() {
           <label class="full">Request<input name="request" value="Workbench package install" autocomplete="off"></label>
           <button class="primary-button" type="submit">Install</button>
           <p id="install-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>Start Run</h2></div>
+        <form id="run-form" class="form-grid">
+          <label>Instance ID<input name="instance_id" autocomplete="off" required></label>
+          <label>Run ID<input name="run_id" autocomplete="off" placeholder="auto"></label>
+          <label class="full">Request<input name="request" value="Workbench run" autocomplete="off"></label>
+          <button class="primary-button" type="submit">Start</button>
+          <p id="run-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
@@ -392,6 +419,29 @@ document.getElementById('install-form').addEventListener('submit', async (event)
   status.textContent = 'Installed ' + result.package_id + '@' + result.version;
   await load();
 });
+document.getElementById('run-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('run-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    instance_id: data.get('instance_id'),
+    run_id: data.get('run_id') || undefined,
+    request: data.get('request') || 'Workbench run'
+  };
+  status.textContent = 'Starting';
+  const response = await fetch('/api/runs/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Run start failed';
+    return;
+  }
+  status.textContent = 'Started ' + result.runId;
+  await load();
+});
 load().catch((error) => {
   document.body.innerHTML = '<main class="layout"><div class="panel"><div class="empty">' + escapeHtml(error.message) + '</div></div></main>';
 });`;
@@ -427,4 +477,20 @@ async function readRequestJson(request) {
     return {};
   }
   return JSON.parse(text);
+}
+
+function safeSegment(value, label) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`Invalid ${label}: value is required`);
+  }
+  if (
+    value.includes('..') ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    /^[a-zA-Z]:/.test(value) ||
+    !/^[A-Za-z0-9._-]+$/.test(value)
+  ) {
+    throw new Error(`Invalid ${label}: ${value}`);
+  }
+  return value;
 }

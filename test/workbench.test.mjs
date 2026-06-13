@@ -88,6 +88,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /api\/snapshot/);
     assert.match(app, /Install Package/);
     assert.match(app, /name="package_id"/);
+    assert.match(app, /Start Run/);
+    assert.match(app, /name="instance_id"/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
   } finally {
@@ -128,6 +130,60 @@ test('workbench server installs a package through the runtime api', async () => 
     assert.equal(install.package_id, 'workbench-flow');
     assert.equal(snapshot.instances.length, 1);
     assert.equal(snapshot.instances[0].registry_ref.package_id, 'workbench-flow');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server starts a run from an installed instance', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-run-api-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-run',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [{ stage_id: 'design', gates: ['design-doc'] }],
+      gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-run',
+    '--version',
+    'latest',
+    '--runtime-schema-version',
+    '1',
+    '--request',
+    'install for run console'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const startResponse = await fetch(`http://127.0.0.1:${port}/api/runs/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        instance_id: installed.instanceId,
+        run_id: 'run-from-workbench',
+        request: 'start from workbench'
+      })
+    });
+    const run = await startResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(startResponse.status, 201);
+    assert.equal(run.runId, 'run-from-workbench');
+    assert.equal(snapshot.runs.length, 1);
+    assert.equal(snapshot.runs[0].run_id, 'run-from-workbench');
+    assert.equal(snapshot.runs[0].current_stage, 'design');
+    assert.equal(snapshot.runs[0].registry_ref.package_id, 'workbench-run');
   } finally {
     await close(server);
   }
