@@ -517,7 +517,7 @@ args[]
 当前仍待深化：
 
 - MCP server session / transport 生命周期
-- Human Approval Adapter 真实执行器
+- Human Approval `request_decision` 执行器
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - MCP 输出与 Trace Center 的 correlation key
 
@@ -558,6 +558,46 @@ path
 
 - MCP server session / transport 生命周期
 - 资源内容敏感信息策略
-- Human Approval Adapter 真实执行器
+- Human Approval `request_decision` 执行器
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - MCP resource 与 Trace Center 的 correlation key
+
+## 20. Human Approval Adapter 真实执行器当前边界
+
+当前 Runtime 已能真实执行 `human_approval.record_decision`：
+
+- CLI：`adapter invoke --execute-adapter --input-json <json>`。
+- Runtime：`recordAdapterInvocation()` 在 policy / approval 通过后调用 `executeAdapterOperation()`。
+- Executor：`src/runtime/adapter-executor.mjs`。
+- Operation：`human_approval.record_decision`。
+
+`human_approval.record_decision` 当前输入契约：
+
+```text
+decision
+approver
+reason
+scope
+```
+
+当前行为：
+
+- `decision` 只接受 `approved` 或 `rejected`。
+- `approver` 必填。
+- 输出 `decision`、`approver`、`reason`、`scope`、`decided_at`。
+- 非法 decision 会失败并留下 failed adapter result evidence。
+
+执行结果会进入 `adapter_result`：
+
+- `normalized_result.kind = human_decision`
+- `normalized_result.refs[]` 包含 `decision`
+- `normalized_result.refs[]` 包含 `approver`
+- `normalized_result.summary` 使用 decision
+- `output_hash` 保存原始执行输出摘要
+
+当前仍待深化：
+
+- `human_approval.request_decision`
+- 与现有 approval broker 的 approval file 生命周期关联
+- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
+- Human decision 与 Policy / Trace 的 record 级 correlation key

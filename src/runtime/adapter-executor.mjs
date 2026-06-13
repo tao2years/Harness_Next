@@ -39,6 +39,9 @@ async function executeKnownAdapterOperation({ root, adapterId, operation, input 
   if (adapterId === 'mcp' && operation === 'read_resource') {
     return executeMcpReadResource({ root, input });
   }
+  if (adapterId === 'human_approval' && operation === 'record_decision') {
+    return executeHumanApprovalRecordDecision({ input });
+  }
   throw new Error(`Adapter executor is not implemented: ${adapterId}.${operation}`);
 }
 
@@ -165,4 +168,22 @@ async function executeMcpReadResource({ root, input }) {
 
 function isAbsolutePath(value) {
   return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') || value.startsWith('/');
+}
+
+async function executeHumanApprovalRecordDecision({ input }) {
+  const decision = stringOrDefault(input.decision, null);
+  const approver = stringOrDefault(input.approver, null);
+  if (!['approved', 'rejected'].includes(decision)) {
+    throw new Error('Human approval record_decision requires decision approved or rejected');
+  }
+  if (!approver) {
+    throw new Error('Human approval record_decision requires input.approver');
+  }
+  return {
+    decision,
+    approver,
+    reason: stringOrDefault(input.reason, ''),
+    scope: stringOrDefault(input.scope, ''),
+    decided_at: new Date().toISOString()
+  };
 }

@@ -1558,3 +1558,41 @@ fail 0
 ```text
 docs/trace/2026-06-14-mcp-resource-executor.md
 ```
+
+## 40. Human Approval Adapter 真实执行器
+
+本轮把人工决策接入 Runtime Adapter executor。
+
+新增行为：
+
+- `src/runtime/adapter-executor.mjs` 覆盖 `human_approval.record_decision`。
+- CLI `adapter invoke --execute-adapter --input-json <json>` 可以记录结构化人工决策。
+- 执行输出包含 `decision`、`approver`、`reason`、`scope`、`decided_at`。
+- Runtime 继续通过 `adapter_result` evidence 保存归一化后的 `human_decision`。
+- `adapter_result: human decision` gate 可以基于真实人工决策结果通过。
+- 非法 decision 会生成 failed adapter result evidence。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI can execute a human approval record_decision adapter"
+红灯:
+fail: expected valid, got invalid
+
+绿灯:
+tests 30
+pass 30
+fail 0
+
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI rejects invalid human approval decisions"
+边界验证:
+tests 31
+pass 31
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-human-approval-adapter-executor.md
+```

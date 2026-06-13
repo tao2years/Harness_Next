@@ -759,6 +759,172 @@ test('adapter invoke CLI blocks mcp read_resource paths outside the harness root
   assert.equal(report.status, 'fail');
 });
 
+test('adapter invoke CLI can execute a human approval record_decision adapter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-human-approval-exec-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'human-approval-execute-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['human-decision'],
+          capabilities: ['human_approval.record_decision']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'human-decision',
+          required_evidence: [{ kind: 'adapter_result', subject: 'human decision' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'human_approval.record_decision',
+          adapter_id: 'human_approval',
+          operation: 'record_decision',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'human_approval.record_decision',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'human approval adapter execution validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'human approval adapter execution validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'human_approval',
+    '--operation',
+    'record_decision',
+    '--capability',
+    'human_approval.record_decision',
+    '--subject',
+    'human decision',
+    '--execute-adapter',
+    '--input-json',
+    '{"decision":"approved","approver":"architect","reason":"design accepted","scope":"implementation"}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'valid');
+  assert.equal(result.record.payload.normalized_result.kind, 'human_decision');
+  assert.equal(result.record.payload.normalized_result.summary, 'approved');
+  assert.equal(result.record.payload.normalized_result.refs[0].kind, 'decision');
+  assert.equal(result.record.payload.normalized_result.refs[0].value, 'approved');
+  assert.equal(result.record.payload.normalized_result.refs[1].kind, 'approver');
+  assert.equal(result.record.payload.normalized_result.refs[1].value, 'architect');
+  assert.equal(result.record.payload.output_hash.length, 64);
+  assert.equal(report.status, 'pass');
+});
+
+test('adapter invoke CLI rejects invalid human approval decisions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-human-approval-invalid-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'human-approval-invalid-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['human-decision'],
+          capabilities: ['human_approval.record_decision']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'human-decision',
+          required_evidence: [{ kind: 'adapter_result', subject: 'human decision' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'human_approval.record_decision',
+          adapter_id: 'human_approval',
+          operation: 'record_decision',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'human_approval.record_decision',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'human approval invalid decision validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'human approval invalid decision validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'human_approval',
+    '--operation',
+    'record_decision',
+    '--capability',
+    'human_approval.record_decision',
+    '--subject',
+    'human decision',
+    '--execute-adapter',
+    '--input-json',
+    '{"decision":"maybe","approver":"architect","reason":"unclear"}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'invalid');
+  assert.equal(result.record.payload.status, 'failed');
+  assert.equal(result.record.payload.normalized_result.kind, 'human_decision');
+  assert.match(result.record.payload.error.message, /requires decision approved or rejected/);
+  assert.equal(report.status, 'fail');
+});
+
 test('adapter invoke CLI can execute a real git commit adapter', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-git-adapter-exec-'));
   await execFileAsync('git', ['init'], { cwd: root });
