@@ -280,6 +280,57 @@ Validation passed
 docs/trace/2026-06-13-policy-runtime-enforcement.md
 ```
 
+## 11. Approval Broker 首批结构化链路
+
+本轮补齐 `require_approval` 策略的审批闭环。
+
+新增能力：
+
+- `recordApprovalDecision` Runtime API。
+- `approval.requested` event。
+- `approval.decided` event。
+- `.harness/runs/{run-id}/approvals/{approval-id}.json` 审批文件。
+- CLI `approval decide`。
+- 批准后再次记录 command evidence，可生成 `command.completed` 和 `evidence.created`。
+
+TDD 覆盖：
+
+- 首次 `require_approval` command evidence 返回 `approval_required`。
+- 未批准前不写 `command.completed` 和 `evidence.created`。
+- 批准后 command evidence 绑定 `approval_id` 并通过 validation。
+- CLI `approval decide` 能写入结构化审批决定。
+
+CLI 验证：
+
+```text
+run start
+-> evidence command-result
+-> approval_required
+-> approval decide approve
+-> evidence command-result
+-> validation pass
+```
+
+验证记录：
+
+```text
+npm test
+tests 64
+pass 64
+fail 0
+```
+
+```text
+codeagentcli plugin validate D:\harness_repos\Harness_Next
+Validation passed
+```
+
+详细记录：
+
+```text
+docs/trace/2026-06-13-approval-broker.md
+```
+
 最终 validation：
 
 ```json

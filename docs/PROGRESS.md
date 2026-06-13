@@ -14,7 +14,7 @@ e942e1b feat: harden codeagentcli real host adapter
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、MOCO 真实 brownfield 项目的多阶段 dogfood run，以及 Package policy 对命令证据链路的运行时阻断。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断，以及 `require_approval` 的结构化审批请求/决定闭环。
 
 已经跑通的核心链路：
 
@@ -59,7 +59,8 @@ Evolution 沉淀与晋升治理
 | Runtime Kernel 主链 | 已完成首批可用版本 | 可创建 run、写入 hash-chained event ledger、生成 checkpoint/evidence/trace、执行 validation。 |
 | Event Ledger | 已完成并持续加固 | 支持 `seq`、`prev_event_hash`、`event_hash`；并发追加已有文件锁保护，Windows 锁竞争已加固。 |
 | Evidence Gate | 已完成首批规则 | required command gate 只能由成功命令 evidence 满足，失败命令和 agent summary 不能绕过；已支持 `file_artifact` 证据入口、artifact snapshot 和 drift validation。 |
-| Policy 链路 | 已完成首批执行规则 | 受控命令和 CodeAgentCLI hook event 会记录 `policy_decision_id`；`command_result` evidence 已读取 PackageLock `policy_bundle`，deny / unsupported 会阻断并避免生成 command evidence。 |
+| Policy 链路 | 已完成首批执行规则 | 受控命令和 CodeAgentCLI hook event 会记录 `policy_decision_id`；`command_result` evidence 已读取 PackageLock `policy_bundle`，deny / unsupported 会阻断并避免生成 command evidence；`require_approval` 已进入结构化审批链路。 |
+| Approval Broker | 已完成首批结构化链路 | 支持 `approval.requested`、`approval.decided`、审批文件、CLI `approval decide`，批准后 command evidence 可继续写入。 |
 | Checkpoint | 已完成首批记录能力 | checkpoint 绑定 event、package、instance、state hash。 |
 | Recovery | 部分完成 | 当前能生成基础 recovery plan，还没有 replay / rollback 执行器。 |
 | Trace | 部分完成 | 当前能 attach trace ref，还没有导入真实 ccrt trace 数据。 |
@@ -77,6 +78,8 @@ Evolution 沉淀与晋升治理
 - `src/runtime/kernel.mjs`：`compilePackage` 委托 Assembler；`startRun` 从 `runtime_plan.entry_stage` 启动；`validateRunById` 按当前 stage contract 选择 gate，并兼容 `evidence_contract.gates`。
 - `src/runtime/kernel.mjs`：新增 `recordFileArtifactEvidence` 与 `advanceRun`，支持当前 stage gate 通过后推进或完成 run。
 - `src/runtime/kernel.mjs`：`recordCommandEvidence` 接入 PackageLock `policy_bundle.rules`，非 allow policy 写入 `action.blocked` / `run.blocked`，不生成 `command.completed` / `evidence.created`。
+- `src/runtime/kernel.mjs`：新增 `recordApprovalDecision`，支持 `require_approval` 的结构化审批请求、审批决定和批准后的 command evidence。
+- `scripts/harness-next.mjs`：新增 `approval decide` CLI。
 - `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`；新增 `run advance`、`evidence file-artifact`、`--stdout-file`、`--stderr-file`。
 - `test/assembler.test.mjs`：新增 Assembler TDD 覆盖，包含多阶段编译、非法 transition、缺失 capability binding、package path 安全、当前 stage gate、CLI spec 文件和 lock 驱动 run。
 - `test/stage-transition.test.mjs`：新增 stage transition、file artifact evidence 和命令日志文件证据测试。
@@ -157,8 +160,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 61
-pass 61
+tests 64
+pass 64
 fail 0
 ```
 
@@ -292,6 +295,9 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 13. PackageLock 中的 `policy_bundle` 未进入 runtime command evidence 链路。
     处理：`recordCommandEvidence` 使用 package policy；`deny` / `unsupported_block` 只写阻断事实，不写命令完成和 evidence。
 
+14. `require_approval` 策略只能阻断，不能形成结构化审批事实。
+    处理：新增 approval request / decision 文件和事件；CLI 支持 `approval decide`；批准后命令证据可继续写入。
+
 ## 8. 下一批交付优先级
 
 1. CodeAgentCLI + ccrt MOCO Dogfood：让真实宿主和 trace provider 参与 MOCO run。
@@ -311,13 +317,14 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 3. `docs/trace/2026-06-13-assembler-spec-package.md`
 4. `docs/trace/2026-06-13-moco-dogfood-stage-flow.md`
 5. `docs/trace/2026-06-13-policy-runtime-enforcement.md`
-6. `docs/design/harness-next-product-architecture.md`
-7. `docs/implementation/harness-next-delivery-plan.md`
-8. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-9. `docs/context/project-memory.md`
-10. `.harness/runs/dev-20260613/artifacts/validation.md`
-11. `.harness/runs/dev-20260613/reports/validation.json`
-12. `.harness/runs/dev-20260613/events.jsonl`
+6. `docs/trace/2026-06-13-approval-broker.md`
+7. `docs/design/harness-next-product-architecture.md`
+8. `docs/implementation/harness-next-delivery-plan.md`
+9. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+10. `docs/context/project-memory.md`
+11. `.harness/runs/dev-20260613/artifacts/validation.md`
+12. `.harness/runs/dev-20260613/reports/validation.json`
+13. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 

@@ -10,6 +10,7 @@ import {
   statusRun,
   validateRunById,
   recoverRun,
+  recordApprovalDecision,
   recordCommandEvidence,
   recordFileArtifactEvidence,
   advanceRun,
@@ -31,7 +32,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['evidence', 'instance', 'trace'].includes(command)) {
+  } else if (['evidence', 'instance', 'trace', 'approval'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -84,6 +85,18 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--provider') {
       parsed.provider = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--approval-id') {
+      parsed.approvalId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--decision') {
+      parsed.decision = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--approver') {
+      parsed.approver = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--reason') {
+      parsed.reason = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--label') {
       parsed.label = requireOptionValue(args, index, token);
@@ -163,6 +176,16 @@ export async function runCli(argv = process.argv.slice(2)) {
       runId: args.runId ?? 'latest',
       subject: args.subject,
       path: args.path
+    });
+  }
+  if (command === 'approval' && args.subcommand === 'decide') {
+    return recordApprovalDecision({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      approvalId: args.approvalId,
+      decision: args.decision,
+      approver: args.approver ?? 'human',
+      reason: args.reason ?? ''
     });
   }
   if (command === 'evidence' && args.subcommand === 'list') {

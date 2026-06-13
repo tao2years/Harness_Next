@@ -12,9 +12,11 @@ import {
   statusRun,
   validateRunById,
   recoverRun,
+  recordApprovalDecision,
   recordCommandEvidence
 } from '../src/runtime/kernel.mjs';
 import { readEvents } from '../src/runtime/events.mjs';
+import { runCli } from '../scripts/harness-next.mjs';
 
 test('initWorkspace creates Harness project directories', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-init-'));
@@ -255,6 +257,98 @@ test('recordCommandEvidence blocks a command with unsupported package policy cov
   assert.equal(result.policy.effect, 'unsupported_block');
 });
 
+test('recordCommandEvidence requests structured approval before an approval-gated command', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-approval-request-'));
+  const { run } = await startApprovalRun({ root, runId: 'run-fixed' });
+
+  const result = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'approval_required');
+  assert.match(result.approval.approval_id, /^ap-/);
+  assert.equal(events.some((event) => event.type === 'approval.requested'), true);
+  assert.equal(events.some((event) => event.type === 'command.completed'), false);
+  assert.equal(status.status, 'blocked');
+  assert.equal(status.blocked_reason, 'approval_required');
+  assert.equal(existsSync(join(run.runDir, 'approvals', `${result.approval.approval_id}.json`)), true);
+});
+
+test('approved command policy lets the command evidence satisfy the gate', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-approval-approved-'));
+  const { run } = await startApprovalRun({ root, runId: 'run-fixed' });
+  const requested = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+
+  const decision = await recordApprovalDecision({
+    root,
+    runId: 'latest',
+    approvalId: requested.approval.approval_id,
+    decision: 'approve',
+    approver: 'reviewer',
+    reason: 'test evidence command allowed'
+  });
+  const evidence = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  const report = await validateRunById({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const commandEvent = events.find((event) => event.type === 'command.completed');
+
+  assert.equal(decision.status, 'approved');
+  assert.equal(evidence.record.validation_status, 'valid');
+  assert.equal(commandEvent.result.approval_id, requested.approval.approval_id);
+  assert.equal(report.status, 'pass');
+});
+
+test('approval decide CLI records a structured approval decision', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-approval-cli-'));
+  await startApprovalRun({ root, runId: 'run-fixed' });
+  const requested = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+
+  const decision = await runCli([
+    'approval',
+    'decide',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--approval-id',
+    requested.approval.approval_id,
+    '--decision',
+    'approve',
+    '--approver',
+    'reviewer',
+    '--reason',
+    'CLI approval'
+  ]);
+
+  assert.equal(decision.status, 'approved');
+  assert.equal(decision.approver, 'reviewer');
+  assert.equal(decision.reason, 'CLI approval');
+});
+
 test('failed command evidence leaves required command gate blocked', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-failed-evidence-'));
   await initWorkspace({ root });
@@ -279,6 +373,40 @@ test('failed command evidence leaves required command gate blocked', async () =>
   assert.equal(status.status, 'blocked');
   assert.equal(status.blocked_reason, 'missing_required_evidence');
 });
+
+async function startApprovalRun({ root, runId }) {
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'approval-command-flow',
+      version: '1.0.0',
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'require_approval',
+            enforceability: 'enforced',
+            reason: 'command_needs_human_approval'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'approval validation'
+  });
+  const run = await startRun({
+    root,
+    runId,
+    request: 'approval validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  return { compiled, instance, run };
+}
 
 test('run id rejects path traversal segments', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-safe-id-'));

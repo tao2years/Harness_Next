@@ -111,6 +111,7 @@ export async function startRun({
   await ensureDir(join(runDir, 'checkpoints'));
   await ensureDir(join(runDir, 'reports'));
   await ensureDir(join(runDir, 'artifacts'));
+  await ensureDir(join(runDir, 'approvals'));
   await ensureDir(join(runDir, 'recovery'));
   await ensureDir(join(runDir, 'traces'));
   await copyFile(packageLockPath, join(runDir, 'package.lock.json'));
@@ -247,7 +248,77 @@ export async function recordCommandEvidence({
     stageId: currentStage,
     rules: packageLock.policy_bundle?.rules ?? []
   });
-  if (!policyAllowsExecution(policy)) {
+  const approval = await approvalForPolicy({
+    runDir,
+    runId: resolvedRunId,
+    stageId: currentStage,
+    actor: 'codeagentcli',
+    capability: 'bash_command',
+    subject,
+    policy
+  });
+  if (approval?.status === 'pending') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'approval.requested',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      policy_decision_id: policy.policy_decision_id,
+      result: {
+        status: 'pending',
+        approval_id: approval.approval_id,
+        capability: 'bash_command',
+        subject
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'approval_required',
+        approval_id: approval.approval_id,
+        policy_decision_id: policy.policy_decision_id
+      }
+    });
+    await writeState(runDir);
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: currentStage,
+      reason: 'approval_required'
+    });
+    return {
+      status: 'approval_required',
+      run_id: resolvedRunId,
+      policy,
+      approval
+    };
+  }
+  if (approval?.status === 'rejected') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'action.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      policy_decision_id: policy.policy_decision_id,
+      result: {
+        status: 'blocked',
+        reason: 'approval_rejected',
+        approval_id: approval.approval_id
+      }
+    });
+    await writeState(runDir);
+    return {
+      status: 'blocked',
+      run_id: resolvedRunId,
+      policy,
+      approval
+    };
+  }
+  if (!policyAllowsExecution(policy, approval)) {
     await appendEvent(eventsPath, {
       run_id: resolvedRunId,
       type: 'action.blocked',
@@ -293,7 +364,8 @@ export async function recordCommandEvidence({
       status: exitCode === 0 ? 'success' : 'failed',
       subject,
       exit_code: exitCode,
-      policy_decision_id: policy.policy_decision_id
+      policy_decision_id: policy.policy_decision_id,
+      ...(approval?.status === 'approved' ? { approval_id: approval.approval_id } : {})
     }
   });
   const record = createEvidenceRecord({
@@ -505,10 +577,96 @@ async function appendPolicyDecision(eventsPath, { runId, actor, capability, stag
   return decision;
 }
 
-function policyAllowsExecution(policy) {
+export async function recordApprovalDecision({
+  root,
+  runId,
+  approvalId,
+  decision,
+  approver = 'human',
+  reason = ''
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const approvalsDir = join(runDir, 'approvals');
+  const approvalPath = join(approvalsDir, `${approvalId}.json`);
+  const approval = await readJsonFile(approvalPath, null);
+  if (!approval) {
+    throw new Error(`Approval not found: ${approvalId}`);
+  }
+  if (!['approve', 'reject'].includes(decision)) {
+    throw new Error(`Invalid approval decision: ${decision}`);
+  }
+  const status = decision === 'approve' ? 'approved' : 'rejected';
+  const updated = {
+    ...approval,
+    status,
+    approver,
+    decision,
+    reason,
+    decided_at: new Date().toISOString()
+  };
+  await writeJsonFile(approvalPath, updated);
+  await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'approval.decided',
+    stage_id: approval.stage_id,
+    actor: { actor_id: approver, actor_type: 'human' },
+    policy_decision_id: approval.policy_decision_id,
+    result: {
+      status,
+      approval_id: approvalId,
+      reason
+    }
+  });
+  await writeState(runDir);
+  return updated;
+}
+
+function policyAllowsExecution(policy, approval = null) {
+  if (policy.effect === 'require_approval') {
+    return approval?.status === 'approved';
+  }
   return ['allow', 'allow_observed', 'allow_with_evidence_requirement', 'unsupported_warn'].includes(
     policy.effect
   );
+}
+
+async function approvalForPolicy({
+  runDir,
+  runId,
+  stageId,
+  actor,
+  capability,
+  subject,
+  policy
+}) {
+  if (policy.effect !== 'require_approval') {
+    return null;
+  }
+  const approvalId = approvalIdFor({ runId, stageId, actor, capability, subject });
+  const approvalPath = join(runDir, 'approvals', `${approvalId}.json`);
+  const existing = await readJsonFile(approvalPath, null);
+  if (existing) {
+    return existing;
+  }
+  const approval = {
+    approval_id: approvalId,
+    run_id: runId,
+    stage_id: stageId,
+    actor,
+    capability,
+    subject,
+    status: 'pending',
+    policy_decision_id: policy.policy_decision_id,
+    reason: policy.reason,
+    requested_at: new Date().toISOString()
+  };
+  await writeJsonFile(approvalPath, approval);
+  return approval;
+}
+
+function approvalIdFor({ runId, stageId, actor, capability, subject }) {
+  return `ap-${sha256Hex({ run_id: runId, stage_id: stageId, actor, capability, subject }).slice(0, 16)}`;
 }
 
 export async function recoverRun({ root, runId }) {
