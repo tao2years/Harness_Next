@@ -59,33 +59,36 @@
 19. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
    Workbench 文件产物证据提交与阶段推进记录。
 
-20. `docs/design/harness-next-product-architecture.md`
+20. `docs/trace/2026-06-13-workbench-recovery-center.md`
+   Workbench Recovery Center 恢复事实展示记录。
+
+21. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档。
 
-21. `docs/implementation/harness-next-delivery-plan.md`
+22. `docs/implementation/harness-next-delivery-plan.md`
    工程实施计划。
 
-22. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+23. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime 集成契约。
 
 ## 支撑材料
 
-23. `docs/research/2026-06-13-open-source-harness-research.md`
+24. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研。
 
-24. `docs/research/2026-06-13-local-reference-analysis.md`
+25. `docs/research/2026-06-13-local-reference-analysis.md`
    本地参考材料分析。
 
-25. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+26. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-26. `docs/context/project-memory.md`
+27. `docs/context/project-memory.md`
    项目长期记忆。
 
 ## 工作区入口
 
-27. `.harness/index.md`
+28. `.harness/index.md`
 
-28. `.harness/specs/design.md`
+29. `.harness/specs/design.md`
 
-29. `.harness/specs/spec.md`
+30. `.harness/specs/spec.md`

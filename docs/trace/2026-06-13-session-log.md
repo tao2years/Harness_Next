@@ -948,3 +948,42 @@ fail 0
 ```text
 docs/trace/2026-06-13-workbench-file-artifact-evidence.md
 ```
+
+## 25. Workbench Recovery Center
+
+本轮补齐 Workbench 对 Recovery Plane 的首批独立观察面板。
+
+新增行为：
+
+- Workbench snapshot 新增 `recovery[]`。
+- `src/workbench/model.mjs` 读取 `recovery/plan.json`。
+- `src/workbench/model.mjs` 读取 `recovery/executions/*.json`。
+- Workbench 新增 `Recovery Center` 面板。
+
+Runtime 边界：
+
+- recovery plan 仍由 `recoverRun` 生成。
+- recovery execution 仍由 `executeRecovery` 生成。
+- Workbench 只读取恢复事实，不直接写 recovery 文件。
+
+TDD 覆盖：
+
+- app shell 包含 Recovery Center。
+- blocked run 执行 recover 后 snapshot 暴露 plan。
+- recover execute 后 snapshot 暴露 execution。
+- plan failure code、execution id、execution status 和 validation status 正确。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 11
+pass 11
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-recovery-center.md
+```

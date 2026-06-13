@@ -9,6 +9,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
   const runs = await readRuns(harnessRoot, evidence);
+  const recovery = await readRecovery(harnessRoot);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -22,6 +23,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     instances,
     runs,
     evidence,
+    recovery,
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
@@ -102,6 +104,53 @@ async function readEvidence(root, harnessRoot) {
   return evidence;
 }
 
+async function readRecovery(harnessRoot) {
+  const runIds = await listDirNames(join(harnessRoot, 'runs'));
+  const recovery = [];
+  for (const runId of runIds) {
+    const recoveryRoot = join(harnessRoot, 'runs', runId, 'recovery');
+    const plan = await readJsonFile(join(recoveryRoot, 'plan.json'), null);
+    const executions = await readJsonFiles(join(recoveryRoot, 'executions'));
+    if (!plan && executions.length === 0) {
+      continue;
+    }
+    recovery.push({
+      run_id: runId,
+      plan: plan ? summarizeRecoveryPlan(plan) : null,
+      executions: executions.map(summarizeRecoveryExecution)
+    });
+  }
+  return recovery.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+function summarizeRecoveryPlan(plan) {
+  return {
+    recovery_id: plan.recovery_id,
+    failure_code: plan.failure_code,
+    failed_stage: plan.failed_stage ?? null,
+    safe_checkpoint_candidates: plan.safe_checkpoint_candidates ?? [],
+    data_loss_risk: plan.data_loss_risk ?? null,
+    confidence: plan.confidence ?? null,
+    required_approval: plan.required_approval ?? false,
+    next_actions: plan.next_actions ?? [],
+    validation_after_recovery: plan.validation_after_recovery ?? null
+  };
+}
+
+function summarizeRecoveryExecution(execution) {
+  return {
+    execution_id: execution.execution_id,
+    recovery_id: execution.recovery_id,
+    run_id: execution.run_id,
+    status: execution.status,
+    started_at: execution.started_at,
+    completed_at: execution.completed_at,
+    actions: execution.actions ?? [],
+    validation_status: execution.validation?.status ?? null,
+    failure_count: execution.validation?.failures?.length ?? 0
+  };
+}
+
 function summarizePayload(payload = {}) {
   return {
     ...payload,
@@ -115,6 +164,26 @@ function summarizeText(value) {
     return value;
   }
   return value.length > 240 ? `${value.slice(0, 240)}...` : value;
+}
+
+async function readJsonFiles(path) {
+  try {
+    const entries = await readdir(path, { withFileTypes: true });
+    const records = [];
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith('.json')) {
+        records.push(await readJsonFile(join(path, entry.name)));
+      }
+    }
+    return records.sort((a, b) =>
+      String(a.completed_at ?? a.started_at ?? '').localeCompare(String(b.completed_at ?? b.started_at ?? ''))
+    );
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
 }
 
 async function listDirNames(path) {

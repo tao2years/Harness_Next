@@ -98,6 +98,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Submit File Evidence/);
     assert.match(app, /name="artifact_path"/);
     assert.match(app, /Evidence Browser/);
+    assert.match(app, /Recovery Center/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
   } finally {
@@ -458,6 +459,80 @@ test('workbench server records file artifact evidence and can advance the run', 
     assert.equal(snapshot.runs[0].current_stage, 'implementation');
     assert.equal(snapshot.runs[0].evidence_count, 1);
     assert.equal(snapshot.evidence[0].records[0].artifact_refs.length, 1);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench snapshot exposes recovery plans and executions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-recovery-center-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-recovery',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-recovery',
+    '--version',
+    'latest',
+    '--request',
+    'install for recovery center'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-recovery-center',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'recover from workbench'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const payload = { run_id: 'run-recovery-center' };
+    await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const recoveryResponse = await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const recovery = await recoveryResponse.json();
+    const executionResponse = await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...payload, execute: true })
+    });
+    const execution = await executionResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(recoveryResponse.status, 200);
+    assert.equal(executionResponse.status, 200);
+    assert.equal(recovery.plan.recovery_id, 'recovery-run-recovery-center');
+    assert.equal(execution.recovery_id, recovery.plan.recovery_id);
+    assert.equal(snapshot.recovery.length, 1);
+    assert.equal(snapshot.recovery[0].run_id, 'run-recovery-center');
+    assert.equal(snapshot.recovery[0].plan.failure_code, 'missing_required_evidence');
+    assert.equal(snapshot.recovery[0].executions.length, 1);
+    assert.equal(snapshot.recovery[0].executions[0].execution_id, execution.execution_id);
+    assert.equal(snapshot.recovery[0].executions[0].status, 'blocked');
   } finally {
     await close(server);
   }

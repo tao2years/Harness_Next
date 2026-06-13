@@ -301,6 +301,10 @@ function appHtml() {
         <div class="panel-title"><h2>Evidence Browser</h2></div>
         <div id="evidence" class="stack"></div>
       </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Recovery Center</h2></div>
+        <div id="recovery" class="stack"></div>
+      </div>
     </section>
   </main>
   <script src="/app.js" type="module"></script>
@@ -522,6 +526,7 @@ function render(snapshot) {
   renderInstances(snapshot.instances);
   renderRuns(snapshot.runs);
   renderEvidence(snapshot.evidence);
+  renderRecovery(snapshot.recovery);
 }
 
 function renderPackages(packages) {
@@ -571,6 +576,25 @@ function renderEvidence(evidenceGroups) {
     const artifacts = (record.artifact_refs ?? []).map((artifact) => artifact.path).join(', ');
     const artifactLine = artifacts ? '<div class="muted">artifacts: ' + escapeHtml(artifacts) + '</div>' : '';
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div>' + artifactLine + '</article>';
+  }).join('');
+}
+
+function renderRecovery(recoveryGroups) {
+  const target = document.getElementById('recovery');
+  const groups = recoveryGroups ?? [];
+  if (groups.length === 0) {
+    target.innerHTML = '<div class="empty">No recovery plans recorded</div>';
+    return;
+  }
+  target.innerHTML = groups.map((group) => {
+    const plan = group.plan;
+    const planLine = plan
+      ? escapeHtml(plan.failure_code) + ' · ' + escapeHtml(plan.failed_stage ?? 'unknown stage') + ' · actions ' + escapeHtml((plan.next_actions ?? []).length)
+      : 'No plan';
+    const executions = (group.executions ?? []).map((execution) => {
+      return '<div class="muted">' + escapeHtml(execution.execution_id) + ' · ' + escapeHtml(execution.status) + ' · validation ' + escapeHtml(execution.validation_status ?? 'unknown') + '</div>';
+    }).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">' + planLine + '</div></div><span class="badge ' + className(group.executions?.[0]?.status ?? 'planned') + '">' + escapeHtml(group.executions?.[0]?.status ?? 'planned') + '</span></div>' + executions + '</article>';
   }).join('');
 }
 
