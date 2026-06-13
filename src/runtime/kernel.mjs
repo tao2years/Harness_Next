@@ -750,6 +750,115 @@ export async function recoverRun({ root, runId }) {
   return { plan, recoveryPlanPath };
 }
 
+export async function executeRecovery({ root, runId }) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const recoveryDir = join(runDir, 'recovery');
+  let plan = await readJsonFile(join(recoveryDir, 'plan.json'), null);
+  if (!plan) {
+    plan = (await recoverRun({ root, runId: resolvedRunId })).plan;
+  }
+  const state = await statusRun({ root, runId: resolvedRunId });
+  const eventsPath = join(runDir, 'events.jsonl');
+  const startedAt = new Date().toISOString();
+  const executionId = `rex-${sha256Hex({ run_id: resolvedRunId, recovery_id: plan.recovery_id, started_at: startedAt }).slice(0, 16)}`;
+  await ensureDir(join(recoveryDir, 'executions'));
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'recovery.started',
+    stage_id: state.current_stage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: {
+      status: 'running',
+      execution_id: executionId,
+      recovery_id: plan.recovery_id
+    }
+  });
+  await writeState(runDir);
+
+  const actions = [];
+  let validation = null;
+  for (const action of plan.next_actions ?? []) {
+    if (action === 'collect_required_evidence') {
+      const evidenceRecords = await readEvidenceRecords(join(runDir, 'evidence'));
+      actions.push({
+        action,
+        status: evidenceRecords.length > 0 ? 'observed' : 'manual_required',
+        evidence_count: evidenceRecords.length
+      });
+    } else if (action === 'rerun_validation') {
+      validation = await validateRunById({ root, runId: resolvedRunId });
+      actions.push({
+        action,
+        status: validation.status,
+        failure_count: validation.failures.length
+      });
+    } else {
+      actions.push({
+        action,
+        status: 'unsupported'
+      });
+    }
+  }
+
+  if (!validation) {
+    validation = await validateRunById({ root, runId: resolvedRunId });
+    actions.push({
+      action: 'rerun_validation',
+      status: validation.status,
+      failure_count: validation.failures.length
+    });
+  }
+
+  const status = validation.status === 'pass' ? 'recovered' : 'blocked';
+  const execution = {
+    execution_id: executionId,
+    recovery_id: plan.recovery_id,
+    run_id: resolvedRunId,
+    status,
+    started_at: startedAt,
+    completed_at: new Date().toISOString(),
+    actions,
+    validation
+  };
+  await writeJsonFile(join(recoveryDir, 'executions', `${executionId}.json`), execution);
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'recovery.executed',
+    stage_id: state.current_stage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: {
+      status,
+      execution_id: executionId,
+      recovery_id: plan.recovery_id,
+      validation_status: validation.status
+    }
+  });
+  if (status === 'recovered') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.recovered',
+      stage_id: state.current_stage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'validated',
+        execution_id: executionId,
+        recovery_id: plan.recovery_id
+      }
+    });
+  }
+  await writeState(runDir);
+  const recoveredState = await readJsonFile(join(runDir, 'state.json'));
+  await writeJsonFile(join(runDir, 'latest.json'), {
+    run_id: resolvedRunId,
+    status: recoveredState.status,
+    current_stage: recoveredState.current_stage,
+    recovery: status,
+    validation: validation.status
+  });
+  return execution;
+}
+
 export async function listEvidence({ root, runId }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);

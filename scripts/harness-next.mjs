@@ -10,6 +10,7 @@ import {
   statusRun,
   validateRunById,
   recoverRun,
+  executeRecovery,
   recordApprovalDecision,
   recordCommandEvidence,
   recordFileArtifactEvidence,
@@ -101,6 +102,8 @@ export function parseCliArgs(argv) {
     } else if (token === '--label') {
       parsed.label = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--execute') {
+      parsed.execute = true;
     } else {
       throw new Error(`Unknown argument: ${token}`);
     }
@@ -149,6 +152,9 @@ export async function runCli(argv = process.argv.slice(2)) {
     return validateRunById({ root: args.root, runId: args.runId ?? 'latest' });
   }
   if (command === 'recover') {
+    if (args.execute) {
+      return executeRecovery({ root: args.root, runId: args.runId ?? 'latest' });
+    }
     return recoverRun({ root: args.root, runId: args.runId ?? 'latest' });
   }
   if (command === 'advance') {

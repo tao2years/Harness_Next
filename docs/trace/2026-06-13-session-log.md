@@ -383,3 +383,50 @@ fail 0
 ```text
 docs/trace/2026-06-13-transition-condition-runtime.md
 ```
+
+## 13. Recovery Executor
+
+本轮补齐 Recovery plan 的首批机器执行闭环。
+
+新增行为：
+
+- `executeRecovery` Runtime API。
+- CLI `run recover --execute`。
+- `recovery.started` event。
+- `recovery.executed` event。
+- validation pass 后的 `run.recovered` event。
+- `.harness/runs/{run-id}/recovery/executions/{execution-id}.json`。
+
+执行语义：
+
+```text
+recovery plan
+-> recovery.started
+-> collect_required_evidence 观测
+-> rerun_validation
+-> recovery execution 文件
+-> recovery.executed
+-> run.recovered
+```
+
+TDD 覆盖：
+
+- 缺证据时 validation blocked。
+- `run recover` 生成 plan。
+- 补齐 command evidence 后，`run recover --execute` 重新 validation。
+- validation pass 后写入恢复事件和 execution 文件。
+
+验证记录：
+
+```text
+node --test test/kernel.test.mjs
+tests 20
+pass 20
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-recovery-executor.md
+```

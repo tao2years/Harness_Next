@@ -7,6 +7,7 @@
 最近关键 checkpoint：
 
 ```text
+feat: execute recovery plans
 feat: evaluate transition conditions
 feat: validate approval references
 ebb46b7 feat: add approval broker flow
@@ -18,7 +19,7 @@ b873191 feat: snapshot file artifact evidence
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环，以及按 evidence / gate 条件选择阶段转移的 Runtime 语义。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义，以及 Recovery plan 的首批机器执行闭环。
 
 已经跑通的核心链路：
 
@@ -38,6 +39,7 @@ Design / Spec 文件
 -> Trace Ref
 -> Validation
 -> 基础 Recovery Plan
+-> Recovery Execute
 ```
 
 尚未完成的成品化能力：
@@ -48,7 +50,7 @@ Package Registry
 多 Adapter Runtime
 真实 ccrt Trace 导入
 Assembler 完整 schema / manifest / registry 化
-Recovery 回放/回滚执行器
+Recovery checkpoint replay / artifact rollback
 Evolution 沉淀与晋升治理
 组织级 Policy 引擎
 ```
@@ -68,7 +70,7 @@ Evolution 沉淀与晋升治理
 | Approval Broker | 已完成首批结构化链路 | 支持 `approval.requested`、`approval.decided`、审批文件、CLI `approval decide`，批准后 command evidence 可继续写入；validation 会校验 command 引用的 approval 文件存在且 approved。 |
 | Stage Transition | 已完成首批条件语义 | `advanceRun` 会按 transition condition 选择目标阶段；支持 `gate-id.pass`、`validation.pass`、`always`、结构化 evidence 条件和 all/any/not 组合；有 outgoing transition 但无条件匹配时会阻断并记录 `transition.blocked`。 |
 | Checkpoint | 已完成首批记录能力 | checkpoint 绑定 event、package、instance、state hash。 |
-| Recovery | 部分完成 | 当前能生成基础 recovery plan，还没有 replay / rollback 执行器。 |
+| Recovery | 已完成首批执行链路 | 当前能生成 recovery plan，并通过 `run recover --execute` 执行补证据后的 rerun validation，写入 recovery execution 文件、`recovery.started`、`recovery.executed` 和 `run.recovered`；checkpoint replay / artifact rollback 尚未完成。 |
 | Trace | 部分完成 | 当前能 attach trace ref，还没有导入真实 ccrt trace 数据。 |
 | CodeAgentCLI Adapter | 已完成首批真实宿主验证 | 插件 manifest、slash command、hook bridge、host event append、state projection、外部目录 E2E 已验证。 |
 | MOCO Dogfood | 已完成首批多阶段验证 | 已在 MOCO 副本生成真实 `.harness/`，完成 design evidence、stage advance、`mvn test` command evidence、validation pass 和 run completed。 |
@@ -84,14 +86,15 @@ Evolution 沉淀与晋升治理
 - `src/runtime/kernel.mjs`：`compilePackage` 委托 Assembler；`startRun` 从 `runtime_plan.entry_stage` 启动；`validateRunById` 按当前 stage contract 选择 gate，并兼容 `evidence_contract.gates`。
 - `src/runtime/kernel.mjs`：新增 `recordFileArtifactEvidence` 与 `advanceRun`，支持当前 stage gate 通过后推进或完成 run。
 - `src/runtime/kernel.mjs`：新增 transition condition evaluator，按 Package `runtime_plan.transitions[].condition` 选择目标阶段；无匹配条件时写入 `transition.blocked` 和 `run.blocked`。
+- `src/runtime/kernel.mjs`：新增 `executeRecovery`，执行 recovery plan 中的可机器动作，重新 validation，并写入 recovery execution 记录和恢复事件。
 - `src/runtime/kernel.mjs`：`recordCommandEvidence` 接入 PackageLock `policy_bundle.rules`，非 allow policy 写入 `action.blocked` / `run.blocked`，不生成 `command.completed` / `evidence.created`。
 - `src/runtime/kernel.mjs`：新增 `recordApprovalDecision`，支持 `require_approval` 的结构化审批请求、审批决定和批准后的 command evidence。
 - `src/runtime/validation.mjs`：新增 approval 引用校验，防止 `command.completed` 绑定的审批文件缺失、损坏或状态漂移。
 - `scripts/harness-next.mjs`：新增 `approval decide` CLI。
-- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`；新增 `run advance`、`evidence file-artifact`、`--stdout-file`、`--stderr-file`。
+- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`；新增 `run advance`、`run recover --execute`、`evidence file-artifact`、`--stdout-file`、`--stderr-file`。
 - `test/assembler.test.mjs`：新增 Assembler TDD 覆盖，包含多阶段编译、非法 transition、缺失 capability binding、package path 安全、当前 stage gate、CLI spec 文件和 lock 驱动 run。
 - `test/stage-transition.test.mjs`：新增 stage transition、transition condition、file artifact evidence 和命令日志文件证据测试。
-- `test/kernel.test.mjs`：新增 approval drift validation 测试，覆盖审批文件损坏和审批状态被改回非 approved 的场景。
+- `test/kernel.test.mjs`：新增 approval drift validation 和 recovery execution 测试，覆盖审批文件漂移、补证据后恢复验证和恢复事件记录。
 
 ## 4. 已落地代码入口
 
@@ -143,6 +146,7 @@ node scripts/harness-next.mjs run status --root <repo> --run-id latest
 node scripts/harness-next.mjs run validate --root <repo> --run-id latest
 node scripts/harness-next.mjs run advance --root <repo> --run-id latest
 node scripts/harness-next.mjs run recover --root <repo> --run-id latest
+node scripts/harness-next.mjs run recover --root <repo> --run-id latest --execute
 node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "npm test" --exit-code 0
 node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "mvn test" --exit-code 0 --stdout-file stdout.log --stderr-file stderr.log
 node scripts/harness-next.mjs evidence list --root <repo> --run-id latest
@@ -169,8 +173,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 68
-pass 68
+tests 69
+pass 69
 fail 0
 ```
 
@@ -313,12 +317,15 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 16. `advanceRun` 对同一阶段多条 transition 只选择第一条，无法表达成品流程中的分支转移语义。
     处理：新增 transition condition evaluator；支持 evidence / gate / validation 条件；无匹配条件时阻断并留下 `transition.blocked` 事实。
 
+17. recovery 只能生成 plan，不能把补证据后的恢复过程执行成事实链。
+    处理：新增 `executeRecovery` 和 CLI `run recover --execute`；执行后会重新 validation，写入 recovery execution 文件、`recovery.started`、`recovery.executed` 和 `run.recovered`。
+
 ## 8. 下一批交付优先级
 
 1. CodeAgentCLI + ccrt MOCO Dogfood：让真实宿主和 trace provider 参与 MOCO run。
 2. 协议产品化：冻结 Spec、PackageLock、InstanceLock、Event、Evidence、Adapter Manifest schema。
 3. Assembler 深化：补齐 manifest、template/rule/policy resolution、adapter manifest coverage、input/output/artifact 数据流校验。
-4. Recovery 执行器：从只生成 plan 升级为可 replay / rollback 的恢复机制。
+4. Recovery 深化：从补证据后 rerun validation 扩展到 checkpoint replay、artifact rollback 和审批保护。
 5. ccrt Trace Adapter：把 trace ref 升级为真实 trace 导入和关联。
 6. Workbench UI：建设 Design Studio、Instance Console、Run Console、Evidence Browser、Recovery Center、Evolution Inbox。
 7. Package Registry：建设 package 版本、签名、发布、回滚和兼容性管理。
@@ -334,20 +341,21 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 5. `docs/trace/2026-06-13-policy-runtime-enforcement.md`
 6. `docs/trace/2026-06-13-approval-broker.md`
 7. `docs/trace/2026-06-13-transition-condition-runtime.md`
-8. `docs/design/harness-next-product-architecture.md`
-9. `docs/implementation/harness-next-delivery-plan.md`
-10. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-11. `docs/context/project-memory.md`
-12. `.harness/runs/dev-20260613/artifacts/validation.md`
-13. `.harness/runs/dev-20260613/reports/validation.json`
-14. `.harness/runs/dev-20260613/events.jsonl`
+8. `docs/trace/2026-06-13-recovery-executor.md`
+9. `docs/design/harness-next-product-architecture.md`
+10. `docs/implementation/harness-next-delivery-plan.md`
+11. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+12. `docs/context/project-memory.md`
+13. `.harness/runs/dev-20260613/artifacts/validation.md`
+14. `.harness/runs/dev-20260613/reports/validation.json`
+15. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 
 - MOCO 首批 dogfood 已通过 Harness CLI 完成，但尚未接入真实 CodeAgentCLI + ccrt trace provider。
 - 当前 Runtime 是本地文件系统实现，属于 tamper-evident，不是 tamper-proof。
 - 当前 policy 仍是基础 allow / unsupported decision，不是完整组织级策略引擎。
-- 当前 recovery 只有 plan，没有 replay / rollback 执行器。
+- 当前 recovery 已有补证据后 rerun validation 执行器，但还没有 checkpoint replay / artifact rollback。
 - 当前 trace 只有 ref，没有 ccrt trace adapter。
 - 当前 package / instance schema 尚未冻结，Assembler 还缺 manifest、签名、template/rule/policy resolution。
 - 当前没有 Workbench UI 和 Package Registry。

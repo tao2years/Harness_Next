@@ -123,6 +123,45 @@ test('validateRunById blocks missing required evidence and recoverRun writes a p
   assert.match(planText, /validation_after_recovery/);
 });
 
+test('run recover --execute reruns validation after evidence is supplied and records recovery facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-recovery-execute-'));
+  await initWorkspace({ root });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'recovery execution validation'
+  });
+  await validateRunById({ root, runId: 'latest' });
+  await recoverRun({ root, runId: 'latest' });
+  await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'recovered tests pass'
+  });
+
+  const execution = await runCli([
+    'run',
+    'recover',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--execute'
+  ]);
+  const status = await statusRun({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(execution.status, 'recovered');
+  assert.equal(execution.validation.status, 'pass');
+  assert.equal(status.status, 'validated');
+  assert.equal(events.some((event) => event.type === 'recovery.started'), true);
+  assert.equal(events.some((event) => event.type === 'recovery.executed'), true);
+  assert.equal(events.some((event) => event.type === 'run.recovered'), true);
+  assert.equal(existsSync(join(run.runDir, 'recovery', 'executions', `${execution.execution_id}.json`)), true);
+});
+
 test('recordCommandEvidence lets required command gate validate successfully', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-evidence-'));
   await initWorkspace({ root });
