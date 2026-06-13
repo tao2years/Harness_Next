@@ -20,6 +20,7 @@
 当前文档入口：
 
 - `docs/INDEX.md`
+- `docs/PROGRESS.md`
 - `docs/design/harness-next-product-architecture.md`
 - `docs/implementation/harness-next-delivery-plan.md`
 - `docs/implementation/codeagentcli-first-runtime-slice-contract.md`

@@ -1,10 +1,11 @@
 {
   "schema_version": 1,
   "project": "Harness_Next",
-  "status": "design",
-  "summary": "Harness_Next 成品级 Agentic Runtime 控制平面设计工作区。",
+  "status": "runtime-first-slice",
+  "summary": "Harness_Next 成品级 Agentic Runtime 控制平面设计与首批 Runtime 主链开发工作区。",
   "primary_documents": [
     "docs/INDEX.md",
+    "docs/PROGRESS.md",
     "docs/design/harness-next-product-architecture.md",
     "docs/implementation/harness-next-delivery-plan.md",
     "docs/implementation/codeagentcli-first-runtime-slice-contract.md",
