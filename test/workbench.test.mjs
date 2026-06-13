@@ -17,8 +17,15 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
       package_id: 'workbench-flow',
       version: '1.0.0',
       entry_stage: 'design',
-      stages: [{ stage_id: 'design', gates: ['design-doc'] }],
-      gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+      stages: [
+        { stage_id: 'design', gates: ['design-doc'] },
+        { stage_id: 'implementation', gates: ['tests'] }
+      ],
+      transitions: [{ from: 'design', to: 'implementation', condition: 'design-doc.pass' }],
+      gates: [
+        { gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
+        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }
+      ]
     }
   });
   await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
@@ -61,6 +68,10 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
   assert.equal(snapshot.runs[0].run_id, 'run-workbench');
   assert.equal(snapshot.runs[0].status, 'running');
   assert.equal(snapshot.runs[0].current_stage, 'design');
+  assert.equal(snapshot.runs[0].stage_graph.entry_stage, 'design');
+  assert.equal(snapshot.runs[0].stage_graph.stages.length, 2);
+  assert.equal(snapshot.runs[0].stage_graph.stages[0].status, 'current');
+  assert.equal(snapshot.runs[0].stage_graph.transitions[0].condition, 'design-doc.pass');
   assert.equal(snapshot.latest_run.run_id, 'run-workbench');
 });
 
@@ -95,11 +106,14 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="instance_id"/);
     assert.match(app, /Run Actions/);
     assert.match(app, /name="run_id"/);
+    assert.match(app, /Stage Graph/);
+    assert.match(app, /id="stage-graphs"/);
     assert.match(app, /Submit Evidence/);
     assert.match(app, /Submit File Evidence/);
     assert.match(app, /name="artifact_path"/);
     assert.match(app, /Evidence Browser/);
     assert.match(app, /Recovery Center/);
+    assert.match(app, /restore_artifact_snapshots/);
     assert.match(app, /Design Studio/);
     assert.match(app, /name="change_id"/);
     assert.match(app, /Publish Change Package/);

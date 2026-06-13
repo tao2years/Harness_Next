@@ -156,7 +156,8 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Package Registry：发布、安装、版本观察。
 - Run Console：启动、validate、advance、recover、recover execute。
 - Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
-- Recovery Center：展示 recovery plan、checkpoint replay、affected artifact 和 execution。
+- Recovery Center：展示 recovery plan、checkpoint replay、affected artifact、execution 和 replay/restore action。
+- Stage Graph：Workbench 从 PackageLock 展示 stage、transition、gate、checkpoint 和 recovery route。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
 

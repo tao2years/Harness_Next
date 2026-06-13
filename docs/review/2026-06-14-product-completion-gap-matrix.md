@@ -44,7 +44,7 @@ Evolution 是经审查的经验提升机制
 | Checkpoint | 已满足首批 | event、package、instance、state hash 锚定测试 |
 | Recovery | 已满足首批 | plan、execute、checkpoint replay、artifact snapshot restore、rerun validation 和恢复事件已有；工作区级恢复策略仍需扩展 |
 | Trace | 已满足首批 | ccrt import/pull、Workbench Trace Center、Evidence Detail、Trace Detail、record 级 correlation 已有 |
-| Workbench | 部分满足 | Design Studio、Run、Evidence、Recovery、Evolution、Trace Center 已有；stage graph/detail 待补 |
+| Workbench | 已满足首批 | Design Studio、Run、Stage Graph、Evidence、Recovery、Recovery action detail、Evolution、Trace Center 已有；点击式 detail 编排仍需增强 |
 | Package Registry | 已满足首批 | publish/install/rollback/promote/pin/multi-scope/compatibility/signature/dependency graph/policy validation 已有 |
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
@@ -59,7 +59,7 @@ Evolution 是经审查的经验提升机制
 | Package Registry 仍需外部锚点 | 当前签名和 ledger 是本地治理，组织级不可抵赖不足 | 增加 external signature provider、remote audit anchor |
 | Workbench 缺 stage graph 与 detail 页面 | 用户无法完整配置和审查业务流程图 | 增加 stage graph snapshot 和 stage contract editor |
 | Trace Explorer 仍需交互深化 | API 已有关联详情，页面内点击加载和 graph view 仍需补齐 | 增加 evidence / trace 页面内自动加载和 graph view |
-| Recovery 页面操作仍需增强 | Runtime 已有 replay / rollback 事实，Workbench 还缺少直接操作与可视化 | 增加 stage graph、replay 操作入口、artifact 恢复结果视图和 workspace recovery approval |
+| Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实和动作详情，点击式 evidence / trace 编排还不完整 | 增加 evidence / trace / adapter invocation 点击加载、workspace recovery approval |
 | Context Lifecycle 未产品化 | 长任务上下文治理仍主要停留在设计层 | 增加 context plan、freeze/promote event 和 validation |
 | Human Approval Adapter 仍需审批生命周期深化 | request / decision 已有，expiry 和责任链还需加强 | 增加 decision source、expiry、scope validation |
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
@@ -70,9 +70,9 @@ Evolution 是经审查的经验提升机制
 
 优先级按“推动完整控制平面”排序：
 
-1. Workbench Stage Graph / Contract Editor：让用户真正配置完整工程流程意图。
-2. Workbench Recovery 操作层：把 checkpoint replay 与 artifact restore 事实做成可操作视图。
-3. Trace Explorer Interaction：让 trace 与 run event、evidence、checkpoint 在页面内联动。
+1. Workbench Contract Editor：让用户真正配置完整工程流程意图。
+2. Trace Explorer Interaction：让 trace 与 run event、evidence、checkpoint 在页面内联动。
+3. Evidence / Adapter Detail Interaction：让 evidence、adapter invocation 与 recovery action 在页面内联动。
 4. Package Registry 外部签名和远端审计锚点。
 5. Context Lifecycle：把 Load/Inject/Distill/Unload/Freeze/Promote 变成事件和验证规则。
 6. Governance / Audit：组织策略、审计报告、外部锚点。

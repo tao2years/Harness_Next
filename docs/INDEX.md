@@ -84,44 +84,46 @@
     Workbench 文件产物证据提交与阶段推进记录。
 41. `docs/trace/2026-06-13-workbench-recovery-center.md`
     Workbench Recovery Center 恢复事实展示记录。
-42. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+42. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
+    Workbench Stage Graph 与 Recovery 操作层记录。
+43. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
     Workbench Evolution Inbox 中 lesson candidate 审核晋升记录。
 
 ## 主设计
 
-43. `docs/design/harness-next-product-architecture.md`
+44. `docs/design/harness-next-product-architecture.md`
     成品系统架构主文档。
 
 ## 实施计划
 
-44. `docs/implementation/harness-next-delivery-plan.md`
+45. `docs/implementation/harness-next-delivery-plan.md`
     工程实施批次、验收标准和风险。
-45. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+46. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
     CodeAgentCLI 首批 Runtime Host Adapter 集成契约。
 
 ## 研究与参考
 
-46. `docs/research/2026-06-13-open-source-harness-research.md`
+47. `docs/research/2026-06-13-open-source-harness-research.md`
     开源方案调研。
-47. `docs/research/2026-06-13-local-reference-analysis.md`
+48. `docs/research/2026-06-13-local-reference-analysis.md`
     本地参考材料分析。
 
 ## 审视与溯源
 
-48. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+49. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
     成品系统设计对抗审视结论。
-49. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+50. `docs/review/2026-06-14-product-completion-gap-matrix.md`
     成品系统缺口矩阵和下一步实现优先级。
-50. `docs/context/project-memory.md`
+51. `docs/context/project-memory.md`
     项目长期记忆。
-51. `docs/trace/2026-06-13-session-log.md`
+52. `docs/trace/2026-06-13-session-log.md`
     会话级溯源记录。
 
 ## Harness 工作区
 
-52. `.harness/index.md`
+53. `.harness/index.md`
     Harness 工作区入口。
-53. `.harness/specs/design.md`
+54. `.harness/specs/design.md`
     规格层设计入口。
-54. `.harness/specs/spec.md`
+55. `.harness/specs/spec.md`
     当前项目规格摘要。

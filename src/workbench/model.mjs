@@ -243,10 +243,62 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       package_hash: run?.package_hash ?? packageLock?.package_hash ?? null,
       package_ref: instance?.package_ref ?? null,
       instance_hash: run?.instance_hash ?? instance?.instance_hash ?? null,
-      registry_ref: instance?.registry_ref ?? null
+      registry_ref: instance?.registry_ref ?? null,
+      stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+function summarizeStageGraph(packageLock, currentStage) {
+  const runtimePlan = packageLock?.runtime_plan ?? {};
+  const stages = runtimePlan.stages ?? [];
+  const transitions = runtimePlan.transitions ?? [];
+  const currentIndex = stages.findIndex((stage) => stage.stage_id === currentStage);
+  return {
+    entry_stage: runtimePlan.entry_stage ?? null,
+    current_stage: currentStage,
+    terminal_stages: runtimePlan.terminal_stages ?? [],
+    stages: stages.map((stage, index) => ({
+      stage_id: stage.stage_id,
+      title: stage.title ?? stage.stage_id,
+      status: stageStatus({ index, currentIndex, stageId: stage.stage_id, currentStage }),
+      gates: packageLock?.stage_contracts?.[stage.stage_id]?.gates ?? stage.gate_refs ?? [],
+      capabilities: packageLock?.stage_contracts?.[stage.stage_id]?.capabilities ?? stage.capability_refs ?? [],
+      checkpoint: packageLock?.checkpoint_plan?.stages?.[stage.stage_id] ?? null,
+      recovery: packageLock?.recovery_plan?.stages?.[stage.stage_id] ?? null,
+      outgoing: transitions.filter((transition) => transition.from === stage.stage_id).map(summarizeTransition)
+    })),
+    transitions: transitions.map(summarizeTransition)
+  };
+}
+
+function stageStatus({ index, currentIndex, stageId, currentStage }) {
+  if (stageId === currentStage) {
+    return 'current';
+  }
+  if (currentIndex >= 0 && index < currentIndex) {
+    return 'completed';
+  }
+  return 'pending';
+}
+
+function summarizeTransition(transition) {
+  return {
+    from: transition.from,
+    to: transition.to,
+    condition: summarizeCondition(transition.condition)
+  };
+}
+
+function summarizeCondition(condition) {
+  if (typeof condition === 'string') {
+    return condition;
+  }
+  if (condition == null) {
+    return 'always';
+  }
+  return JSON.stringify(condition);
 }
 
 async function readTraces(harnessRoot) {

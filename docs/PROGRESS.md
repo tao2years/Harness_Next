@@ -2,7 +2,7 @@
 
 最后更新：2026-06-14 04:25:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；最近完成 Recovery checkpoint replay 与 artifact rollback，当前推进 Workbench stage graph 与 Recovery replay/rollback 操作层。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 Workbench stage graph 与 Recovery replay/rollback 操作层。
 
 ## 1. 当前结论
 
@@ -105,17 +105,25 @@ Workbench stage graph 与 Recovery replay/rollback 操作层
 涉及文件：
 
 ```text
-待进入实现切片后更新
+src/workbench/model.mjs
+src/workbench/server.mjs
+test/workbench.test.mjs
 docs/PROGRESS.md
+docs/INDEX.md
+docs/READING_ORDER.md
+docs/context/project-memory.md
+docs/review/2026-06-14-product-completion-gap-matrix.md
+docs/trace/2026-06-13-session-log.md
+docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md
 ```
 
 ## 3. 本轮新增能力
 
-- Recovery plan 新增 `checkpoint_replay.candidates[]`，用事件前缀重建 state hash 并校验 checkpoint anchor。
-- `executeRecovery()` 新增 `replay_checkpoint_state` 动作，并写入 `recovery.checkpoint_replayed` 事件。
-- Recovery plan 新增 `affected_artifacts[]`，从 validation failure 中定位受影响 evidence artifact。
-- `executeRecovery()` 新增 `restore_artifact_snapshots` 动作，只在 source hash 匹配 evidence hash 时恢复 run 内 artifact snapshot。
-- Workbench snapshot 的 recovery plan 摘要新增 `checkpoint_replay` 和 `affected_artifacts`。
+- Workbench snapshot 的 `runs[]` 新增 `stage_graph`。
+- `stage_graph` 汇总 Runtime PackageLock 的 stage、transition、gate、checkpoint 和 recovery route。
+- Workbench 页面新增 `Stage Graph` 面板，展示 current/completed/pending stage。
+- Recovery Center 展示 checkpoint replay、affected artifact 和 execution action 明细。
+- Workbench server 对 `/favicon.ico` 返回 204，浏览器验证 console 保持干净。
 
 ## 4. 模块进度
 
@@ -136,7 +144,7 @@ docs/PROGRESS.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation 和安装事件账本。 |
-| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
+| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Recovery、Recovery action detail、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
 
@@ -266,12 +274,13 @@ console_errors: []
 28. Package Registry 曾没有 promote 和父级 scope pin 继承，已新增 `package promote` 和多级 scope resolution。
 29. Package install 曾只生成依赖图但不校验 root package 的 graph policy，已新增 denied package 和 max depth validation。
 30. Recovery 曾只记录 checkpoint id 和 artifact drift，已新增 checkpoint replay 校验、artifact snapshot restore 和对应恢复事件。
+31. Workbench 曾缺少 stage graph 和 Recovery action detail，已新增 Stage Graph 面板与 replay/restore 动作展示。
 
 ## 8. 下一批执行顺序
 
-1. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
-2. 页面内点击 evidence / trace 后自动加载详情。
-3. 深化外部签名锚点和组织级 audit anchor。
+1. 页面内点击 evidence / trace 后自动加载详情。
+2. 深化外部签名锚点和组织级 audit anchor。
+3. 推进 Context Lifecycle 的事件化和验证规则。
 
 ## 9. 阅读顺序
 
@@ -302,12 +311,13 @@ console_errors: []
 23. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
 24. `docs/trace/2026-06-14-package-registry-promote-scope.md`
 25. `docs/trace/2026-06-14-workbench-trace-center.md`
-26. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+26. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
+27. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
 - Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器、Workbench 真实执行输入和 record 级 trace correlation 已形成统一事实链。
-- Workbench 已进入可操作阶段，但 stage graph 和 Recovery replay/rollback 页面操作仍需补齐。
+- Workbench 已进入可操作阶段，Stage Graph 和 Recovery replay/rollback 动作详情已接入；后续重点是页面内 evidence / trace 点击加载与更细的交互编排。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取、Workbench 详情关联和 record 级调用定位。
 - Package Registry 已补签名、直接依赖解析、递归依赖图、循环依赖检测、dependency graph policy validation、promote、多级 scope resolution 和 install event ledger；仍需外部签名锚点。
 - 当前本地文件事实链具备 tamper-evident 能力，不等同于 tamper-proof 存储。

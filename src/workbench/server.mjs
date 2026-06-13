@@ -50,6 +50,11 @@ export function createWorkbenchServer({ root }) {
         sendJs(response, appJs());
         return;
       }
+      if (url.pathname === '/favicon.ico') {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
       if (url.pathname === '/api/snapshot') {
         if (request.method !== 'GET') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -474,6 +479,10 @@ function appHtml() {
         <div id="runs" class="run-table"></div>
       </div>
       <div class="panel wide">
+        <div class="panel-title"><h2>Stage Graph</h2></div>
+        <div id="stage-graphs" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>Evidence Browser</h2></div>
         <div id="evidence" class="stack"></div>
       </div>
@@ -483,7 +492,7 @@ function appHtml() {
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Recovery Center</h2></div>
-        <div id="recovery" class="stack"></div>
+        <div id="recovery" class="stack" data-actions="replay_checkpoint_state restore_artifact_snapshots"></div>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Evolution Inbox</h2></div>
@@ -915,6 +924,7 @@ h2 { font-size: 15px; letter-spacing: 0; }
   font-size: 12px;
 }
 .badge.running { color: var(--blue); border-color: #9bb2dc; background: #eef4ff; }
+.badge.current { color: var(--blue); border-color: #9bb2dc; background: #eef4ff; }
 .badge.blocked, .badge.deprecated { color: var(--red); border-color: #ddb0aa; background: #fff1ef; }
 .badge.published, .badge.completed { color: var(--green); border-color: #9fcbbc; background: #edf8f4; }
 .badge.unknown { color: var(--amber); border-color: #dbc28c; background: #fff8e8; }
@@ -928,6 +938,21 @@ h2 { font-size: 15px; letter-spacing: 0; }
   padding: 10px 12px;
   background: #ffffff;
 }
+.stage-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+.stage-node {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+.stage-node.current { border-color: #9bb2dc; background: #eef4ff; }
+.stage-node.completed { border-color: #9fcbbc; background: #edf8f4; }
+.transition-list { display: grid; gap: 4px; }
 .empty {
   color: var(--muted);
   padding: 14px;
@@ -962,6 +987,7 @@ function render(snapshot) {
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderRuns(snapshot.runs);
+  renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
   renderTraces(snapshot.traces);
   renderRecovery(snapshot.recovery);
@@ -1034,6 +1060,27 @@ function renderRuns(runs) {
   }).join('');
 }
 
+function renderStageGraphs(runs) {
+  const target = document.getElementById('stage-graphs');
+  const graphRuns = (runs ?? []).filter((run) => run.stage_graph && (run.stage_graph.stages ?? []).length > 0);
+  if (graphRuns.length === 0) {
+    target.innerHTML = '<div class="empty">No stage graph recorded</div>';
+    return;
+  }
+  target.innerHTML = graphRuns.map((run) => {
+    const graph = run.stage_graph;
+    const stages = (graph.stages ?? []).map((stage) => {
+      const outgoing = (stage.outgoing ?? []).map((transition) => {
+        return '<div class="muted">' + escapeHtml(transition.to) + ' · ' + escapeHtml(transition.condition) + '</div>';
+      }).join('');
+      const gates = (stage.gates ?? []).join(', ') || 'no gates';
+      const recovery = (stage.recovery?.routes ?? []).join(', ') || 'no recovery routes';
+      return '<div class="stage-node ' + className(stage.status) + '"><div class="item-head"><strong>' + escapeHtml(stage.stage_id) + '</strong><span class="badge ' + className(stage.status) + '">' + escapeHtml(stage.status) + '</span></div><div class="muted">' + escapeHtml(stage.title ?? stage.stage_id) + '</div><div class="muted">gates: ' + escapeHtml(gates) + '</div><div class="muted">recovery: ' + escapeHtml(recovery) + '</div><div class="transition-list">' + outgoing + '</div></div>';
+    }).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(run.run_id) + '</div><div class="muted">entry ' + escapeHtml(graph.entry_stage ?? 'none') + ' · current ' + escapeHtml(graph.current_stage ?? 'none') + '</div></div><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span></div><div class="stage-list">' + stages + '</div></article>';
+  }).join('');
+}
+
 function renderEvidence(evidenceGroups) {
   const target = document.getElementById('evidence');
   const groups = evidenceGroups.flatMap((group) => group.records.map((record) => ({ ...record, run_id: group.run_id })));
@@ -1077,10 +1124,19 @@ function renderRecovery(recoveryGroups) {
     const planLine = plan
       ? escapeHtml(plan.failure_code) + ' · ' + escapeHtml(plan.failed_stage ?? 'unknown stage') + ' · actions ' + escapeHtml((plan.next_actions ?? []).length)
       : 'No plan';
-    const executions = (group.executions ?? []).map((execution) => {
-      return '<div class="muted">' + escapeHtml(execution.execution_id) + ' · ' + escapeHtml(execution.status) + ' · validation ' + escapeHtml(execution.validation_status ?? 'unknown') + '</div>';
+    const checkpoint = plan?.checkpoint_replay?.candidates?.[0]
+      ? '<div class="muted">checkpoint: ' + escapeHtml(plan.checkpoint_replay.candidates[0].checkpoint_id) + ' · ' + escapeHtml(plan.checkpoint_replay.candidates[0].status) + '</div>'
+      : '';
+    const affected = (plan?.affected_artifacts ?? []).map((artifact) => {
+      return '<div class="muted">artifact: ' + escapeHtml(artifact.evidence_id) + ' · ' + escapeHtml(artifact.reason ?? 'affected') + '</div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">' + planLine + '</div></div><span class="badge ' + className(group.executions?.[0]?.status ?? 'planned') + '">' + escapeHtml(group.executions?.[0]?.status ?? 'planned') + '</span></div>' + executions + '</article>';
+    const executions = (group.executions ?? []).map((execution) => {
+      const actions = (execution.actions ?? []).map((action) => {
+        return '<div class="muted">' + escapeHtml(action.action) + ' · ' + escapeHtml(action.status ?? 'unknown') + '</div>';
+      }).join('');
+      return '<div class="muted">' + escapeHtml(execution.execution_id) + ' · ' + escapeHtml(execution.status) + ' · validation ' + escapeHtml(execution.validation_status ?? 'unknown') + '</div>' + actions;
+    }).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">' + planLine + '</div></div><span class="badge ' + className(group.executions?.[0]?.status ?? 'planned') + '">' + escapeHtml(group.executions?.[0]?.status ?? 'planned') + '</span></div>' + checkpoint + affected + executions + '</article>';
   }).join('');
 }
 

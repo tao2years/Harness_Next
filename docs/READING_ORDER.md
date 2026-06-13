@@ -58,17 +58,18 @@
 43. `docs/trace/2026-06-13-workbench-evidence.md`
 44. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
 45. `docs/trace/2026-06-13-workbench-recovery-center.md`
-46. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+46. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
+47. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
 
 ## 支撑材料
 
-47. `docs/research/2026-06-13-open-source-harness-research.md`
-48. `docs/research/2026-06-13-local-reference-analysis.md`
-49. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
-50. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+48. `docs/research/2026-06-13-open-source-harness-research.md`
+49. `docs/research/2026-06-13-local-reference-analysis.md`
+50. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+51. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 工作区入口
 
-51. `.harness/index.md`
-52. `.harness/specs/design.md`
-53. `.harness/specs/spec.md`
+52. `.harness/index.md`
+53. `.harness/specs/design.md`
+54. `.harness/specs/spec.md`

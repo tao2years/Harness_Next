@@ -1835,3 +1835,39 @@ node --test test\workbench.test.mjs --test-name-pattern "workbench snapshot expo
 ```text
 docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md
 ```
+
+## 48. Workbench Stage Graph 与 Recovery 操作层
+
+本轮把 Runtime 的 stage contract 与 Recovery action facts 带入 Workbench 页面层。
+
+新增行为：
+- `buildWorkbenchSnapshot()` 的 `runs[]` 新增 `stage_graph`。
+- `stage_graph` 汇总 stage、transition、gate、checkpoint 和 recovery route。
+- Workbench 页面新增 `Stage Graph` 面板。
+- Recovery Center 展示 checkpoint replay、affected artifact 和 execution action。
+- Workbench server 对 `/favicon.ico` 返回 204，浏览器验证不再出现无关 404。
+
+TDD 记录：
+```text
+node --test test\workbench.test.mjs --test-name-pattern "workbench snapshot summarizes registry packages instances and runs from harness facts"
+node --test test\workbench.test.mjs --test-name-pattern "workbench server serves the app shell and snapshot api"
+node --test test\workbench.test.mjs
+```
+
+浏览器验证：
+```json
+{
+  "title": "Harness_Next Workbench",
+  "hasStageGraph": 1,
+  "hasStageGraphsNode": 1,
+  "hasRecoveryCenter": 1,
+  "recoveryActions": "replay_checkpoint_state restore_artifact_snapshots",
+  "bodyTextIncludesNoStageGraphRecorded": false,
+  "consoleErrors": []
+}
+```
+
+完整记录：
+```text
+docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md
+```
