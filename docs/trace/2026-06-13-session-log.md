@@ -573,3 +573,46 @@ fail 0
 ```text
 docs/trace/2026-06-13-package-registry-governance.md
 ```
+
+## 17. Package Registry 安装链路
+
+本轮补齐 Registry -> Instance 的安装链路。
+
+新增行为：
+
+- `installPackage` Runtime API。
+- CLI `package install`。
+- InstanceLock 新增 `package_lock_path`。
+- InstanceLock 新增 `registry_ref`。
+- InstanceLock 新增 `compatibility`。
+- `run start --instance-lock` 可从 InstanceLock 找回 PackageLock。
+
+安装语义：
+
+- 安装前先 resolve Registry package。
+- 安装前执行 schema compatibility check。
+- deprecated package 默认不能安装。
+- InstanceLock 绑定 resolved package version 和 package hash。
+- 已创建 Instance 不会被后续 Registry rollback / pin / deprecate 静默改变。
+
+TDD 覆盖：
+
+- `package install` 创建 registry-backed Instance。
+- `run start --instance-lock` 使用安装时冻结的 package。
+- incompatible package 安装拒绝。
+- deprecated package 安装拒绝。
+
+验证记录：
+
+```text
+node --test test/package-registry.test.mjs
+tests 10
+pass 10
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-package-registry-install.md
+```

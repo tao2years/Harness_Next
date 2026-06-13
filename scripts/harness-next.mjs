@@ -13,6 +13,7 @@ import {
   pinPackage,
   unpinPackage,
   checkPackageCompatibility,
+  installPackage,
   createInstance,
   startRun,
   statusRun,
@@ -223,6 +224,16 @@ export async function runCli(argv = process.argv.slice(2)) {
       runtimeSchemaVersion: args.runtimeSchemaVersion ?? 1,
       scope: args.scope ?? null,
       allowDeprecated: args.allowDeprecated ?? false
+    });
+  }
+  if (command === 'package' && args.subcommand === 'install') {
+    return installPackage({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version ?? 'latest',
+      scope: args.scope ?? null,
+      runtimeSchemaVersion: args.runtimeSchemaVersion ?? 1,
+      request: args.request ?? 'Harness instance'
     });
   }
   if (command === 'run') {

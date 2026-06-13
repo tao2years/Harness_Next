@@ -35,33 +35,36 @@
 11. `docs/trace/2026-06-13-package-registry-governance.md`
    Package Registry 治理深化记录。
 
-12. `docs/design/harness-next-product-architecture.md`
+12. `docs/trace/2026-06-13-package-registry-install.md`
+   Package Registry 到 Instance 的安装链路记录。
+
+13. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档。
 
-13. `docs/implementation/harness-next-delivery-plan.md`
+14. `docs/implementation/harness-next-delivery-plan.md`
    工程实施计划。
 
-14. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+15. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime 集成契约。
 
 ## 支撑材料
 
-15. `docs/research/2026-06-13-open-source-harness-research.md`
+16. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研。
 
-16. `docs/research/2026-06-13-local-reference-analysis.md`
+17. `docs/research/2026-06-13-local-reference-analysis.md`
    本地参考材料分析。
 
-17. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+18. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-18. `docs/context/project-memory.md`
+19. `docs/context/project-memory.md`
    项目长期记忆。
 
 ## 工作区入口
 
-19. `.harness/index.md`
+20. `.harness/index.md`
 
-20. `.harness/specs/design.md`
+21. `.harness/specs/design.md`
 
-21. `.harness/specs/spec.md`
+22. `.harness/specs/spec.md`

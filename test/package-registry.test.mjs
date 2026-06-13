@@ -447,3 +447,114 @@ test('package registry rejects package lock drift during resolution', async () =
     /Package lock hash mismatch/
   );
 });
+
+test('package install creates a registry-backed instance that can start a run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-install-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-install',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [{ stage_id: 'design', gates: ['design-doc'] }],
+      gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-install',
+    '--version',
+    'latest',
+    '--runtime-schema-version',
+    '1',
+    '--request',
+    'ship registry package'
+  ]);
+  const instanceLock = JSON.parse(await readFile(installed.instanceLockPath, 'utf8'));
+  const run = await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-from-install',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'ship registry package'
+  ]);
+  const runPackageLock = JSON.parse(await readFile(join(root, '.harness', 'runs', run.runId, 'package.lock.json'), 'utf8'));
+
+  assert.equal(installed.status, 'installed');
+  assert.equal(instanceLock.package_ref.package_id, 'registry-install');
+  assert.equal(instanceLock.package_ref.version, '1.0.0');
+  assert.equal(instanceLock.registry_ref.requested_version, 'latest');
+  assert.equal(instanceLock.registry_ref.resolved_version, '1.0.0');
+  assert.equal(instanceLock.registry_ref.package_hash, compiled.packageHash);
+  assert.equal(instanceLock.compatibility.compatible, true);
+  assert.equal(runPackageLock.package_id, 'registry-install');
+  assert.equal(runPackageLock.runtime_plan.entry_stage, 'design');
+});
+
+test('package install rejects deprecated and incompatible package versions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-install-reject-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-install',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'install',
+        '--root',
+        root,
+        '--package-id',
+        'registry-install',
+        '--version',
+        'latest',
+        '--runtime-schema-version',
+        '2'
+      ]),
+    /Package compatibility check failed/
+  );
+
+  await runCli([
+    'package',
+    'deprecate',
+    '--root',
+    root,
+    '--package-id',
+    'registry-install',
+    '--version',
+    '1.0.0',
+    '--reason',
+    'retired'
+  ]);
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'install',
+        '--root',
+        root,
+        '--package-id',
+        'registry-install',
+        '--version',
+        'latest'
+      ]),
+    /Package version is deprecated/
+  );
+});

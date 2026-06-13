@@ -338,6 +338,71 @@ export async function checkPackageCompatibility({
   };
 }
 
+export async function installPackage({
+  root,
+  packageId,
+  version = 'latest',
+  scope = null,
+  runtimeSchemaVersion = 1,
+  request = 'Harness instance',
+  environment = 'local',
+  actor = 'agent',
+  approver = 'human'
+}) {
+  const runtimeVersion = parsePositiveInteger(runtimeSchemaVersion, 'runtime schema version');
+  const resolved = await resolvePackage({
+    root,
+    packageId,
+    version,
+    scope,
+    allowDeprecated: false
+  });
+  const packageSchemaVersion = resolved.compatibility?.schema_version;
+  if (packageSchemaVersion !== runtimeVersion) {
+    throw new Error(
+      `Package compatibility check failed: package schema ${packageSchemaVersion} is not compatible with runtime schema ${runtimeVersion}`
+    );
+  }
+  const registryRef = {
+    package_id: resolved.package_id,
+    requested_version: resolved.requested_version,
+    resolved_version: resolved.resolved_version,
+    channel: resolved.channel,
+    pin_scope: resolved.pin_scope,
+    package_hash: resolved.package_hash,
+    registry_record_path: resolved.registry_record_path,
+    package_lock_path: resolved.package_lock_path
+  };
+  const compatibility = {
+    compatible: true,
+    package_schema_version: packageSchemaVersion,
+    runtime_schema_version: runtimeVersion,
+    checked_at: new Date().toISOString()
+  };
+  const instance = await createInstance({
+    root,
+    packageLockPath: resolved.package_lock_path,
+    request,
+    environment,
+    actor,
+    approver,
+    registryRef,
+    compatibility
+  });
+  return {
+    status: 'installed',
+    package_id: resolved.package_id,
+    version: resolved.resolved_version,
+    package_hash: resolved.package_hash,
+    packageLockPath: resolved.package_lock_path,
+    instanceId: instance.instanceId,
+    instanceHash: instance.instanceHash,
+    instanceLockPath: instance.instanceLockPath,
+    registry_ref: registryRef,
+    compatibility
+  };
+}
+
 export async function listPackages({ root }) {
   await initWorkspace({ root });
   const registryRoot = join(harnessPath(root), 'registry', 'packages');
@@ -372,7 +437,9 @@ export async function createInstance({
   request,
   environment = 'local',
   actor = 'agent',
-  approver = 'human'
+  approver = 'human',
+  registryRef = null,
+  compatibility = null
 }) {
   await initWorkspace({ root });
   const packageLock = await readJsonFile(packageLockPath);
@@ -383,6 +450,9 @@ export async function createInstance({
       package_id: packageLock.package_id,
       version: packageLock.version
     },
+    package_lock_path: packageLockPath,
+    ...(registryRef ? { registry_ref: registryRef } : {}),
+    ...(compatibility ? { compatibility } : {}),
     request,
     environment,
     actors: [{ actor_id: actor, actor_type: 'agent' }],
@@ -413,6 +483,13 @@ export async function startRun({
   await initWorkspace({ root });
   let compiled = null;
   let instance = null;
+  if (!packageLockPath && instanceLockPath) {
+    const existingInstanceLock = await readJsonFile(instanceLockPath);
+    packageLockPath =
+      existingInstanceLock.registry_ref?.package_lock_path ??
+      existingInstanceLock.package_lock_path ??
+      null;
+  }
   if (!packageLockPath) {
     compiled = await compilePackage({ root, spec: defaultSpec() });
     packageLockPath = compiled.packageLockPath;
