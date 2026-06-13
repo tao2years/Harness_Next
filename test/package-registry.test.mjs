@@ -49,10 +49,14 @@ test('package registry publishes a package version and resolves latest determini
   assert.equal(published.version, '1.0.0');
   assert.equal(published.package_hash, compiled.packageHash);
   assert.equal(resolved.package_hash, compiled.packageHash);
-  assert.equal(resolved.package_lock_path, compiled.packageLockPath);
+  assert.match(resolved.package_lock_path, /registry[\\/]packages[\\/]registry-flow[\\/]locks[\\/].+package\.lock\.json$/);
+  assert.notEqual(resolved.package_lock_path, compiled.packageLockPath);
+  assert.equal(existsSync(resolved.package_lock_path), true);
   assert.equal(record.status, 'published');
   assert.equal(record.signature.status, 'unsigned');
   assert.equal(record.source.kind, 'workbench');
+  assert.equal(record.source.path, compiled.packageLockPath);
+  assert.equal(record.package_lock_path, resolved.package_lock_path);
   assert.equal(existsSync(join(root, '.harness', 'registry', 'packages', 'registry-flow', 'channels', 'latest.json')), true);
   assert.deepEqual(listed.packages.map((item) => item.package_id), ['registry-flow']);
 });
@@ -417,7 +421,7 @@ test('package registry rejects implicit channel rewinds through publish', async 
   );
 });
 
-test('package registry rejects package lock drift during resolution', async () => {
+test('package registry resolves from registry-owned locks and rejects registry lock drift', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-lock-drift-'));
   const compiled = await compilePackage({
     root,
@@ -428,9 +432,35 @@ test('package registry rejects package lock drift during resolution', async () =
     }
   });
   await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
-  const lock = JSON.parse(await readFile(compiled.packageLockPath, 'utf8'));
-  lock.trace = { provider: 'ccrt', required: true };
-  await writeFile(compiled.packageLockPath, `${JSON.stringify(lock, null, 2)}\n`, 'utf8');
+  const resolvedBeforeDrift = await runCli([
+    'package',
+    'resolve',
+    '--root',
+    root,
+    '--package-id',
+    'registry-governance',
+    '--version',
+    'latest'
+  ]);
+  const sourceLock = JSON.parse(await readFile(compiled.packageLockPath, 'utf8'));
+  sourceLock.trace = { provider: 'ccrt', required: true };
+  await writeFile(compiled.packageLockPath, `${JSON.stringify(sourceLock, null, 2)}\n`, 'utf8');
+
+  const resolvedAfterSourceDrift = await runCli([
+    'package',
+    'resolve',
+    '--root',
+    root,
+    '--package-id',
+    'registry-governance',
+    '--version',
+    'latest'
+  ]);
+  assert.equal(resolvedAfterSourceDrift.package_hash, resolvedBeforeDrift.package_hash);
+
+  const registryLock = JSON.parse(await readFile(resolvedBeforeDrift.package_lock_path, 'utf8'));
+  registryLock.trace = { provider: 'ccrt', required: true };
+  await writeFile(resolvedBeforeDrift.package_lock_path, `${JSON.stringify(registryLock, null, 2)}\n`, 'utf8');
 
   await assert.rejects(
     () =>

@@ -856,3 +856,95 @@ fail 0
 ```text
 docs/trace/2026-06-13-workbench-evidence.md
 ```
+
+## 23. Workbench Package Publish 与 Registry-owned PackageLock
+
+本轮补齐 Workbench 从 Spec JSON 编译并发布 Registry Package 的链路。
+
+新增行为：
+
+- `POST /api/packages/publish`。
+- Workbench `Publish Package` 表单。
+- server 调用 `compilePackage`。
+- server 调用 `publishPackage`。
+- publish 成功后 snapshot 显示新 package。
+
+协议加固：
+
+- `publishPackage` 生成 Registry-owned PackageLock。
+- version record 和 channel record 指向 Registry-owned copy。
+- source path 只作为来源事实保存。
+- 同版本异 hash 发布失败后，旧 package resolve 仍保持可用。
+
+TDD 覆盖：
+
+- Workbench 可从 Spec JSON 发布 package。
+- 同版本异 hash 发布失败不会污染已发布版本。
+- Registry resolve 使用 Registry-owned PackageLock。
+- 源 PackageLock 漂移不会影响已发布版本。
+- Registry-owned PackageLock 漂移会被 resolve 校验拦截。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 10
+pass 10
+fail 0
+```
+
+```text
+node --test test/package-registry.test.mjs
+tests 10
+pass 10
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-package-publish.md
+```
+
+## 24. Workbench File Artifact Evidence
+
+本轮补齐 Workbench 对文件产物证据的提交入口。
+
+新增行为：
+
+- `POST /api/evidence/file-artifact`。
+- Workbench `Submit File Evidence` 表单。
+- Workbench artifact path 限制在当前 workspace 内。
+- Evidence Browser 展示 artifact refs。
+
+Runtime 事实：
+
+- `artifact.changed`。
+- run 内 artifact snapshot。
+- `file_artifact` evidence record。
+- `evidence.created`。
+- validation pass。
+- stage advance。
+
+TDD 覆盖：
+
+- app shell 包含 Submit File Evidence 和 artifact path 输入。
+- Workbench API 可记录 `file_artifact` evidence。
+- 文件证据满足 design gate。
+- `advance` 推进到 implementation。
+- snapshot 中 `evidence_count`、`current_stage` 和 artifact refs 正确刷新。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 10
+pass 10
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-file-artifact-evidence.md
+```

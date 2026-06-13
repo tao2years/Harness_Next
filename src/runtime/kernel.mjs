@@ -70,6 +70,8 @@ export async function publishPackage({
   const packageDir = join(harnessPath(root), 'registry', 'packages', packageId);
   const versionsDir = join(packageDir, 'versions');
   const channelsDir = join(packageDir, 'channels');
+  const locksDir = join(packageDir, 'locks');
+  const registryPackageLockPath = join(locksDir, `${version}-${packageLock.package_hash}.package.lock.json`);
   const recordPath = join(versionsDir, `${version}.json`);
   const existing = await readJsonFile(recordPath, null);
   if (existing && existing.package_hash !== packageLock.package_hash) {
@@ -83,6 +85,9 @@ export async function publishPackage({
       `Use package rollback to move channel ${channelId} from ${currentChannel.version} to previously published version ${version}`
     );
   }
+  if (!existing) {
+    await writeJsonFile(registryPackageLockPath, packageLock);
+  }
   const record =
     existing ?? {
       schema_version: 1,
@@ -92,7 +97,7 @@ export async function publishPackage({
       spec_hash: packageLock.spec_hash,
       status: 'published',
       published_at: new Date().toISOString(),
-      package_lock_path: packageLockPath,
+      package_lock_path: registryPackageLockPath,
       source: {
         kind: source,
         path: packageLockPath
@@ -111,7 +116,7 @@ export async function publishPackage({
     channel: channelId,
     version,
     package_hash: packageLock.package_hash,
-    package_lock_path: packageLockPath,
+    package_lock_path: record.package_lock_path,
     updated_at: new Date().toISOString()
   };
   await writeJsonFile(join(channelsDir, `${channelId}.json`), channelRecord);
@@ -122,7 +127,8 @@ export async function publishPackage({
     package_hash: packageLock.package_hash,
     channel: channelId,
     registry_record_path: recordPath,
-    package_lock_path: packageLockPath
+    package_lock_path: record.package_lock_path,
+    source_package_lock_path: packageLockPath
   };
 }
 

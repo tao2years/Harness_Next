@@ -1,11 +1,14 @@
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { buildWorkbenchSnapshot } from './model.mjs';
 import {
   advanceRun,
+  compilePackage,
   executeRecovery,
   installPackage,
+  publishPackage,
   recordCommandEvidence,
+  recordFileArtifactEvidence,
   recoverRun,
   startRun,
   validateRunById
@@ -45,6 +48,28 @@ export function createWorkbenchServer({ root }) {
           return;
         }
         sendJson(response, 200, await buildWorkbenchSnapshot({ root }));
+        return;
+      }
+      if (url.pathname === '/api/packages/publish') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const compiled = await compilePackage({
+          root,
+          spec: parsePackageSpec(body)
+        });
+        const published = await publishPackage({
+          root,
+          packageLockPath: compiled.packageLockPath,
+          channel: body.channel ?? 'latest',
+          source: body.source ?? 'workbench'
+        });
+        sendJson(response, 201, {
+          ...published,
+          packageLockPath: compiled.packageLockPath
+        });
         return;
       }
       if (url.pathname === '/api/packages/install') {
@@ -128,6 +153,21 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, evidence);
         return;
       }
+      if (url.pathname === '/api/evidence/file-artifact') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const evidence = await recordFileArtifactEvidence({
+          root,
+          runId: body.run_id ?? 'latest',
+          subject: body.subject,
+          path: resolveWorkspaceFilePath(root, body.path)
+        });
+        sendJson(response, 201, evidence);
+        return;
+      }
       sendJson(response, 404, { error: 'Not found' });
     } catch (error) {
       sendJson(response, 400, {
@@ -166,6 +206,30 @@ function appHtml() {
     </section>
 
     <section class="grid">
+      <div class="panel wide">
+        <div class="panel-title"><h2>Publish Package</h2></div>
+        <form id="publish-form" class="form-grid">
+          <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
+          <label>Source<input name="source" value="workbench" autocomplete="off"></label>
+          <label class="full">Spec JSON<textarea name="spec_json" rows="8" spellcheck="false" required>{
+  "package_id": "workbench-publish",
+  "version": "1.0.0",
+  "gates": [
+    {
+      "gate_id": "tests",
+      "required_evidence": [
+        {
+          "kind": "command_result",
+          "subject": "npm test"
+        }
+      ]
+    }
+  ]
+}</textarea></label>
+          <button class="primary-button" type="submit">Publish</button>
+          <p id="publish-status" class="muted full" role="status"></p>
+        </form>
+      </div>
       <div class="panel">
         <div class="panel-title"><h2>Install Package</h2></div>
         <form id="install-form" class="form-grid">
@@ -209,6 +273,16 @@ function appHtml() {
           <label class="full">Stderr<input name="stderr" value="" autocomplete="off"></label>
           <button class="primary-button" type="submit">Submit</button>
           <p id="evidence-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>Submit File Evidence</h2></div>
+        <form id="file-evidence-form" class="form-grid">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Subject<input name="subject" value="design.md" autocomplete="off" required></label>
+          <label class="full">Artifact Path<input name="artifact_path" value="design.md" autocomplete="off" required></label>
+          <button class="primary-button" type="submit">Submit File</button>
+          <p id="file-evidence-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
@@ -345,7 +419,8 @@ h2 { font-size: 15px; letter-spacing: 0; }
   color: var(--muted);
   font-size: 12px;
 }
-.form-grid input {
+.form-grid input,
+.form-grid textarea {
   width: 100%;
   min-height: 36px;
   border: 1px solid var(--line);
@@ -353,6 +428,13 @@ h2 { font-size: 15px; letter-spacing: 0; }
   padding: 7px 9px;
   color: var(--ink);
   font: inherit;
+}
+.form-grid textarea {
+  min-height: 164px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .form-grid .full { grid-column: 1 / -1; }
 .primary-button {
@@ -486,7 +568,9 @@ function renderEvidence(evidenceGroups) {
     return;
   }
   target.innerHTML = groups.map((record) => {
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div></article>';
+    const artifacts = (record.artifact_refs ?? []).map((artifact) => artifact.path).join(', ');
+    const artifactLine = artifacts ? '<div class="muted">artifacts: ' + escapeHtml(artifacts) + '</div>' : '';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div>' + artifactLine + '</article>';
   }).join('');
 }
 
@@ -499,6 +583,36 @@ function escapeHtml(value) {
 }
 
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('publish-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('publish-status');
+  const data = new FormData(event.currentTarget);
+  let spec;
+  try {
+    spec = JSON.parse(data.get('spec_json'));
+  } catch (error) {
+    status.textContent = 'Invalid JSON: ' + error.message;
+    return;
+  }
+  const payload = {
+    channel: data.get('channel') || 'latest',
+    source: data.get('source') || 'workbench',
+    spec
+  };
+  status.textContent = 'Publishing';
+  const response = await fetch('/api/packages/publish', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Publish failed';
+    return;
+  }
+  status.textContent = 'Published ' + result.package_id + '@' + result.version;
+  await load();
+});
 document.getElementById('install-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = document.getElementById('install-status');
@@ -597,6 +711,29 @@ document.getElementById('evidence-form').addEventListener('submit', async (event
   status.textContent = 'Submitted ' + result.record.evidence_id;
   await load();
 });
+document.getElementById('file-evidence-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('file-evidence-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    subject: data.get('subject'),
+    path: data.get('artifact_path')
+  };
+  status.textContent = 'Submitting';
+  const response = await fetch('/api/evidence/file-artifact', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'File evidence failed';
+    return;
+  }
+  status.textContent = 'Submitted ' + result.record.evidence_id;
+  await load();
+});
 load().catch((error) => {
   document.body.innerHTML = '<main class="layout"><div class="panel"><div class="empty">' + escapeHtml(error.message) + '</div></div></main>';
 });`;
@@ -620,6 +757,29 @@ function sendJs(response, body) {
 function sendJson(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(`${JSON.stringify(body, null, 2)}\n`);
+}
+
+function parsePackageSpec(body) {
+  if (body.spec && typeof body.spec === 'object' && !Array.isArray(body.spec)) {
+    return body.spec;
+  }
+  if (typeof body.spec_json === 'string') {
+    return JSON.parse(body.spec_json);
+  }
+  throw new Error('Package spec is required');
+}
+
+function resolveWorkspaceFilePath(root, value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error('Evidence artifact path is required');
+  }
+  const workspaceRoot = resolve(root);
+  const candidate = resolve(workspaceRoot, value);
+  const relativePath = relative(workspaceRoot, candidate);
+  if (relativePath === '' || relativePath.startsWith('..') || relativePath.includes(':')) {
+    throw new Error(`Artifact path must stay inside the workspace: ${value}`);
+  }
+  return candidate;
 }
 
 async function readRequestJson(request) {

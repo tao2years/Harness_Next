@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { compilePackage } from '../src/runtime/kernel.mjs';
@@ -86,6 +86,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(appResponse.status, 200);
     assert.match(app, /Harness_Next Workbench/);
     assert.match(app, /api\/snapshot/);
+    assert.match(app, /Publish Package/);
+    assert.match(app, /name="spec_json"/);
     assert.match(app, /Install Package/);
     assert.match(app, /name="package_id"/);
     assert.match(app, /Start Run/);
@@ -93,9 +95,100 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Run Actions/);
     assert.match(app, /name="run_id"/);
     assert.match(app, /Submit Evidence/);
+    assert.match(app, /Submit File Evidence/);
+    assert.match(app, /name="artifact_path"/);
     assert.match(app, /Evidence Browser/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server compiles and publishes a package spec through the runtime api', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-publish-api-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'latest',
+        spec: {
+          package_id: 'workbench-publish',
+          version: '1.0.0',
+          entry_stage: 'design',
+          stages: [{ stage_id: 'design', gates: ['design-doc'] }],
+          gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+        }
+      })
+    });
+    const published = await publishResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(publishResponse.status, 201);
+    assert.equal(published.status, 'published');
+    assert.equal(published.package_id, 'workbench-publish');
+    assert.equal(published.version, '1.0.0');
+    assert.equal(published.channel, 'latest');
+    assert.match(published.package_lock_path, /package\.lock\.json$/);
+    assert.equal(snapshot.packages.length, 1);
+    assert.equal(snapshot.packages[0].package_id, 'workbench-publish');
+    assert.equal(snapshot.packages[0].latest, '1.0.0');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench package publish failure does not drift the published package lock', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-publish-atomic-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const firstResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        spec: {
+          package_id: 'workbench-atomic',
+          version: '1.0.0',
+          gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+        }
+      })
+    });
+    const first = await firstResponse.json();
+    const secondResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        spec: {
+          package_id: 'workbench-atomic',
+          version: '1.0.0',
+          gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }],
+          trace: { provider: 'ccrt', required: true }
+        }
+      })
+    });
+    const second = await secondResponse.json();
+    const resolved = await runCli([
+      'package',
+      'resolve',
+      '--root',
+      root,
+      '--package-id',
+      'workbench-atomic',
+      '--version',
+      'latest'
+    ]);
+
+    assert.equal(firstResponse.status, 201);
+    assert.equal(secondResponse.status, 400);
+    assert.match(second.error, /Package version is immutable/);
+    assert.equal(resolved.package_hash, first.package_hash);
+    assert.equal(resolved.resolved_version, '1.0.0');
   } finally {
     await close(server);
   }
@@ -280,6 +373,91 @@ test('workbench server records command evidence and exposes it in the snapshot',
     assert.equal(snapshot.runs[0].evidence_count, 1);
     assert.equal(snapshot.evidence[0].run_id, 'run-evidence');
     assert.equal(snapshot.evidence[0].records[0].subject, 'npm test');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server records file artifact evidence and can advance the run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-file-evidence-'));
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Design\n', 'utf8');
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-file-evidence',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [
+        { stage_id: 'design', gates: ['design-doc'] },
+        { stage_id: 'implementation', gates: [] }
+      ],
+      transitions: [{ from: 'design', to: 'implementation', condition: 'design-doc.pass' }],
+      gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-file-evidence',
+    '--version',
+    'latest',
+    '--request',
+    'install for file evidence'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-file-evidence',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'file evidence from workbench'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/file-artifact`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-file-evidence',
+        subject: 'design.md',
+        path: designPath
+      })
+    });
+    const evidence = await evidenceResponse.json();
+    const validation = await (await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-file-evidence' })
+    })).json();
+    const advance = await (await fetch(`http://127.0.0.1:${port}/api/runs/advance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-file-evidence' })
+    })).json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(evidenceResponse.status, 201);
+    assert.equal(evidence.record.kind, 'file_artifact');
+    assert.equal(evidence.record.subject, 'design.md');
+    assert.equal(evidence.record.validation_status, 'valid');
+    assert.equal(evidence.record.artifact_refs.length, 1);
+    assert.equal(validation.status, 'pass');
+    assert.equal(advance.status, 'advanced');
+    assert.equal(advance.to_stage, 'implementation');
+    assert.equal(snapshot.runs[0].current_stage, 'implementation');
+    assert.equal(snapshot.runs[0].evidence_count, 1);
+    assert.equal(snapshot.evidence[0].records[0].artifact_refs.length, 1);
   } finally {
     await close(server);
   }
