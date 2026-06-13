@@ -148,6 +148,80 @@ test('advanceRun blocks when the current stage evidence gate is missing', async 
   assert.equal(status.status, 'blocked');
 });
 
+test('advanceRun selects the transition whose evidence condition is satisfied', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-conditioned-'));
+  const { compiled, instance } = await compileConditionedPackage({ root });
+  await startRun({
+    root,
+    runId: 'run-conditioned',
+    request: 'conditioned stage transition',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const analysisPath = join(root, 'analysis.md');
+  const automationPath = join(root, 'automation-plan.md');
+  await writeFile(analysisPath, '# Analysis\n', 'utf8');
+  await writeFile(automationPath, '# Automation Plan\n', 'utf8');
+  await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'analysis.md',
+    path: analysisPath
+  });
+  await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'automation-plan.md',
+    path: automationPath
+  });
+
+  const advance = await advanceRun({ root, runId: 'latest' });
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(advance.status, 'advanced');
+  assert.equal(advance.from_stage, 'analysis');
+  assert.equal(advance.to_stage, 'automated');
+  assert.equal(status.current_stage, 'automated');
+});
+
+test('advanceRun blocks when outgoing transition conditions do not match', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-no-transition-match-'));
+  const { compiled, instance } = await compileConditionedPackage({ root });
+  const run = await startRun({
+    root,
+    runId: 'run-no-transition-match',
+    request: 'conditioned stage transition',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const analysisPath = join(root, 'analysis.md');
+  await writeFile(analysisPath, '# Analysis\n', 'utf8');
+  await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'analysis.md',
+    path: analysisPath
+  });
+
+  const advance = await advanceRun({ root, runId: 'latest' });
+  const status = await statusRun({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(advance.status, 'blocked');
+  assert.equal(advance.reason, 'no_transition_condition_matched');
+  assert.equal(status.current_stage, 'analysis');
+  assert.equal(status.status, 'blocked');
+  assert.equal(
+    events.some(
+      (event) =>
+        event.type === 'transition.blocked' &&
+        event.stage_id === 'analysis' &&
+        event.result?.reason === 'no_transition_condition_matched'
+    ),
+    true
+  );
+});
+
 test('CLI records file artifact evidence and advances the run', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-stage-cli-'));
   const { compiled, instance } = await compileStagePackage({ root });
@@ -238,6 +312,74 @@ async function compileStagePackage({ root }) {
     root,
     packageLockPath: compiled.packageLockPath,
     request: 'stage transition'
+  });
+  return { compiled, instance };
+}
+
+async function compileConditionedPackage({ root }) {
+  const spec = {
+    schema_version: 1,
+    package_id: 'conditioned-transition-flow',
+    version: '1.0.0',
+    entry_stage: 'analysis',
+    stages: [
+      {
+        stage_id: 'analysis',
+        title: 'Analysis',
+        gates: ['analysis-reviewed'],
+        capabilities: ['agent.plan']
+      },
+      {
+        stage_id: 'manual',
+        title: 'Manual Path',
+        gates: [],
+        capabilities: ['agent.plan']
+      },
+      {
+        stage_id: 'automated',
+        title: 'Automated Path',
+        gates: [],
+        capabilities: ['bash_command']
+      }
+    ],
+    transitions: [
+      {
+        from: 'analysis',
+        to: 'manual',
+        condition: { evidence: { kind: 'file_artifact', subject: 'manual-plan.md' } }
+      },
+      {
+        from: 'analysis',
+        to: 'automated',
+        condition: { evidence: { kind: 'file_artifact', subject: 'automation-plan.md' } }
+      }
+    ],
+    gates: [
+      {
+        gate_id: 'analysis-reviewed',
+        required_evidence: [{ kind: 'file_artifact', subject: 'analysis.md' }]
+      }
+    ],
+    capability_bindings: [
+      {
+        capability_id: 'agent.plan',
+        adapter_id: 'codeagentcli',
+        operation: 'agent_delegate',
+        enforceability: 'observed'
+      },
+      {
+        capability_id: 'bash_command',
+        adapter_id: 'codeagentcli',
+        operation: 'execute',
+        enforceability: 'enforced'
+      }
+    ]
+  };
+  const compiled = await compilePackage({ root, spec });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'conditioned stage transition'
   });
   return { compiled, instance };
 }

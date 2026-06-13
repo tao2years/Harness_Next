@@ -6,7 +6,12 @@ import { appendEvent, readEvents } from './events.mjs';
 import { projectRunState, stateHash } from './state.mjs';
 import { createCheckpoint } from './checkpoint.mjs';
 import { validateRun } from './validation.mjs';
-import { createEvidenceRecord, readEvidenceRecords, writeEvidenceRecord } from './evidence.mjs';
+import {
+  createEvidenceRecord,
+  evidenceSatisfiesRequirement,
+  readEvidenceRecords,
+  writeEvidenceRecord
+} from './evidence.mjs';
 import { createPolicyDecision } from './policy.mjs';
 import { compileHarnessPackage, defaultSpec } from './assembler.mjs';
 
@@ -490,8 +495,51 @@ export async function advanceRun({ root, runId }) {
 
   const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
   const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'));
-  const nextStage = nextStageFor(packageLock, currentStage);
+  const evidenceRecords = await readEvidenceRecords(join(runDir, 'evidence'));
+  const outgoingTransitions = transitionsFrom(packageLock, currentStage);
+  const selectedTransition = selectTransitionFor(outgoingTransitions, packageLock, {
+    validation,
+    evidenceRecords
+  });
+  const nextStage = selectedTransition?.to ?? null;
   const eventsPath = join(runDir, 'events.jsonl');
+  if (!nextStage && outgoingTransitions.length > 0) {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'transition.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'no_transition_condition_matched',
+        transition_count: outgoingTransitions.length
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'no_transition_condition_matched'
+      }
+    });
+    await writeState(runDir);
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: currentStage,
+      reason: 'no_transition_condition_matched'
+    });
+    return {
+      status: 'blocked',
+      run_id: resolvedRunId,
+      current_stage: currentStage,
+      reason: 'no_transition_condition_matched',
+      candidate_transitions: outgoingTransitions
+    };
+  }
   if (!nextStage) {
     await appendEvent(eventsPath, {
       run_id: resolvedRunId,
@@ -556,7 +604,8 @@ export async function advanceRun({ root, runId }) {
     status: 'advanced',
     run_id: resolvedRunId,
     from_stage: currentStage,
-    to_stage: nextStage
+    to_stage: nextStage,
+    transition: selectedTransition
   };
 }
 
@@ -761,8 +810,65 @@ function gateRefsForRequirement(packageLock, currentStage, required) {
     .map((gate) => gate.gate_id);
 }
 
-function nextStageFor(packageLock, currentStage) {
-  return packageLock.runtime_plan?.transitions?.find((transition) => transition.from === currentStage)?.to ?? null;
+function transitionsFrom(packageLock, currentStage) {
+  return (packageLock.runtime_plan?.transitions ?? []).filter(
+    (transition) => transition.from === currentStage
+  );
+}
+
+function selectTransitionFor(outgoing, packageLock, { validation, evidenceRecords }) {
+  return (
+    outgoing.find((transition) =>
+      transitionConditionMatches(transition.condition, packageLock, {
+        validation,
+        evidenceRecords
+      })
+    ) ?? null
+  );
+}
+
+function transitionConditionMatches(condition, packageLock, context) {
+  if (condition == null || condition === '' || condition === 'always' || condition === 'validation.pass') {
+    return context.validation.status === 'pass';
+  }
+  if (typeof condition === 'string' && condition.endsWith('.pass')) {
+    return gateConditionMatches(condition.slice(0, -'.pass'.length), packageLock, context.evidenceRecords);
+  }
+  if (typeof condition !== 'object') {
+    return false;
+  }
+  if (condition.evidence) {
+    return evidenceConditionMatches(condition.evidence, context.evidenceRecords);
+  }
+  if (Array.isArray(condition.all)) {
+    return condition.all.every((item) => transitionConditionMatches(item, packageLock, context));
+  }
+  if (Array.isArray(condition.any)) {
+    return condition.any.some((item) => transitionConditionMatches(item, packageLock, context));
+  }
+  if (condition.not) {
+    return !transitionConditionMatches(condition.not, packageLock, context);
+  }
+  return false;
+}
+
+function gateConditionMatches(gateId, packageLock, evidenceRecords) {
+  const gate = (packageLock.evidence_contract?.gates ?? packageLock.gates ?? []).find(
+    (item) => item.gate_id === gateId
+  );
+  if (!gate) {
+    return false;
+  }
+  return (gate.required_evidence ?? []).every((required) =>
+    evidenceRecords.some((record) => evidenceSatisfiesRequirement(record, required))
+  );
+}
+
+function evidenceConditionMatches(required, evidenceRecords) {
+  if (!required?.kind || !required?.subject) {
+    return false;
+  }
+  return evidenceRecords.some((record) => evidenceSatisfiesRequirement(record, required));
 }
 
 function safeArtifactFileName(value) {

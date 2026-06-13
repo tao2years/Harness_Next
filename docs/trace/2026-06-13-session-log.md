@@ -349,3 +349,37 @@ docs/trace/2026-06-13-approval-broker.md
 ```text
 docs/trace/2026-06-13-moco-dogfood-stage-flow.md
 ```
+
+## 12. Transition Condition Runtime
+
+本轮补齐 Runtime Kernel 的阶段转移条件语义。
+
+新增行为：
+
+- `advanceRun` 不再简单选择当前阶段第一条 outgoing transition。
+- Runtime 会读取 `runtime_plan.transitions[].condition`。
+- 支持 `always`、`validation.pass`、`gate-id.pass`。
+- 支持结构化 evidence condition。
+- 支持 `all` / `any` / `not` 组合条件。
+- 当前阶段存在 outgoing transition 但没有任何条件匹配时，写入 `transition.blocked` 和 `run.blocked`，不再误判为 run completed。
+
+TDD 覆盖：
+
+- evidence condition 匹配第二条 transition 时，Runtime 会进入正确目标阶段。
+- 当前阶段 gate 已通过但没有 transition condition 匹配时，Runtime 会阻断并保持当前阶段。
+- 原有单路径 stage advance、CLI `run advance`、file artifact evidence 行为保持可用。
+
+验证记录：
+
+```text
+node --test test/stage-transition.test.mjs
+tests 8
+pass 8
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-transition-condition-runtime.md
+```
