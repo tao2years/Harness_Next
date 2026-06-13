@@ -2,7 +2,7 @@
 
 最后更新：2026-06-14 04:25:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 Adapter 与 Trace Record 级关联。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；下一段进入 Package Registry promote、多级 scope 解析和递归依赖图校验。
 
 ## 1. 当前结论
 
@@ -81,12 +81,13 @@ a230bed feat: execute mcp adapter tools
 82e3f00 feat: execute human approval decisions
 56a43fc feat: execute human approval requests
 c2f8b32 feat: execute adapters from workbench
+057f57a feat: correlate adapter traces by record
 ```
 
 当前待提交主题：
 
 ```text
-Adapter Trace Record Correlation
+Package Registry promote 与依赖图治理
 ```
 
 涉及文件：
