@@ -1,0 +1,142 @@
+# Package Registry 签名、依赖与安装账本记录
+
+日期：2026-06-14  
+分支：`wt/runtime-kernel-dev`  
+主题：把 Package Registry 从基础版本管理推进到更接近成品治理边界。
+
+## 1. 目标
+
+本轮深化 Package Registry 的三项治理能力：
+
+```text
+package record signature
+package dependencies
+package install event ledger
+```
+
+目标是让 Package Registry 更符合成品控制平面的要求：
+
+- Package record 可校验，不再只是普通 JSON 记录。
+- Package 可以声明依赖，并在 install 时解析和冻结依赖结果。
+- Package install 不再是静默创建 InstanceLock，而是写入 registry event ledger。
+
+## 2. 代码范围
+
+```text
+src/runtime/assembler.mjs
+src/runtime/kernel.mjs
+test/package-registry.test.mjs
+```
+
+Assembler 新增：
+
+```text
+dependencies[]
+```
+
+Package record 新增本地签名：
+
+```json
+{
+  "signature": {
+    "status": "signed",
+    "algorithm": "sha256-local",
+    "signer": "harness-next-local",
+    "payload_hash": "<sha256>",
+    "signature_hash": "<sha256>",
+    "signed_at": "<iso timestamp>"
+  }
+}
+```
+
+Install 后新增 registry ledger：
+
+```text
+.harness/registry/events.jsonl
+```
+
+事件类型：
+
+```text
+package.installed
+```
+
+## 3. 行为变化
+
+发布 Package 时：
+
+- Registry 复制 registry-owned PackageLock。
+- Registry version record 记录 `dependencies[]`。
+- Registry version record 生成本地签名。
+
+解析 Package 时：
+
+- 校验 registry record signature。
+- 校验 registry-owned PackageLock hash。
+- 校验 PackageLock identity。
+
+安装 Package 时：
+
+- 解析目标 Package。
+- 解析目标 Package 声明的依赖。
+- 拒绝缺失依赖。
+- 拒绝 schema 不兼容依赖。
+- 将依赖解析结果冻结到 `instance.lock.json` 的 `registry_ref.dependencies[]`。
+- 写入 `.harness/registry/events.jsonl`。
+
+## 4. TDD 记录
+
+新增和调整测试：
+
+```text
+package registry publishes a package version and resolves latest deterministically
+package install resolves package dependencies and writes an install event ledger
+```
+
+RED：
+
+```text
+node --test test\package-registry.test.mjs
+fail: expected signature.status signed, got unsigned
+fail: .harness\registry\events.jsonl not found
+```
+
+GREEN：
+
+```text
+node --test test\package-registry.test.mjs
+tests 11
+pass 11
+fail 0
+```
+
+覆盖点：
+
+- package record 必须为 signed。
+- signature payload hash 和 signature hash 必须是 sha256 hex。
+- dependent package install 会解析 dependency。
+- dependency resolved version 被写入 InstanceLock。
+- registry event ledger 写入 `package.installed`。
+- 缺失 dependency 会阻断 install。
+
+## 5. 当前边界
+
+- 当前签名是本地 sha256 签名摘要，不是外部密钥签名。
+- 当前没有远端 append-only audit anchor。
+- 当前 dependencies 只做直接依赖解析，还没有递归依赖图、循环检测和版本范围语义。
+- 当前 install ledger 是 registry 级 hash-chained event log，不是组织级审计系统。
+
+## 6. 下一步
+
+Package Registry 还需要继续补齐：
+
+```text
+promote
+multi-scope resolution
+dependency graph validation
+external signature provider
+audit anchor
+registry governance view
+```
+
+这批能力会把 Registry 从本地项目级治理推进到组织级 Package 控制面。

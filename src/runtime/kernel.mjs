@@ -96,6 +96,7 @@ export async function publishPackage({
       version,
       package_hash: packageLock.package_hash,
       spec_hash: packageLock.spec_hash,
+      dependencies: packageLock.dependencies ?? [],
       status: 'published',
       published_at: new Date().toISOString(),
       package_lock_path: registryPackageLockPath,
@@ -110,7 +111,8 @@ export async function publishPackage({
         status: 'unsigned'
       }
     };
-  await writeJsonFile(recordPath, record);
+  const signedRecord = signRegistryRecord(record);
+  await writeJsonFile(recordPath, signedRecord);
   const channelRecord = {
     schema_version: 1,
     package_id: packageId,
@@ -128,7 +130,7 @@ export async function publishPackage({
     package_hash: packageLock.package_hash,
     channel: channelId,
     registry_record_path: recordPath,
-    package_lock_path: record.package_lock_path,
+    package_lock_path: signedRecord.package_lock_path,
     source_package_lock_path: packageLockPath
   };
 }
@@ -199,12 +201,13 @@ export async function deprecatePackage({
       deprecated_at: recordInfo.record.deprecation?.deprecated_at ?? deprecatedAt
     }
   };
-  await writeJsonFile(recordInfo.recordPath, record);
+  const signedRecord = signRegistryRecord(record);
+  await writeJsonFile(recordInfo.recordPath, signedRecord);
   return {
     status: 'deprecated',
-    package_id: record.package_id,
-    version: record.version,
-    package_hash: record.package_hash,
+    package_id: signedRecord.package_id,
+    version: signedRecord.version,
+    package_hash: signedRecord.package_hash,
     reason,
     registry_record_path: recordInfo.recordPath
   };
@@ -378,7 +381,12 @@ export async function installPackage({
     pin_scope: resolved.pin_scope,
     package_hash: resolved.package_hash,
     registry_record_path: resolved.registry_record_path,
-    package_lock_path: resolved.package_lock_path
+    package_lock_path: resolved.package_lock_path,
+    dependencies: await resolvePackageDependencies({
+      root,
+      dependencies: resolved.dependencies ?? [],
+      runtimeSchemaVersion: runtimeVersion
+    })
   };
   const compatibility = {
     compatible: true,
@@ -394,6 +402,18 @@ export async function installPackage({
     actor,
     approver,
     registryRef,
+    compatibility
+  });
+  await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
+    type: 'package.installed',
+    actor: { actor_id: actor, actor_type: 'agent' },
+    package_id: resolved.package_id,
+    requested_version: resolved.requested_version,
+    resolved_version: resolved.resolved_version,
+    package_hash: resolved.package_hash,
+    instance_id: instance.instanceId,
+    instance_hash: instance.instanceHash,
+    dependencies: registryRef.dependencies,
     compatibility
   });
   return {
@@ -2046,6 +2066,7 @@ function assertPackageLockHash(packageLock) {
 }
 
 async function assertRegistryPackageLock(record) {
+  assertRegistryRecordSignature(record);
   if (typeof record.package_lock_path !== 'string' || record.package_lock_path.trim() === '') {
     throw new Error(`Registry package lock path is missing for ${record.package_id}@${record.version}`);
   }
@@ -2056,6 +2077,87 @@ async function assertRegistryPackageLock(record) {
   }
   if (packageLock.package_id !== record.package_id || packageLock.version !== record.version) {
     throw new Error(`Package lock identity mismatch for registry record: ${record.package_id}@${record.version}`);
+  }
+}
+
+async function resolvePackageDependencies({ root, dependencies, runtimeSchemaVersion }) {
+  if (!Array.isArray(dependencies) || dependencies.length === 0) {
+    return [];
+  }
+  const resolvedDependencies = [];
+  for (const dependency of dependencies) {
+    try {
+      const resolved = await resolvePackage({
+        root,
+        packageId: dependency.package_id,
+        version: dependency.version ?? 'latest',
+        scope: dependency.scope ?? null,
+        allowDeprecated: false
+      });
+      const packageSchemaVersion = resolved.compatibility?.schema_version;
+      if (packageSchemaVersion !== runtimeSchemaVersion) {
+        throw new Error(
+          `Package dependency compatibility check failed: package schema ${packageSchemaVersion} is not compatible with runtime schema ${runtimeSchemaVersion}`
+        );
+      }
+      resolvedDependencies.push({
+        package_id: resolved.package_id,
+        requested_version: resolved.requested_version,
+        resolved_version: resolved.resolved_version,
+        package_hash: resolved.package_hash,
+        package_lock_path: resolved.package_lock_path,
+        registry_record_path: resolved.registry_record_path,
+        scope: dependency.scope ?? null
+      });
+    } catch (error) {
+      if (/Package not found in registry/.test(error.message)) {
+        throw new Error(`Package dependency not found: ${dependency.package_id}@${dependency.version ?? 'latest'}`);
+      }
+      throw error;
+    }
+  }
+  return resolvedDependencies;
+}
+
+function signRegistryRecord(record) {
+  const body = { ...record };
+  delete body.signature;
+  const payloadHash = sha256Hex(body);
+  const algorithm = 'sha256-local';
+  const signer = 'harness-next-local';
+  return {
+    ...body,
+    signature: {
+      status: 'signed',
+      algorithm,
+      signer,
+      payload_hash: payloadHash,
+      signature_hash: sha256Hex({ algorithm, payload_hash: payloadHash, signer }),
+      signed_at: record.signature?.signed_at ?? new Date().toISOString()
+    }
+  };
+}
+
+function assertRegistryRecordSignature(record) {
+  if (record.signature?.status !== 'signed') {
+    throw new Error(`Registry record is not signed: ${record.package_id}@${record.version}`);
+  }
+  if (record.signature.algorithm !== 'sha256-local') {
+    throw new Error(`Unsupported registry signature algorithm: ${record.signature.algorithm}`);
+  }
+  const body = { ...record };
+  delete body.signature;
+  const payloadHash = sha256Hex(body);
+  if (record.signature.payload_hash !== payloadHash) {
+    throw new Error(`Registry record signature payload mismatch: ${record.package_id}@${record.version}`);
+  }
+  const expectedSignatureHash = sha256Hex({
+    algorithm: record.signature.algorithm,
+    payload_hash: payloadHash,
+    signer: record.signature.signer
+  });
+  if (record.signature.signature_hash !== expectedSignatureHash) {
+    throw new Error(`Registry record signature hash mismatch: ${record.package_id}@${record.version}`);
   }
 }
 

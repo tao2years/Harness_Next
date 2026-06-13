@@ -196,3 +196,26 @@ candidate_id: lc-9106cf01cc67594b
 promotion_target: patterns
 console_errors: []
 ```
+
+## 10. Package Registry 当前边界
+
+当前 Registry 已支持：
+
+- publish / resolve / list
+- deprecate / rollback
+- pin / unpin
+- compatibility check
+- install
+- registry-owned PackageLock
+- package record local signature
+- package dependencies direct resolution
+- install event ledger：`.harness/registry/events.jsonl`
+
+当前仍待深化：
+
+- promote
+- multi-scope resolution
+- recursive dependency graph
+- dependency cycle detection
+- external signature provider
+- remote audit anchor

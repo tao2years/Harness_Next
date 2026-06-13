@@ -43,7 +43,8 @@ const DEFAULT_SPEC = {
     ]
   },
   trace: { provider: 'manual', required: false },
-  evolution: { candidate_types: [] }
+  evolution: { candidate_types: [] },
+  dependencies: []
 };
 
 export function defaultSpec() {
@@ -94,6 +95,7 @@ export function compileHarnessPackage(spec = defaultSpec()) {
     recovery_plan: recoveryPlan,
     trace_plan: tracePlan,
     evolution_plan: evolutionPlan,
+    dependencies: normalized.dependencies,
     gates: normalized.gates
   };
 
@@ -138,7 +140,8 @@ function normalizeSpec(spec) {
     capability_bindings: merged.capability_bindings ?? [],
     policy: merged.policy ?? { rules: [] },
     trace: merged.trace ?? { provider: 'manual', required: false },
-    evolution: merged.evolution ?? { candidate_types: [] }
+    evolution: merged.evolution ?? { candidate_types: [] },
+    dependencies: normalizeDependencies(merged.dependencies ?? [])
   };
 }
 
@@ -203,6 +206,28 @@ function validateSpec(spec) {
       }
     }
   }
+
+  for (const dependency of spec.dependencies) {
+    if (!isNonEmptyString(dependency.package_id)) {
+      throw new Error('Dependency package_id is required');
+    }
+    assertSafePathSegment(dependency.package_id, 'dependency package id');
+    if (!isNonEmptyString(dependency.version)) {
+      throw new Error(`Dependency version is required: ${dependency.package_id}`);
+    }
+    assertSafePathSegment(dependency.version, 'dependency package version');
+  }
+}
+
+function normalizeDependencies(dependencies) {
+  if (!Array.isArray(dependencies)) {
+    throw new Error('Spec dependencies must be an array');
+  }
+  return dependencies.map((dependency) => ({
+    package_id: dependency.package_id,
+    version: dependency.version ?? 'latest',
+    scope: dependency.scope ?? null
+  }));
 }
 
 function compileRuntimePlan(spec) {

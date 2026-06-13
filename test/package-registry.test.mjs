@@ -53,7 +53,10 @@ test('package registry publishes a package version and resolves latest determini
   assert.notEqual(resolved.package_lock_path, compiled.packageLockPath);
   assert.equal(existsSync(resolved.package_lock_path), true);
   assert.equal(record.status, 'published');
-  assert.equal(record.signature.status, 'unsigned');
+  assert.equal(record.signature.status, 'signed');
+  assert.equal(record.signature.algorithm, 'sha256-local');
+  assert.match(record.signature.payload_hash, /^[a-f0-9]{64}$/);
+  assert.match(record.signature.signature_hash, /^[a-f0-9]{64}$/);
   assert.equal(record.source.kind, 'workbench');
   assert.equal(record.source.path, compiled.packageLockPath);
   assert.equal(record.package_lock_path, resolved.package_lock_path);
@@ -530,6 +533,83 @@ test('package install creates a registry-backed instance that can start a run', 
   assert.equal(instanceLock.compatibility.compatible, true);
   assert.equal(runPackageLock.package_id, 'registry-install');
   assert.equal(runPackageLock.runtime_plan.entry_stage, 'design');
+});
+
+test('package install resolves package dependencies and writes an install event ledger', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-install-ledger-'));
+  const base = await compilePackage({
+    root,
+    spec: {
+      package_id: 'base-rules',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', base.packageLockPath, '--channel', 'latest']);
+  const dependent = await compilePackage({
+    root,
+    spec: {
+      package_id: 'dependent-flow',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'base-rules', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', dependent.packageLockPath, '--channel', 'latest']);
+
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'dependent-flow',
+    '--version',
+    'latest',
+    '--runtime-schema-version',
+    '1',
+    '--request',
+    'install dependent package'
+  ]);
+  const instanceLock = JSON.parse(await readFile(installed.instanceLockPath, 'utf8'));
+  const registryEvents = (await readFile(join(root, '.harness', 'registry', 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+
+  assert.equal(instanceLock.registry_ref.dependencies.length, 1);
+  assert.equal(instanceLock.registry_ref.dependencies[0].package_id, 'base-rules');
+  assert.equal(instanceLock.registry_ref.dependencies[0].resolved_version, '1.0.0');
+  assert.equal(registryEvents.length, 1);
+  assert.equal(registryEvents[0].type, 'package.installed');
+  assert.equal(registryEvents[0].package_id, 'dependent-flow');
+  assert.equal(registryEvents[0].instance_id, installed.instanceId);
+  assert.equal(registryEvents[0].dependencies[0].package_id, 'base-rules');
+
+  const missing = await compilePackage({
+    root,
+    spec: {
+      package_id: 'missing-dependent-flow',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'missing-rules', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', missing.packageLockPath, '--channel', 'latest']);
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'install',
+        '--root',
+        root,
+        '--package-id',
+        'missing-dependent-flow',
+        '--version',
+        'latest'
+      ]),
+    /Package dependency not found/
+  );
 });
 
 test('package install rejects deprecated and incompatible package versions', async () => {

@@ -1191,3 +1191,36 @@ raw response in UI: false
 ```text
 docs/trace/2026-06-14-workbench-trace-center.md
 ```
+
+## 30. Package Registry 签名、依赖与安装账本
+
+本轮把 Package Registry 从基础版本管理推进到首批成品治理能力。
+
+新增行为：
+
+- Assembler 保留并校验 `dependencies[]`。
+- Package version record 写入本地签名。
+- resolve 时校验 registry record signature。
+- install 时解析直接依赖。
+- install 时把 resolved dependencies 写入 InstanceLock。
+- install 时写入 `.harness/registry/events.jsonl`。
+
+TDD 记录：
+
+```text
+node --test test\package-registry.test.mjs
+RED:
+fail: expected signature.status signed, got unsigned
+fail: .harness\registry\events.jsonl not found
+
+GREEN:
+tests 11
+pass 11
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-package-registry-signature-dependencies.md
+```
