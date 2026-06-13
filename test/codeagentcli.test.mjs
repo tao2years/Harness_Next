@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import {
   normalizeHostEvent,
   resolvePluginRoot
 } from '../src/adapter/codeagentcli.mjs';
 import { isMainModule, parseCliArgs } from '../scripts/harness-next.mjs';
+import { runHookBridge } from '../scripts/hook-bridge.mjs';
+import { initWorkspace, startRun } from '../src/runtime/kernel.mjs';
+import { readEvents } from '../src/runtime/events.mjs';
 
 test('normalizeHostEvent maps CodeAgentCLI hook names to Harness events', () => {
   assert.equal(
@@ -118,4 +124,24 @@ test('plugin manifest, command file and hook file reference existing runtime scr
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /hook-bridge\.mjs/);
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /CODEAGENT3_PLUGIN_ROOT/);
   assert.equal(hooks.hooks.PreToolUse[0].hooks[0].shell, 'powershell');
+});
+
+test('runHookBridge appends host event to latest Harness run when HARNESS_ROOT is set', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-hook-bridge-'));
+  await initWorkspace({ root });
+  const run = await startRun({ root, runId: 'run-hook', request: 'hook bridge validation' });
+
+  const result = await runHookBridge({
+    stdin: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }),
+    env: {
+      CODEAGENT3_PLUGIN_ROOT: 'D:/plugin',
+      HARNESS_ROOT: root
+    }
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.appended, true);
+  assert.equal(events.at(-1).type, 'action.requested');
+  assert.equal(events.at(-1).actor.actor_id, 'codeagentcli');
 });
