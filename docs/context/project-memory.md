@@ -246,3 +246,46 @@ mcp_call: observed
 - Human Approval manifest
 - runtime capability invocation
 - adapter result normalization
+
+## 12. Workbench Adapter Registry 当前边界
+
+当前 Adapter Registry 已进入 Workbench 控制面：
+
+- `src/workbench/model.mjs` 通过 `loadAdapterRegistry()` 读取插件源码目录下的 `adapters/*.manifest.json`。
+- Workbench snapshot 暴露 `adapters[]`。
+- Workbench 页面新增 `Adapter Registry` 面板。
+- 面板展示每个 Adapter 的治理覆盖计数和 operation 列表。
+
+当前 manifest 覆盖：
+
+```text
+codeagentcli:
+  execute: enforced
+  agent_delegate: observed
+  file_edit: enforced
+  mcp_call: observed
+
+mcp:
+  invoke: observed
+  read_resource: observed
+
+git:
+  diff: observed
+  branch: enforced
+  commit: enforced
+
+ci:
+  run_check: observed
+  fetch_logs: observed
+
+human_approval:
+  request_decision: enforced
+  record_decision: enforced
+```
+
+下一步主线：
+
+- Runtime 统一 Adapter invocation。
+- Adapter invocation 事件账本。
+- Adapter result normalization。
+- Policy / Evidence 与 Adapter result 绑定。

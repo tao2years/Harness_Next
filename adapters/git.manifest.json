@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "adapter_id": "git",
+  "kind": "git_worktree",
+  "capabilities": [
+    {
+      "operation": "diff",
+      "enforceability": "observed",
+      "evidence_producer": "diff_snapshot"
+    },
+    {
+      "operation": "branch",
+      "enforceability": "enforced",
+      "evidence_producer": "event_ledger"
+    },
+    {
+      "operation": "commit",
+      "enforceability": "enforced",
+      "evidence_producer": "event_ledger"
+    }
+  ],
+  "events_produced": [
+    "git.diff_captured",
+    "git.branch_created",
+    "git.commit_created"
+  ],
+  "policy_surface": "workspace_git_command",
+  "evidence_surface": "diff_snapshot_and_event_ledger",
+  "trust_level": "local_workspace"
+}

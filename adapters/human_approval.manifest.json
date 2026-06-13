@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "adapter_id": "human_approval",
+  "kind": "human_approval",
+  "capabilities": [
+    {
+      "operation": "request_decision",
+      "enforceability": "enforced",
+      "evidence_producer": "human_decision"
+    },
+    {
+      "operation": "record_decision",
+      "enforceability": "enforced",
+      "evidence_producer": "human_decision"
+    }
+  ],
+  "events_produced": [
+    "approval.requested",
+    "approval.recorded"
+  ],
+  "policy_surface": "approval_gate",
+  "evidence_surface": "human_decision",
+  "trust_level": "operator_decision"
+}

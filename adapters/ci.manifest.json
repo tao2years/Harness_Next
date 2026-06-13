@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "adapter_id": "ci",
+  "kind": "ci_test",
+  "capabilities": [
+    {
+      "operation": "run_check",
+      "enforceability": "observed",
+      "evidence_producer": "ci_check"
+    },
+    {
+      "operation": "fetch_logs",
+      "enforceability": "observed",
+      "evidence_producer": "ci_check"
+    }
+  ],
+  "events_produced": [
+    "ci.check_started",
+    "ci.check_completed",
+    "ci.logs_fetched"
+  ],
+  "policy_surface": "external_check_status",
+  "evidence_surface": "ci_check",
+  "trust_level": "external_system"
+}

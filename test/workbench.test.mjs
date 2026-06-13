@@ -105,8 +105,17 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Publish Change Package/);
     assert.match(app, /Evolution Inbox/);
     assert.match(app, /Trace Center/);
+    assert.match(app, /Adapter Registry/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+    assert.equal(snapshot.adapters.length >= 1, true);
+    assert.deepEqual(
+      snapshot.adapters.map((adapter) => adapter.adapter_id),
+      ['ci', 'codeagentcli', 'git', 'human_approval', 'mcp']
+    );
+    const codeagentcliAdapter = snapshot.adapters.find((adapter) => adapter.adapter_id === 'codeagentcli');
+    assert.equal(codeagentcliAdapter.coverage.enforced, 2);
+    assert.equal(codeagentcliAdapter.coverage.observed, 2);
     assert.deepEqual(snapshot.changes, []);
     assert.deepEqual(snapshot.evolution.candidates, []);
     assert.deepEqual(snapshot.traces, []);

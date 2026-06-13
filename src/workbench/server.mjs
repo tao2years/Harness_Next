@@ -403,6 +403,10 @@ function appHtml() {
         <div id="packages" class="stack"></div>
       </div>
       <div class="panel">
+        <div class="panel-title"><h2>Adapter Registry</h2></div>
+        <div id="adapters" class="stack"></div>
+      </div>
+      <div class="panel">
         <div class="panel-title"><h2>Instances</h2></div>
         <div id="instances" class="stack"></div>
       </div>
@@ -887,6 +891,7 @@ function render(snapshot) {
   document.getElementById('run-count').textContent = snapshot.runs.length;
   document.getElementById('latest-run').textContent = snapshot.latest_run?.run_id ?? 'none';
   renderChanges(snapshot.changes ?? []);
+  renderAdapters(snapshot.adapters ?? []);
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderRuns(snapshot.runs);
@@ -917,6 +922,24 @@ function renderPackages(packages) {
   target.innerHTML = packages.map((pkg) => {
     const versions = pkg.versions.map((version) => '<span class="badge ' + className(version.status) + '">' + escapeHtml(version.version) + ' ' + escapeHtml(version.status) + '</span>').join(' ');
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(pkg.package_id) + '</div><div class="muted">latest: ' + escapeHtml(pkg.latest ?? 'none') + '</div></div><span class="badge published">' + pkg.versions.length + ' versions</span></div><div>' + versions + '</div></article>';
+  }).join('');
+}
+
+function renderAdapters(adapters) {
+  const target = document.getElementById('adapters');
+  if (adapters.length === 0) {
+    target.innerHTML = '<div class="empty">No adapters registered</div>';
+    return;
+  }
+  target.innerHTML = adapters.map((adapter) => {
+    const coverage = adapter.coverage ?? {};
+    const counts = ['enforced', 'observed', 'unsupported'].map((status) => {
+      return '<span class="badge ' + className(status) + '">' + escapeHtml(status) + ' ' + escapeHtml(coverage[status] ?? 0) + '</span>';
+    }).join(' ');
+    const capabilities = (adapter.capabilities ?? []).map((capability) => {
+      return '<span class="badge ' + className(capability.enforceability) + '">' + escapeHtml(capability.operation) + '</span>';
+    }).join(' ');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(adapter.adapter_id) + '</div><div class="muted">' + escapeHtml(adapter.kind ?? 'unknown') + ' / ' + escapeHtml(adapter.trust_level ?? 'unknown') + '</div></div></div><div>' + counts + '</div><div>' + capabilities + '</div></article>';
   }).join('');
 }
 

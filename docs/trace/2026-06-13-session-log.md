@@ -1265,3 +1265,33 @@ fail 0
 ```text
 docs/trace/2026-06-14-adapter-manifest-registry.md
 ```
+## 32. Workbench Adapter Registry
+
+本轮把 Adapter Registry 从编译期校验推进到 Workbench 可审视入口。
+
+新增行为：
+
+- Workbench snapshot 新增 `adapters[]`。
+- Workbench 页面新增 `Adapter Registry` 面板。
+- 新增 `mcp`、`git`、`ci`、`human_approval` 四类 Adapter manifest。
+- 当前 registry 覆盖 `codeagentcli`、`mcp`、`git`、`ci`、`human_approval` 五类 Adapter。
+
+TDD 记录：
+
+```text
+node --test test\workbench.test.mjs
+RED:
+fail: app shell 缺少 Adapter Registry
+fail: snapshot.adapters 缺少 ci / git / human_approval / mcp
+
+GREEN:
+tests 17
+pass 17
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-workbench-adapter-registry.md
+```

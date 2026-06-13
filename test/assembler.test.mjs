@@ -148,14 +148,14 @@ test('compilePackage rejects capability bindings that are not covered by adapter
       ...SPEC.capability_bindings,
       {
         capability_id: 'ci.check',
-        adapter_id: 'ci',
+        adapter_id: 'release_gateway',
         operation: 'check',
         enforceability: 'observed'
       }
     ],
     stages: [{ ...SPEC.stages[0], capabilities: ['agent.plan', 'ci.check'] }, SPEC.stages[1]]
   };
-  await assert.rejects(() => compilePackage({ root, spec: missingAdapter }), /Adapter manifest not found: ci/);
+  await assert.rejects(() => compilePackage({ root, spec: missingAdapter }), /Adapter manifest not found: release_gateway/);
 
   const unsupportedOperation = {
     ...SPEC,

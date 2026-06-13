@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
+import { loadAdapterRegistry } from '../runtime/adapter-registry.mjs';
 import { listEvidence, listPackages } from '../runtime/kernel.mjs';
 
 export async function buildWorkbenchSnapshot({ root }) {
@@ -10,6 +11,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
   const traces = await readTraces(harnessRoot);
+  const adapters = await readAdapters();
   const runs = await readRuns(harnessRoot, evidence, traces);
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
@@ -24,6 +26,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     },
     packages: packageSummary.packages,
     changes,
+    adapters,
     instances,
     runs,
     evidence,
@@ -33,6 +36,34 @@ export async function buildWorkbenchSnapshot({ root }) {
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
+  };
+}
+
+async function readAdapters() {
+  const registry = await loadAdapterRegistry();
+  return Object.values(registry.adapters)
+    .map(summarizeAdapterManifest)
+    .sort((a, b) => a.adapter_id.localeCompare(b.adapter_id));
+}
+
+function summarizeAdapterManifest(manifest) {
+  const coverage = { enforced: 0, observed: 0, unsupported: 0 };
+  const capabilities = (manifest.capabilities ?? []).map((capability) => {
+    coverage[capability.enforceability] = (coverage[capability.enforceability] ?? 0) + 1;
+    return {
+      operation: capability.operation,
+      enforceability: capability.enforceability,
+      evidence_producer: capability.evidence_producer ?? null
+    };
+  });
+  return {
+    adapter_id: manifest.adapter_id,
+    kind: manifest.kind,
+    trust_level: manifest.trust_level ?? null,
+    policy_surface: manifest.policy_surface ?? null,
+    evidence_surface: manifest.evidence_surface ?? null,
+    coverage,
+    capabilities
   };
 }
 

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "adapter_id": "mcp",
+  "kind": "mcp",
+  "capabilities": [
+    {
+      "operation": "invoke",
+      "enforceability": "observed",
+      "evidence_producer": "event_ledger"
+    },
+    {
+      "operation": "read_resource",
+      "enforceability": "observed",
+      "evidence_producer": "event_ledger"
+    }
+  ],
+  "events_produced": [
+    "mcp.call_requested",
+    "mcp.call_completed",
+    "mcp.resource_read"
+  ],
+  "policy_surface": "tool_gateway",
+  "evidence_surface": "event_ledger",
+  "trust_level": "external_tool_runtime"
+}
