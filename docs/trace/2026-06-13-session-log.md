@@ -671,3 +671,46 @@ console_errors: []
 ```text
 docs/trace/2026-06-13-workbench-first-surface.md
 ```
+
+## 19. Workbench Package Install 操作
+
+本轮把 Workbench 从只读状态推进到首批 Runtime 写入操作。
+
+新增行为：
+
+- `POST /api/packages/install`。
+- Workbench `Install Package` 表单。
+- 表单提交后调用 `installPackage`。
+- 安装成功后刷新 `/api/snapshot`。
+- Instances 面板显示新生成的 registry-backed Instance。
+
+TDD 覆盖：
+
+- Workbench server 通过 Runtime API 安装 package。
+- app shell 包含 Install Package 表单和 `package_id` 输入。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 4
+pass 4
+fail 0
+```
+
+浏览器验证：
+
+```text
+url: http://127.0.0.1:4789/
+package_id: refactor-standard
+request: install from browser verification
+result: Installed refactor-standard@1.0.0
+instance_count: 1
+console_errors: []
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-package-install.md
+```

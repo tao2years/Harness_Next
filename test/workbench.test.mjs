@@ -86,8 +86,48 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(appResponse.status, 200);
     assert.match(app, /Harness_Next Workbench/);
     assert.match(app, /api\/snapshot/);
+    assert.match(app, /Install Package/);
+    assert.match(app, /name="package_id"/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server installs a package through the runtime api', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-install-api-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-flow',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const installResponse = await fetch(`http://127.0.0.1:${port}/api/packages/install`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        package_id: 'workbench-flow',
+        version: 'latest',
+        runtime_schema_version: 1,
+        request: 'install from workbench'
+      })
+    });
+    const install = await installResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(installResponse.status, 201);
+    assert.equal(install.status, 'installed');
+    assert.equal(install.package_id, 'workbench-flow');
+    assert.equal(snapshot.instances.length, 1);
+    assert.equal(snapshot.instances[0].registry_ref.package_id, 'workbench-flow');
   } finally {
     await close(server);
   }

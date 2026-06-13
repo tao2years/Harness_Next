@@ -1,33 +1,63 @@
 import { createServer } from 'node:http';
 import { buildWorkbenchSnapshot } from './model.mjs';
+import { installPackage } from '../runtime/kernel.mjs';
 
 export function createWorkbenchServer({ root }) {
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://127.0.0.1');
-      if (request.method !== 'GET') {
-        sendText(response, 405, 'Method not allowed');
-        return;
-      }
       if (url.pathname === '/') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
         sendHtml(response, appHtml());
         return;
       }
       if (url.pathname === '/styles.css') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
         sendCss(response, appCss());
         return;
       }
       if (url.pathname === '/app.js') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
         sendJs(response, appJs());
         return;
       }
       if (url.pathname === '/api/snapshot') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
         sendJson(response, 200, await buildWorkbenchSnapshot({ root }));
         return;
       }
-      sendText(response, 404, 'Not found');
+      if (url.pathname === '/api/packages/install') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const install = await installPackage({
+          root,
+          packageId: body.package_id,
+          version: body.version ?? 'latest',
+          scope: body.scope ?? null,
+          runtimeSchemaVersion: body.runtime_schema_version ?? 1,
+          request: body.request ?? 'Workbench package install'
+        });
+        sendJson(response, 201, install);
+        return;
+      }
+      sendJson(response, 404, { error: 'Not found' });
     } catch (error) {
-      sendJson(response, 500, {
+      sendJson(response, 400, {
         error: error.message,
         stack: process.env.NODE_ENV === 'test' ? error.stack : undefined
       });
@@ -63,6 +93,18 @@ function appHtml() {
     </section>
 
     <section class="grid">
+      <div class="panel">
+        <div class="panel-title"><h2>Install Package</h2></div>
+        <form id="install-form" class="form-grid">
+          <label>Package ID<input name="package_id" autocomplete="off" required></label>
+          <label>Version<input name="version" value="latest" autocomplete="off"></label>
+          <label>Scope<input name="scope" value="project" autocomplete="off"></label>
+          <label>Runtime Schema<input name="runtime_schema_version" value="1" inputmode="numeric"></label>
+          <label class="full">Request<input name="request" value="Workbench package install" autocomplete="off"></label>
+          <button class="primary-button" type="submit">Install</button>
+          <p id="install-status" class="muted full" role="status"></p>
+        </form>
+      </div>
       <div class="panel">
         <div class="panel-title"><h2>Package Registry</h2></div>
         <div id="packages" class="stack"></div>
@@ -181,6 +223,37 @@ h2 { font-size: 15px; letter-spacing: 0; }
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
 }
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.form-grid label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.form-grid input {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--ink);
+  font: inherit;
+}
+.form-grid .full { grid-column: 1 / -1; }
+.primary-button {
+  min-height: 36px;
+  border: 1px solid #194f40;
+  border-radius: 8px;
+  background: var(--green);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
 .stack { display: grid; gap: 10px; padding: 12px; }
 .item-card {
   border: 1px solid var(--line);
@@ -223,6 +296,7 @@ h2 { font-size: 15px; letter-spacing: 0; }
   .topbar { padding: 12px; grid-template-columns: 40px minmax(0, 1fr) 36px; }
   .layout { padding: 12px; }
   .summary-band, .grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: 1fr; }
   .panel.wide { grid-column: auto; }
   .run-row { grid-template-columns: 1fr; gap: 4px; }
 }`;
@@ -293,6 +367,31 @@ function escapeHtml(value) {
 }
 
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('install-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('install-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    package_id: data.get('package_id'),
+    version: data.get('version') || 'latest',
+    scope: data.get('scope') || null,
+    runtime_schema_version: Number(data.get('runtime_schema_version') || '1'),
+    request: data.get('request') || 'Workbench package install'
+  };
+  status.textContent = 'Installing';
+  const response = await fetch('/api/packages/install', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Install failed';
+    return;
+  }
+  status.textContent = 'Installed ' + result.package_id + '@' + result.version;
+  await load();
+});
 load().catch((error) => {
   document.body.innerHTML = '<main class="layout"><div class="panel"><div class="empty">' + escapeHtml(error.message) + '</div></div></main>';
 });`;
@@ -318,7 +417,14 @@ function sendJson(response, status, body) {
   response.end(`${JSON.stringify(body, null, 2)}\n`);
 }
 
-function sendText(response, status, body) {
-  response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
-  response.end(body);
+async function readRequestJson(request) {
+  const chunks = [];
+  for await (const chunk of request) {
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (text === '') {
+    return {};
+  }
+  return JSON.parse(text);
 }
