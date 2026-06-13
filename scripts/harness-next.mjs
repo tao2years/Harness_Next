@@ -62,6 +62,12 @@ export function parseCliArgs(argv) {
     } else if (token === '--package-lock') {
       parsed.packageLockPath = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--instance-lock') {
+      parsed.instanceLockPath = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--spec-file') {
+      parsed.specFile = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--uri') {
       parsed.uri = requireOptionValue(args, index, token);
       index += 1;
@@ -85,7 +91,10 @@ export async function runCli(argv = process.argv.slice(2)) {
     return initWorkspace({ root: args.root });
   }
   if (command === 'compile') {
-    return compilePackage({ root: args.root });
+    const spec = args.specFile
+      ? JSON.parse(stripByteOrderMark(await readFile(args.specFile, 'utf8')))
+      : undefined;
+    return compilePackage({ root: args.root, spec });
   }
   if (command === 'instance' && args.subcommand === 'create') {
     const compiled = args.packageLockPath
@@ -101,7 +110,13 @@ export async function runCli(argv = process.argv.slice(2)) {
     const request = args.requestFile
       ? await readFile(args.requestFile, 'utf8')
       : args.request ?? 'Harness run';
-    return startRun({ root: args.root, request: request.trim(), runId: args.runId });
+    return startRun({
+      root: args.root,
+      request: request.trim(),
+      runId: args.runId,
+      packageLockPath: args.packageLockPath,
+      instanceLockPath: args.instanceLockPath
+    });
   }
   if (command === 'status') {
     return statusRun({ root: args.root, runId: args.runId ?? 'latest' });
@@ -151,6 +166,10 @@ function parseExitCode(value) {
     throw new Error(`Invalid --exit-code: ${value}`);
   }
   return exitCode;
+}
+
+function stripByteOrderMark(text) {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 export function isMainModule(metaUrl, argvPath) {

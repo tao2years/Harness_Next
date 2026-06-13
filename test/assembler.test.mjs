@@ -1,0 +1,289 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  compilePackage,
+  createInstance,
+  startRun,
+  statusRun,
+  validateRunById
+} from '../src/runtime/kernel.mjs';
+import { runCli } from '../scripts/harness-next.mjs';
+import { readEvents } from '../src/runtime/events.mjs';
+import { sha256Hex } from '../src/core/hash.mjs';
+
+const SPEC = {
+  schema_version: 1,
+  package_id: 'brownfield-refactor',
+  version: '2.1.0',
+  entry_stage: 'design',
+  stages: [
+    {
+      stage_id: 'design',
+      title: '设计',
+      gates: ['design-reviewed'],
+      capabilities: ['agent.plan'],
+      checkpoint: { trigger: 'after_stage' },
+      recovery: { routes: ['revise_spec'] }
+    },
+    {
+      stage_id: 'implementation',
+      title: '实现',
+      gates: ['tests'],
+      capabilities: ['bash_command'],
+      checkpoint: { trigger: 'after_stage' },
+      recovery: { routes: ['collect_required_evidence', 'rerun_validation'] }
+    }
+  ],
+  transitions: [{ from: 'design', to: 'implementation', condition: 'design-reviewed.pass' }],
+  gates: [
+    {
+      gate_id: 'design-reviewed',
+      required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }]
+    },
+    {
+      gate_id: 'tests',
+      required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+    }
+  ],
+  capability_bindings: [
+    {
+      capability_id: 'agent.plan',
+      adapter_id: 'codeagentcli',
+      operation: 'agent_delegate',
+      enforceability: 'observed'
+    },
+    {
+      capability_id: 'bash_command',
+      adapter_id: 'codeagentcli',
+      operation: 'execute',
+      enforceability: 'enforced'
+    }
+  ],
+  policy: {
+    rules: [
+      {
+        capability: 'bash_command',
+        resource_scope: 'repo',
+        effect: 'allow',
+        enforceability: 'enforced'
+      }
+    ]
+  },
+  trace: { provider: 'ccrt', required: false },
+  evolution: { candidate_types: ['pattern', 'pitfall'] }
+};
+
+test('compilePackage compiles a multi-stage spec into deterministic product package contracts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-package-'));
+
+  const first = await compilePackage({ root, spec: SPEC });
+  const second = await compilePackage({ root, spec: SPEC });
+
+  assert.equal(first.packageId, 'brownfield-refactor');
+  assert.equal(first.version, '2.1.0');
+  assert.equal(first.packageHash, second.packageHash);
+  assert.equal(first.lock.spec_hash, second.lock.spec_hash);
+  assert.deepEqual(first.lock.runtime_plan, {
+    entry_stage: 'design',
+    terminal_stages: ['implementation'],
+    stages: [
+      {
+        stage_id: 'design',
+        title: '设计',
+        gate_refs: ['design-reviewed'],
+        capability_refs: ['agent.plan']
+      },
+      {
+        stage_id: 'implementation',
+        title: '实现',
+        gate_refs: ['tests'],
+        capability_refs: ['bash_command']
+      }
+    ],
+    transitions: [{ from: 'design', to: 'implementation', condition: 'design-reviewed.pass' }]
+  });
+  assert.deepEqual(first.lock.stage_contracts.design.gates, ['design-reviewed']);
+  assert.deepEqual(first.lock.stage_contracts.implementation.capabilities, ['bash_command']);
+  assert.deepEqual(first.lock.capability_plan.bash_command, {
+    adapter_id: 'codeagentcli',
+    operation: 'execute',
+    enforceability: 'enforced'
+  });
+  assert.deepEqual(first.lock.policy_bundle.rules, SPEC.policy.rules);
+  assert.deepEqual(first.lock.evidence_contract.gates, SPEC.gates);
+  assert.deepEqual(first.lock.checkpoint_plan.stages.implementation, { trigger: 'after_stage' });
+  assert.deepEqual(first.lock.recovery_plan.stages.design, { routes: ['revise_spec'] });
+  assert.deepEqual(first.lock.trace_plan, { provider: 'ccrt', required: false });
+  assert.deepEqual(first.lock.evolution_plan, { candidate_types: ['pattern', 'pitfall'] });
+});
+
+test('compilePackage rejects specs whose transitions reference unknown stages', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-bad-transition-'));
+  const spec = {
+    ...SPEC,
+    transitions: [{ from: 'design', to: 'verify', condition: 'next' }]
+  };
+
+  await assert.rejects(() => compilePackage({ root, spec }), /Unknown transition target stage: verify/);
+});
+
+test('compilePackage rejects stage capabilities without adapter bindings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-missing-capability-'));
+  const spec = {
+    ...SPEC,
+    stages: [{ ...SPEC.stages[0], capabilities: ['agent.plan', 'mcp.invoke'] }, SPEC.stages[1]]
+  };
+
+  await assert.rejects(() => compilePackage({ root, spec }), /Missing capability binding: mcp.invoke/);
+});
+
+test('compilePackage rejects package path segments that could escape the package store', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-unsafe-package-'));
+
+  await assert.rejects(
+    () => compilePackage({ root, spec: { ...SPEC, package_id: '..\\escape' } }),
+    /Invalid package id/
+  );
+  await assert.rejects(
+    () => compilePackage({ root, spec: { ...SPEC, version: '../2.1.0' } }),
+    /Invalid package version/
+  );
+});
+
+test('startRun enters the package runtime plan entry stage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-entry-stage-'));
+  const compiled = await compilePackage({ root, spec: SPEC });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'use compiled entry stage'
+  });
+
+  const run = await startRun({
+    root,
+    runId: 'run-entry-stage',
+    request: 'use compiled entry stage',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const status = await statusRun({ root, runId: 'run-entry-stage' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const stageEvent = events.find((event) => event.type === 'stage.entered');
+
+  assert.equal(status.current_stage, 'design');
+  assert.equal(stageEvent.stage_id, 'design');
+});
+
+test('validateRunById uses evidence_contract gates when top-level gates are absent', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-evidence-contract-'));
+  const run = await startRun({
+    root,
+    runId: 'run-evidence-contract',
+    request: 'validate from evidence contract'
+  });
+  const packageLockPath = join(run.runDir, 'package.lock.json');
+  const runPath = join(run.runDir, 'run.json');
+  const packageLock = JSON.parse(await readFile(packageLockPath, 'utf8'));
+  delete packageLock.gates;
+  packageLock.package_hash = sha256Hex(withoutKey(packageLock, 'package_hash'));
+  const runRecord = JSON.parse(await readFile(runPath, 'utf8'));
+  runRecord.package_hash = packageLock.package_hash;
+  await writeFile(packageLockPath, `${JSON.stringify(packageLock, null, 2)}\n`, 'utf8');
+  await writeFile(runPath, `${JSON.stringify(runRecord, null, 2)}\n`, 'utf8');
+
+  const report = await validateRunById({ root, runId: 'run-evidence-contract' });
+
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures.some((failure) => failure.reason === 'missing_required_evidence'), true);
+});
+
+test('validateRunById validates only the current stage gate contract', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-current-stage-gates-'));
+  const compiled = await compilePackage({ root, spec: SPEC });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'validate current stage gates'
+  });
+  await startRun({
+    root,
+    runId: 'run-current-stage-gates',
+    request: 'validate current stage gates',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const report = await validateRunById({ root, runId: 'run-current-stage-gates' });
+
+  assert.equal(report.status, 'fail');
+  assert.deepEqual(
+    report.failures
+      .filter((failure) => failure.reason === 'missing_required_evidence')
+      .map((failure) => failure.gate_id),
+    ['design-reviewed']
+  );
+});
+
+test('compile command accepts --spec-file and writes the compiled package lock', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-cli-'));
+  const specPath = join(root, 'harness.spec.json');
+  await writeFile(specPath, `${JSON.stringify(SPEC, null, 2)}\n`, 'utf8');
+
+  const result = await runCli(['compile', '--root', root, '--spec-file', specPath]);
+  const lockText = await readFile(result.packageLockPath, 'utf8');
+  const lock = JSON.parse(lockText);
+
+  assert.equal(result.packageId, 'brownfield-refactor');
+  assert.equal(lock.runtime_plan.entry_stage, 'design');
+  assert.equal(lock.stage_contracts.implementation.gates[0], 'tests');
+});
+
+test('compile command accepts a UTF-8 BOM spec file written by Windows tools', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-cli-bom-'));
+  const specPath = join(root, 'harness.spec.json');
+  await writeFile(specPath, `\uFEFF${JSON.stringify(SPEC, null, 2)}\n`, 'utf8');
+
+  const result = await runCli(['compile', '--root', root, '--spec-file', specPath]);
+
+  assert.equal(result.packageId, 'brownfield-refactor');
+  assert.equal(result.lock.runtime_plan.entry_stage, 'design');
+});
+
+test('run start CLI uses the provided compiled package lock', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-assembler-run-cli-'));
+  const compiled = await compilePackage({ root, spec: SPEC });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'run compiled package'
+  });
+
+  const run = await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-compiled-package',
+    '--request',
+    'run compiled package',
+    '--package-lock',
+    compiled.packageLockPath,
+    '--instance-lock',
+    instance.instanceLockPath
+  ]);
+  const status = await statusRun({ root, runId: 'run-compiled-package' });
+  const copiedPackageLock = JSON.parse(await readFile(join(run.runDir, 'package.lock.json'), 'utf8'));
+
+  assert.equal(copiedPackageLock.package_id, 'brownfield-refactor');
+  assert.equal(status.current_stage, 'design');
+});
+
+function withoutKey(record, key) {
+  const copy = { ...record };
+  delete copy[key];
+  return copy;
+}

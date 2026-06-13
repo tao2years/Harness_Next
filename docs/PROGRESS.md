@@ -7,19 +7,20 @@
 最近提交：
 
 ```text
+e942e1b feat: harden codeagentcli real host adapter
 42855a1 docs: add project progress dashboard
 14a6047 docs: refresh CodeAgentCLI command memory
-78c7e92 feat: harden runtime validation control loop
 ```
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链，并完成了本机 `codeagentcli` 真实宿主加载、slash command 执行、hook bridge 事件回写、状态投影刷新和外部项目目录 E2E 验证。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路，以及 Spec -> Package Assembler 的第一轮产品化实现。
 
 已经跑通的核心链路：
 
 ```text
-Design / Spec 文档
+Design / Spec 文件
+-> Assembler
 -> Package / Instance 文件锁
 -> Runtime Run
 -> CodeAgentCLI Host Adapter
@@ -37,11 +38,11 @@ Design / Spec 文档
 
 ```text
 Workbench UI
-Assembler 产品化
 Package Registry
 多 Adapter Runtime
 真实 ccrt Trace 导入
 MOCO brownfield dogfood
+Assembler 完整 schema / manifest / registry 化
 Recovery 回放/回滚执行器
 Evolution 沉淀与晋升治理
 组织级 Policy 引擎
@@ -64,26 +65,24 @@ Evolution 沉淀与晋升治理
 | Trace | 部分完成 | 当前能 attach trace ref，还没有导入真实 ccrt trace 数据。 |
 | CodeAgentCLI Adapter | 已完成首批真实宿主验证 | 插件 manifest、slash command、hook bridge、host event append、state projection、外部目录 E2E 已验证。 |
 | MOCO Dogfood | 未完成 | 尚未在 `tao2years/MOCO` 上跑完整 Harness run。 |
-| Assembler | 未完成 | 当前 `compilePackage` 仍是工程化最小实现，不是完整 Spec -> Package 编译器。 |
+| Assembler | 已完成首批产品化实现 | 新增 `src/runtime/assembler.mjs`，可将多阶段 Spec 编译为稳定 PackageLock，输出 runtime plan、stage contracts、capability plan、policy bundle、evidence contract、checkpoint/recovery/trace/evolution plan。 |
 | Workbench UI | 未开始 | 还没有产品界面。 |
 | Package Registry | 未开始 | 还没有版本、签名、发布、兼容性、回滚机制。 |
 | 多 Adapter Runtime | 未开始 | MCP/Git/CI/Human Approval 等 Adapter 尚未实现。 |
 | Evolution Governance | 未开始 | lessons candidate、review、promotion 尚未实现。 |
 
-## 3. 本轮未提交改动范围
+## 3. 最新工作范围
 
-- `.cac-plugin/plugin.json`：移除 CodeAgentCLI manifest 不接受的 `capabilities` 字段，补充插件作者信息。
-- `adapters/codeagentcli.manifest.json`：新增 Harness 自己维护的 CodeAgentCLI Adapter 能力清单。
-- `commands/harness.md`：slash command 入口兼容 `${CODEAGENT3_PLUGIN_ROOT}`、`${CLAUDE_PLUGIN_ROOT}` 和环境变量回退。
-- `hooks/hooks.json`：hook command 入口兼容新旧插件根变量。
-- `scripts/hook-bridge.mjs`：hook append 后同步刷新 `state.json` 投影。
-- `src/runtime/events.mjs`：增强 Windows 下事件链并发追加锁，兼容临界时刻的 `EPERM`。
-- `test/codeagentcli.test.mjs`：新增 manifest、slash command、hook command、state projection 的真实行为回归测试。
+- `src/runtime/assembler.mjs`：新增 Spec -> Package Assembler，负责规范化、校验和编译 PackageLock。
+- `src/runtime/kernel.mjs`：`compilePackage` 委托 Assembler；`startRun` 从 `runtime_plan.entry_stage` 启动；`validateRunById` 按当前 stage contract 选择 gate，并兼容 `evidence_contract.gates`。
+- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`。
+- `test/assembler.test.mjs`：新增 Assembler TDD 覆盖，包含多阶段编译、非法 transition、缺失 capability binding、package path 安全、当前 stage gate、CLI spec 文件和 lock 驱动 run。
 
 ## 4. 已落地代码入口
 
 Runtime：
 
+- `src/runtime/assembler.mjs`
 - `src/runtime/kernel.mjs`
 - `src/runtime/events.mjs`
 - `src/runtime/evidence.mjs`
@@ -107,6 +106,7 @@ CLI：
 
 测试：
 
+- `test/assembler.test.mjs`
 - `test/kernel.test.mjs`
 - `test/events.test.mjs`
 - `test/validation.test.mjs`
@@ -119,9 +119,9 @@ Harness_Next 本地 CLI：
 
 ```powershell
 node scripts/harness-next.mjs init --root <repo>
-node scripts/harness-next.mjs compile --root <repo>
-node scripts/harness-next.mjs instance create --root <repo>
-node scripts/harness-next.mjs run start --root <repo> --request <text>
+node scripts/harness-next.mjs compile --root <repo> --spec-file <harness.spec.json>
+node scripts/harness-next.mjs instance create --root <repo> --package-lock <package.lock.json> --request <text>
+node scripts/harness-next.mjs run start --root <repo> --request <text> --package-lock <package.lock.json> --instance-lock <instance.lock.json>
 node scripts/harness-next.mjs run status --root <repo> --run-id latest
 node scripts/harness-next.mjs run validate --root <repo> --run-id latest
 node scripts/harness-next.mjs run recover --root <repo> --run-id latest
@@ -150,8 +150,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 42
-pass 42
+tests 52
+pass 52
 fail 0
 ```
 
@@ -236,11 +236,23 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-
 4. hook append 后 `state.json` 未刷新，导致 validation 出现 `state_projection_hash_mismatch`。
    处理：`scripts/hook-bridge.mjs` 在 append host event 后同步刷新状态投影。
 
+5. `compilePackage` 只能生成硬编码 `implementation` 单阶段 package。
+   处理：新增 `src/runtime/assembler.mjs`，将多阶段 Spec 编译为 `runtime_plan`、`stage_contracts`、`capability_plan`、`evidence_contract` 等产品协议对象。
+
+6. Windows 工具写出的 UTF-8 BOM Spec 文件会导致 `JSON.parse` 失败。
+   处理：`compile --spec-file` 读取后剥离 BOM。
+
+7. `run start` CLI 忽略 `--package-lock`，真实命令会退回默认 package。
+   处理：新增 `--instance-lock`，并把两类 lock 显式传入 `startRun`。
+
+8. validation 曾按全包 gate 判断，容易在多阶段流程里提前校验未来阶段。
+   处理：优先按当前 `stage_contracts[current_stage].gates` 选择 gate。
+
 ## 8. 下一批交付优先级
 
 1. MOCO Dogfood：在 `tao2years/MOCO` 上生成真实 `.harness/`，记录 run、events、evidence、checkpoint、validation。
 2. 协议产品化：冻结 Spec、PackageLock、InstanceLock、Event、Evidence、Adapter Manifest schema。
-3. Assembler：把 `compilePackage` 升级为真正的 Spec -> Package 编译器。
+3. Assembler 深化：补齐 manifest、template/rule/policy resolution、adapter manifest coverage、input/output/artifact 数据流校验。
 4. Recovery 执行器：从只生成 plan 升级为可 replay / rollback 的恢复机制。
 5. ccrt Trace Adapter：把 trace ref 升级为真实 trace 导入和关联。
 6. Workbench UI：建设 Design Studio、Instance Console、Run Console、Evidence Browser、Recovery Center、Evolution Inbox。
@@ -252,13 +264,14 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-
 
 1. `docs/PROGRESS.md`
 2. `docs/trace/2026-06-13-codeagentcli-e2e.md`
-3. `docs/design/harness-next-product-architecture.md`
-4. `docs/implementation/harness-next-delivery-plan.md`
-5. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-6. `docs/context/project-memory.md`
-7. `.harness/runs/dev-20260613/artifacts/validation.md`
-8. `.harness/runs/dev-20260613/reports/validation.json`
-9. `.harness/runs/dev-20260613/events.jsonl`
+3. `docs/trace/2026-06-13-assembler-spec-package.md`
+4. `docs/design/harness-next-product-architecture.md`
+5. `docs/implementation/harness-next-delivery-plan.md`
+6. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+7. `docs/context/project-memory.md`
+8. `.harness/runs/dev-20260613/artifacts/validation.md`
+9. `.harness/runs/dev-20260613/reports/validation.json`
+10. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 
@@ -267,6 +280,5 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-
 - 当前 policy 仍是基础 allow / unsupported decision，不是完整组织级策略引擎。
 - 当前 recovery 只有 plan，没有 replay / rollback 执行器。
 - 当前 trace 只有 ref，没有 ccrt trace adapter。
-- 当前 package / instance schema 尚未冻结。
+- 当前 package / instance schema 尚未冻结，Assembler 还缺 manifest、签名、template/rule/policy resolution。
 - 当前没有 Workbench UI 和 Package Registry。
-

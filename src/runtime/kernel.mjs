@@ -8,13 +8,7 @@ import { createCheckpoint } from './checkpoint.mjs';
 import { validateRun } from './validation.mjs';
 import { createEvidenceRecord, readEvidenceRecords, writeEvidenceRecord } from './evidence.mjs';
 import { createPolicyDecision } from './policy.mjs';
-
-const DEFAULT_GATES = [
-  {
-    gate_id: 'tests',
-    required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
-  }
-];
+import { compileHarnessPackage, defaultSpec } from './assembler.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -42,24 +36,10 @@ export async function initWorkspace({ root }) {
 
 export async function compilePackage({ root, spec = defaultSpec() }) {
   await initWorkspace({ root });
-  const packageId = spec.package_id ?? 'default-engineering-flow';
-  const version = spec.version ?? '1.0.0';
-  const body = {
-    schema_version: 1,
-    package_id: packageId,
-    version,
-    spec_snapshot: spec,
-    gates: spec.gates ?? DEFAULT_GATES,
-    runtime_plan: {
-      stages: ['implementation'],
-      entry_stage: 'implementation'
-    }
-  };
-  const packageHash = sha256Hex(body);
-  const lock = {
-    ...body,
-    package_hash: packageHash
-  };
+  const lock = compileHarnessPackage(spec);
+  const packageId = lock.package_id;
+  const version = lock.version;
+  const packageHash = lock.package_hash;
   const packageDir = join(harnessPath(root), 'packages', packageId, version);
   const packageLockPath = join(packageDir, 'package.lock.json');
   await writeJsonFile(packageLockPath, lock);
@@ -124,6 +104,7 @@ export async function startRun({
 
   const packageLock = await readJsonFile(packageLockPath);
   const instanceLock = await readJsonFile(instanceLockPath);
+  const entryStage = packageLock.runtime_plan?.entry_stage ?? 'implementation';
   const runDir = join(harnessPath(root), 'runs', runId);
   await ensureDir(runDir);
   await ensureDir(join(runDir, 'evidence'));
@@ -163,7 +144,7 @@ export async function startRun({
   const stageEvent = await appendEvent(eventsPath, {
     run_id: runId,
     type: 'stage.entered',
-    stage_id: 'implementation',
+    stage_id: entryStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: { status: 'running' }
   });
@@ -181,7 +162,7 @@ export async function startRun({
   await appendEvent(eventsPath, {
     run_id: runId,
     type: 'checkpoint.created',
-    stage_id: 'implementation',
+    stage_id: entryStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     checkpoint_ref: checkpoint.checkpoint_id,
     result: { status: 'created' }
@@ -190,7 +171,7 @@ export async function startRun({
   await writeJsonFile(join(runDir, 'latest.json'), {
     run_id: runId,
     status: 'running',
-    current_stage: 'implementation'
+    current_stage: entryStage
   });
   await writeJsonFile(join(harnessPath(root), 'latest-run.json'), {
     run_id: runId,
@@ -210,13 +191,18 @@ export async function validateRunById({ root, runId }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
   const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
-  const report = await validateRun({ runDir, gates: packageLock.gates ?? [] });
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
+  const gates = gatesForCurrentStage(packageLock, currentStage);
+  const report = await validateRun({
+    runDir,
+    gates
+  });
   await writeJsonFile(join(runDir, 'reports', 'validation.json'), report);
   const eventsPath = join(runDir, 'events.jsonl');
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'validation.completed',
-    stage_id: 'implementation',
+    stage_id: currentStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: { status: report.status, failures: report.failures }
   });
@@ -224,7 +210,7 @@ export async function validateRunById({ root, runId }) {
     await appendEvent(eventsPath, {
       run_id: resolvedRunId,
       type: 'run.blocked',
-      stage_id: 'implementation',
+      stage_id: currentStage,
       actor: { actor_id: 'runtime', actor_type: 'system' },
       result: {
         status: 'blocked',
@@ -252,15 +238,17 @@ export async function recordCommandEvidence({
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
   const eventsPath = join(runDir, 'events.jsonl');
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
   const policy = await appendPolicyDecision(eventsPath, {
     runId: resolvedRunId,
     actor: 'codeagentcli',
-    capability: 'bash_command'
+    capability: 'bash_command',
+    stageId: currentStage
   });
   const event = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'command.completed',
-    stage_id: 'implementation',
+    stage_id: currentStage,
     actor: { actor_id: 'codeagentcli', actor_type: 'runtime_host' },
     result: {
       status: exitCode === 0 ? 'success' : 'failed',
@@ -286,7 +274,7 @@ export async function recordCommandEvidence({
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'evidence.created',
-    stage_id: 'implementation',
+    stage_id: currentStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     evidence_refs: [record.evidence_id],
     result: { status: 'created', evidence_id: record.evidence_id }
@@ -295,7 +283,7 @@ export async function recordCommandEvidence({
   return { record, evidencePath };
 }
 
-async function appendPolicyDecision(eventsPath, { runId, actor, capability }) {
+async function appendPolicyDecision(eventsPath, { runId, actor, capability, stageId = 'implementation' }) {
   const decision = createPolicyDecision({
     actor,
     capability,
@@ -304,7 +292,7 @@ async function appendPolicyDecision(eventsPath, { runId, actor, capability }) {
   await appendEvent(eventsPath, {
     run_id: runId,
     type: 'policy.evaluated',
-    stage_id: 'implementation',
+    stage_id: stageId,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: decision
   });
@@ -358,6 +346,7 @@ export async function attachTraceRef({
 }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
   if (typeof uri !== 'string' || uri.trim() === '') {
     throw new Error('Trace uri is required');
   }
@@ -373,7 +362,7 @@ export async function attachTraceRef({
   await appendEvent(join(runDir, 'events.jsonl'), {
     run_id: resolvedRunId,
     type: 'trace.attached',
-    stage_id: 'implementation',
+    stage_id: currentStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     trace_refs: [trace.trace_id],
     result: { status: 'attached', trace_id: trace.trace_id, provider }
@@ -382,12 +371,14 @@ export async function attachTraceRef({
   return trace;
 }
 
-function defaultSpec() {
-  return {
-    package_id: 'refactor-standard',
-    version: '1.0.0',
-    gates: DEFAULT_GATES
-  };
+function gatesForCurrentStage(packageLock, currentStage) {
+  const allGates = packageLock.evidence_contract?.gates ?? packageLock.gates ?? [];
+  const gateRefs = packageLock.stage_contracts?.[currentStage]?.gates;
+  if (!Array.isArray(gateRefs)) {
+    return allGates;
+  }
+  const gateRefSet = new Set(gateRefs);
+  return allGates.filter((gate) => gateRefSet.has(gate.gate_id));
 }
 
 function harnessPath(root) {

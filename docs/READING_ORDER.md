@@ -8,33 +8,36 @@
 2. `docs/trace/2026-06-13-codeagentcli-e2e.md`
    本机 `codeagentcli` 真实宿主 E2E 记录。
 
-3. `docs/design/harness-next-product-architecture.md`
+3. `docs/trace/2026-06-13-assembler-spec-package.md`
+   Spec -> Package Assembler 第一轮产品化记录。
+
+4. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档。
 
-4. `docs/implementation/harness-next-delivery-plan.md`
+5. `docs/implementation/harness-next-delivery-plan.md`
    工程实施计划。
 
-5. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+6. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime 集成契约。
 
 ## 支撑材料
 
-6. `docs/research/2026-06-13-open-source-harness-research.md`
+7. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研。
 
-7. `docs/research/2026-06-13-local-reference-analysis.md`
+8. `docs/research/2026-06-13-local-reference-analysis.md`
    本地参考材料分析。
 
-8. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+9. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-9. `docs/context/project-memory.md`
+10. `docs/context/project-memory.md`
    项目长期记忆。
 
 ## 工作区入口
 
-10. `.harness/index.md`
+11. `.harness/index.md`
 
-11. `.harness/specs/design.md`
+12. `.harness/specs/design.md`
 
-12. `.harness/specs/spec.md`
+13. `.harness/specs/spec.md`

@@ -107,3 +107,66 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933
 ```text
 docs/trace/2026-06-13-codeagentcli-e2e.md
 ```
+
+## 8. Spec -> Package Assembler 第一轮产品化
+
+本轮继续推进成品主链路中的 Assembler：
+
+```text
+Design / Spec -> Assembler -> PackageLock -> InstanceLock -> Runtime Run -> Evidence Validation
+```
+
+新增能力：
+
+- `src/runtime/assembler.mjs`：将结构化 Spec 编译为 PackageLock。
+- `test/assembler.test.mjs`：以 TDD 固化 Assembler 行为。
+- CLI `compile --spec-file`：从 JSON Spec 文件编译 package，兼容 Windows UTF-8 BOM。
+- CLI `run start --package-lock --instance-lock`：使用显式 lock 启动 run。
+- Runtime `startRun`：从 `runtime_plan.entry_stage` 进入首个 stage。
+- Runtime `validateRunById`：按当前 `stage_contracts[current_stage].gates` 执行 gate validation。
+
+本轮 subagent 审查：
+
+- 协议完整性审查：指出当前 Assembler 仍缺独立 manifest、template/rule/policy resolution、adapter manifest coverage、input/output/artifact 数据流校验。
+- 运行时风险审查：指出 package id/version 路径安全、`evidence_contract.gates` 兼容、CLI lock 参数、Windows BOM 和当前 stage gate 的风险。
+
+已采纳修复：
+
+- package id / version 拒绝路径穿越。
+- `validateRunById` 优先使用 `evidence_contract.gates`。
+- validation 只校验当前 stage contract 的 gate。
+- `run start` CLI 传入 package / instance lock。
+- `compile --spec-file` 支持 UTF-8 BOM。
+
+验证记录：
+
+```text
+npm test
+tests 52
+pass 52
+fail 0
+```
+
+```text
+codeagentcli plugin validate D:\harness_repos\Harness_Next
+Validation passed
+```
+
+真实 CLI 验证目录：
+
+```text
+D:\harness_repos\Harness_Next\.tmp\assembler-run-verify
+```
+
+验证结论：
+
+- CLI 使用 `brownfield-refactor` package。
+- run 从 `design` entry stage 启动。
+- validation 只报告当前 `design-reviewed` gate 缺证据。
+- event chain 与 projection 均通过。
+
+详细记录：
+
+```text
+docs/trace/2026-06-13-assembler-spec-package.md
+```
