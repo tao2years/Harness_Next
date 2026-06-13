@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 00:40:00 +08:00
+最后更新：2026-06-14 01:20:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry 已形成可运行产品主链；本轮新增 Workbench Adapter Registry 和多 Adapter manifest 覆盖。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation 已形成可运行产品主链；本轮新增 Adapter invocation 的 Runtime API、CLI、Workbench API、adapter_result evidence 和 approval 审计。
 
 ## 1. 当前结论
 
@@ -12,7 +12,7 @@ Harness_Next 的产品定位保持不变：
 Harness_Next 是面向软件工程生命周期的 Agentic Runtime 控制平面。
 ```
 
-核心链路已经按成品系统目标推进：
+核心链路继续按成品系统目标推进：
 
 ```text
 Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution
@@ -46,10 +46,11 @@ Design Studio / Design / Spec
 -> Lessons
 -> Evolution
 -> Adapter Manifest Registry
+-> Runtime Adapter Invocation
 -> Workbench Control Plane
 ```
 
-最重要的进展：Harness_Next 已经不是单个 CLI 片段，而是具备 Runtime Kernel、Package/Instance 治理、Workbench 操作入口、Evidence/Trace/Recovery/Evolution 事实闭环和 Adapter 治理声明的产品骨架。
+最重要的进展：Adapter 已经不只是 manifest 和 Workbench 展示对象；Runtime 现在可以按 package capability binding 调用 Adapter，经过 Policy / Approval，生成 Adapter invocation 事件和 `adapter_result` evidence。
 
 ## 2. 最近 checkpoint
 
@@ -59,49 +60,50 @@ Design Studio / Design / Spec
 e10c27b feat: add workbench trace center
 3d85ac2 feat: harden package registry governance
 9f1c9a0 feat: add adapter manifest registry
+ab82aba feat: surface adapter registry in workbench
 ```
 
 当前待提交主题：
 
 ```text
-Workbench Adapter Registry
+Runtime Adapter Invocation
 ```
 
 涉及文件：
 
 ```text
-adapters/ci.manifest.json
-adapters/git.manifest.json
-adapters/human_approval.manifest.json
-adapters/mcp.manifest.json
-src/workbench/model.mjs
+src/runtime/kernel.mjs
+src/runtime/evidence.mjs
+src/runtime/validation.mjs
+scripts/harness-next.mjs
 src/workbench/server.mjs
+test/kernel.test.mjs
 test/workbench.test.mjs
 docs/PROGRESS.md
 docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-workbench-adapter-registry.md
+docs/trace/2026-06-14-runtime-adapter-invocation.md
 ```
 
 ## 3. 本轮新增能力
 
-- Workbench snapshot 新增 `adapters[]`。
-- Workbench 页面新增 `Adapter Registry` 面板。
-- `adapters[]` 读取同一份 Runtime Adapter Manifest Registry。
-- 每个 Adapter 展示 `adapter_id`、`kind`、`trust_level`、治理覆盖计数和 operation 列表。
-- 新增四类 Adapter manifest：
-  - `mcp`
-  - `git`
-  - `ci`
-  - `human_approval`
-- Registry 当前共覆盖五类 Adapter：
-  - `codeagentcli`
-  - `mcp`
-  - `git`
-  - `ci`
-  - `human_approval`
+- Runtime 新增 `recordAdapterInvocation()`。
+- CLI 新增 `adapter invoke`。
+- Workbench 新增 `POST /api/adapters/invoke`。
+- Workbench `Adapter Registry` 面板新增 `Invoke Adapter` 表单。
+- Runtime 调用前校验 package capability binding 与 adapter manifest coverage。
+- Runtime 对 Adapter invocation 写入：
+  - `policy.evaluated`
+  - `approval.requested`
+  - `run.blocked`
+  - `action.blocked`
+  - `adapter.invocation.requested`
+  - `adapter.invocation.completed`
+  - `evidence.created`
+- Evidence 新增 `adapter_result` 机器可校验规则。
+- Validation 新增对 `adapter.invocation.completed` 审批引用的审计。
 
 ## 4. 模块进度
 
@@ -109,11 +111,11 @@ docs/trace/2026-06-14-workbench-adapter-registry.md
 |---|---|---|
 | 产品系统设计 | 已完成主设计 | 主设计文档是 `docs/design/harness-next-product-architecture.md`。 |
 | 中文文档体系 | 持续维护 | `docs/PROGRESS.md`、`docs/INDEX.md`、`docs/READING_ORDER.md`、`docs/context/project-memory.md` 作为入口。 |
-| Runtime Kernel | 已形成可运行主链 | 支持 run、hash-chained event ledger、checkpoint、evidence、trace、validation、policy、approval、recovery。 |
+| Runtime Kernel | 已形成可运行主链 | 支持 run、hash-chained event ledger、checkpoint、evidence、trace、validation、policy、approval、recovery、adapter invocation。 |
 | Event Ledger | 已加固 | 支持 `seq`、`prev_event_hash`、`event_hash` 和文件锁保护。 |
-| Evidence Gate | 已接入主链 | command evidence、file artifact evidence、artifact snapshot、drift validation 已接入。 |
-| Policy | 已接入执行链路 | PackageLock `policy_bundle` 已进入 command evidence 链路。 |
-| Approval Broker | 已闭环 | 支持 approval request、decision、CLI 决策和 validation 引用校验。 |
+| Evidence Gate | 已接入主链 | command evidence、file artifact evidence、adapter result evidence、artifact snapshot、drift validation 已接入。 |
+| Policy | 已接入执行链路 | PackageLock `policy_bundle` 已进入 command evidence 和 adapter invocation 链路。 |
+| Approval Broker | 已闭环 | 支持 command 和 adapter invocation 的 approval request、decision、validation 引用校验。 |
 | Stage Transition | 已实现条件语义 | 支持 gate、validation、evidence、all/any/not/always。 |
 | Checkpoint | 已记录恢复锚点 | checkpoint 绑定 event、package、instance、state hash。 |
 | Recovery | 已具备执行链路 | 支持 recovery plan、execute、rerun validation、execution 文件和恢复事件。 |
@@ -122,9 +124,9 @@ docs/trace/2026-06-14-workbench-adapter-registry.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
-| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Recovery、Evolution、Trace、Adapter Registry。 |
+| Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Recovery、Evolution、Trace、Adapter Registry、Adapter invoke。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
-| 多 Adapter Runtime | 已完成 manifest 与 Workbench 审视入口 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；后续接 runtime invocation 与结果归一。 |
+| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口，后续接真实外部执行器与结果归一。 |
 
 ## 5. 当前可用入口
 
@@ -136,6 +138,7 @@ node scripts/harness-next.mjs compile --root <repo> --spec-file <harness.spec.js
 node scripts/harness-next.mjs package publish --root <repo> --package-lock <package.lock.json> --channel latest --source workbench
 node scripts/harness-next.mjs package install --root <repo> --package-id <package-id> --version latest --scope project --runtime-schema-version 1 --request <text>
 node scripts/harness-next.mjs run start --root <repo> --request <text> --instance-lock <instance.lock.json>
+node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id ci --operation run_check --capability ci.run_check --subject "ci check" --status success --output-json "{}"
 node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "npm test" --exit-code 0
 node scripts/harness-next.mjs evidence file-artifact --root <repo> --run-id latest --subject design.md --path <repo>\design.md
 node scripts/harness-next.mjs run validate --root <repo> --run-id latest
@@ -161,56 +164,45 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 注意：本机命令使用 `codeagentcli`。
 
-## 6. 最近验证记录
+## 6. 当前验证记录
 
 当前局部验证：
 
 ```text
+node --test test\kernel.test.mjs
+tests 24
+pass 24
+fail 0
+
 node --test test\workbench.test.mjs
-tests 17
-pass 17
+tests 18
+pass 18
 fail 0
-```
-
-最近完整验证基线：
-
-```text
-npm test
-tests 103
-pass 103
-fail 0
-
-codeagentcli plugin validate D:\harness_repos\Harness_Next
-Validation passed
 ```
 
 本轮提交前已刷新：
 
 ```text
 npm test
-tests 103
-pass 103
+tests 108
+pass 108
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
 Validation passed
-
-node --test test\workbench.test.mjs
-tests 17
-pass 17
-fail 0
-
-Workbench browser verification
-title: Harness_Next Workbench
-has Adapter Registry: true
-adapter ids: ci, codeagentcli, git, human_approval, mcp
-console_errors: []
 
 docs keyword scan
 matches: 0
 
 git diff --check
 exit: 0
+
+Workbench browser verification
+title: Harness_Next Workbench
+has Adapter Registry: true
+has Invoke Adapter: true
+has adapter_id / operation / capability inputs: true
+console_errors: []
 ```
 
 ## 7. 已关闭的关键问题
@@ -230,18 +222,17 @@ exit: 0
 13. trace 曾只能 attach 引用，已新增 ccrt JSON/JSONL 导入和 provider pull。
 14. Package 曾无法发布、解析、安装，已新增本地 Registry 和 InstanceLock 链路。
 15. Workbench 曾只能查看状态，已补齐首批写入动作和 Design Studio。
-16. Adapter 曾只停留在文档概念，已进入 manifest registry、编译期校验和 Workbench 审视入口。
+16. Adapter 曾只停留在文档概念，已进入 manifest registry、编译期校验、Workbench 审视入口和 Runtime invocation。
 
 ## 8. 下一批执行顺序
 
-1. 提交 Workbench Adapter Registry checkpoint。
-2. 建设 Runtime 统一 Adapter invocation。
-3. 为 Adapter invocation 写入请求、完成、失败事件。
-4. 建设 Adapter result normalization。
-5. 将 Policy、Evidence 和 Adapter result 绑定到同一条事实链。
-6. 深化 Package promote、多级 scope 解析和递归依赖图校验。
-7. 深化 Recovery checkpoint replay 与 artifact rollback。
-8. 增强 Workbench 的 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作。
+1. 提交 Runtime Adapter Invocation checkpoint。
+2. 建设 Adapter result normalization schema。
+3. 接入 MCP / Git / CI 的真实执行器。
+4. 将 Adapter invocation 与 Trace Center 的调用定位关联。
+5. 深化 Package promote、多级 scope 解析和递归依赖图校验。
+6. 深化 Recovery checkpoint replay 与 artifact rollback。
+7. 增强 Workbench 的 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作。
 
 ## 9. 阅读顺序
 
@@ -255,13 +246,14 @@ exit: 0
 6. `docs/context/project-memory.md`
 7. `docs/trace/2026-06-14-adapter-manifest-registry.md`
 8. `docs/trace/2026-06-14-workbench-adapter-registry.md`
-9. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-10. `docs/trace/2026-06-14-workbench-trace-center.md`
-11. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+9. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
+10. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+11. `docs/trace/2026-06-14-workbench-trace-center.md`
+12. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
-- 多 Adapter Runtime 已有 manifest registry 和 Workbench 审视入口，但 runtime invocation、结果归一、统一事件和 Evidence 绑定仍需继续建设。
+- Runtime Adapter invocation 已形成统一事实链，但真实 MCP / Git / CI 执行器和结果归一仍需继续建设。
 - Workbench 已进入可操作阶段，但 stage graph、Evidence 详情页、Trace 详情页和 Recovery replay/rollback 操作仍需补齐。
 - Trace 已支持 ccrt JSON/JSONL 导入和 SQLite / REST 拉取；Trace Center 当前展示摘要，后续需要补详情定位能力。
 - Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。

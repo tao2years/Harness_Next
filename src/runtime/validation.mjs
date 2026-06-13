@@ -75,7 +75,7 @@ export async function validateRun({ runDir, gates = [] }) {
 async function validateApprovalReferences({ runDir, events }) {
   const failures = [];
   for (const event of events) {
-    if (event.type !== 'command.completed' || !event.result?.approval_id) {
+    if (!['adapter.invocation.completed', 'command.completed'].includes(event.type) || !event.result?.approval_id) {
       continue;
     }
     const approvalId = event.result.approval_id;

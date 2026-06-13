@@ -289,3 +289,45 @@ human_approval:
 - Adapter invocation 事件账本。
 - Adapter result normalization。
 - Policy / Evidence 与 Adapter result 绑定。
+
+## 13. Runtime Adapter Invocation 当前边界
+
+当前 Adapter 已进入 Runtime invocation 事实链：
+
+- Runtime API：`recordAdapterInvocation()`。
+- CLI：`adapter invoke`。
+- Workbench API：`POST /api/adapters/invoke`。
+- Workbench 表单：`Adapter Registry` -> `Invoke Adapter`。
+
+调用前校验：
+
+- package capability 必须存在。
+- capability binding 必须匹配 adapter 和 operation。
+- adapter manifest 必须存在。
+- adapter manifest 必须覆盖 operation。
+- binding 要求 `enforced` 时，adapter capability 必须声明 `enforced`。
+
+事件链：
+
+```text
+policy.evaluated
+approval.requested
+run.blocked
+action.blocked
+adapter.invocation.requested
+adapter.invocation.completed
+evidence.created
+```
+
+证据：
+
+- 新增 `adapter_result`。
+- `payload.status == "success"` 时为 `valid`。
+- 其他状态为 `invalid`。
+- validation 会校验 `adapter.invocation.completed` 上的 `approval_id` 引用。
+
+下一步主线：
+
+- Adapter result normalization schema。
+- MCP / Git / CI 真实执行器。
+- Adapter invocation 与 trace detail 的关联。

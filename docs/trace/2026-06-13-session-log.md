@@ -1295,3 +1295,48 @@ fail 0
 ```text
 docs/trace/2026-06-14-workbench-adapter-registry.md
 ```
+
+## 33. Runtime Adapter Invocation
+
+本轮把 Adapter 从 manifest registry 推进到 Runtime 可执行事实链。
+
+新增行为：
+
+- Runtime 新增 `recordAdapterInvocation()`。
+- CLI 新增 `adapter invoke`。
+- Workbench 新增 `POST /api/adapters/invoke`。
+- Workbench `Adapter Registry` 面板新增 `Invoke Adapter` 表单。
+- Runtime 调用前校验 package capability binding 和 adapter manifest coverage。
+- Runtime 写入 `adapter.invocation.requested` 和 `adapter.invocation.completed`。
+- Runtime 生成 `adapter_result` evidence。
+- Validation 审计 `adapter.invocation.completed` 上的 approval 引用。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs
+RED:
+fail: kernel.mjs 不导出 recordAdapterInvocation
+fail: Unknown argument: invoke
+fail: adapter invocation approval drift 未被 validation 发现
+
+GREEN:
+tests 24
+pass 24
+fail 0
+
+node --test test\workbench.test.mjs
+RED:
+fail: Workbench 缺少 adapter invoke 表单和 API
+
+GREEN:
+tests 18
+pass 18
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-runtime-adapter-invocation.md
+```

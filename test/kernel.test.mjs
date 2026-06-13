@@ -13,6 +13,7 @@ import {
   validateRunById,
   recoverRun,
   recordApprovalDecision,
+  recordAdapterInvocation,
   recordCommandEvidence
 } from '../src/runtime/kernel.mjs';
 import { readEvents } from '../src/runtime/events.mjs';
@@ -183,6 +184,324 @@ test('recordCommandEvidence lets required command gate validate successfully', a
   assert.equal(evidence.record.kind, 'command_result');
   assert.equal(evidence.record.subject, 'npm test');
   assert.equal(report.status, 'pass');
+});
+
+test('recordAdapterInvocation records governed adapter result evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-adapter-invocation-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'adapter-invocation-flow',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['git-commit'],
+          capabilities: ['git.commit']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'git-commit',
+          required_evidence: [{ kind: 'adapter_result', subject: 'git commit' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'git.commit',
+          adapter_id: 'git',
+          operation: 'commit',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'git.commit',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'adapter invocation validation'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'adapter invocation validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const evidence = await recordAdapterInvocation({
+    root,
+    runId: 'latest',
+    adapterId: 'git',
+    operation: 'commit',
+    capability: 'git.commit',
+    subject: 'git commit',
+    status: 'success',
+    output: { commit_sha: 'abc123' }
+  });
+  const report = await validateRunById({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const requested = events.find((event) => event.type === 'adapter.invocation.requested');
+  const completed = events.find((event) => event.type === 'adapter.invocation.completed');
+
+  assert.equal(evidence.record.kind, 'adapter_result');
+  assert.equal(evidence.record.source, 'git');
+  assert.equal(evidence.record.validation_status, 'valid');
+  assert.equal(evidence.record.payload.adapter_id, 'git');
+  assert.equal(evidence.record.payload.operation, 'commit');
+  assert.equal(evidence.record.payload.output.commit_sha, 'abc123');
+  assert.equal(evidence.record.gate_refs[0], 'git-commit');
+  assert.equal(requested.result.policy_decision_id, completed.result.policy_decision_id);
+  assert.equal(completed.result.invocation_id, evidence.invocation.invocation_id);
+  assert.equal(report.status, 'pass');
+});
+
+test('recordAdapterInvocation blocks operations denied by package policy', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-adapter-policy-deny-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'adapter-deny-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: [],
+          capabilities: ['git.commit']
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'git.commit',
+          adapter_id: 'git',
+          operation: 'commit',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'git.commit',
+            resource_scope: 'repo',
+            effect: 'deny',
+            enforceability: 'enforced',
+            reason: 'commit_not_allowed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'adapter deny validation'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'adapter deny validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await recordAdapterInvocation({
+    root,
+    runId: 'latest',
+    adapterId: 'git',
+    operation: 'commit',
+    capability: 'git.commit',
+    subject: 'git commit',
+    status: 'success'
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.policy.effect, 'deny');
+  assert.equal(events.some((event) => event.type === 'adapter.invocation.completed'), false);
+  assert.equal(events.some((event) => event.type === 'evidence.created'), false);
+  assert.equal(events.some((event) => event.type === 'action.blocked'), true);
+});
+
+test('adapter invoke CLI records adapter result evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-adapter-cli-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'adapter-cli-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'adapter cli validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'adapter cli validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'ci',
+    '--operation',
+    'run_check',
+    '--capability',
+    'ci.run_check',
+    '--subject',
+    'ci check',
+    '--status',
+    'success',
+    '--output-json',
+    '{"check":"unit","conclusion":"success"}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.record.kind, 'adapter_result');
+  assert.equal(result.record.payload.output.check, 'unit');
+  assert.equal(report.status, 'pass');
+});
+
+test('validateRunById verifies adapter invocation approval references', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-adapter-approval-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'adapter-approval-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['git-commit'],
+          capabilities: ['git.commit']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'git-commit',
+          required_evidence: [{ kind: 'adapter_result', subject: 'git commit' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'git.commit',
+          adapter_id: 'git',
+          operation: 'commit',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'git.commit',
+            resource_scope: 'repo',
+            effect: 'require_approval',
+            enforceability: 'enforced',
+            reason: 'commit_needs_review'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'adapter approval validation'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'adapter approval validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const requested = await recordAdapterInvocation({
+    root,
+    runId: 'latest',
+    adapterId: 'git',
+    operation: 'commit',
+    capability: 'git.commit',
+    subject: 'git commit',
+    status: 'success'
+  });
+  const decision = await recordApprovalDecision({
+    root,
+    runId: 'latest',
+    approvalId: requested.approval.approval_id,
+    decision: 'approve',
+    approver: 'reviewer',
+    reason: 'commit approved'
+  });
+  await recordAdapterInvocation({
+    root,
+    runId: 'latest',
+    adapterId: 'git',
+    operation: 'commit',
+    capability: 'git.commit',
+    subject: 'git commit',
+    status: 'success'
+  });
+  await writeFile(
+    join(run.runDir, 'approvals', `${requested.approval.approval_id}.json`),
+    `${JSON.stringify({ ...decision, status: 'pending' }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures.some((failure) => failure.reason === 'approval_not_approved'), true);
 });
 
 test('recordCommandEvidence records a policy decision before command event', async () => {

@@ -975,6 +975,103 @@ test('workbench trace center pulls ccrt REST traces and exposes trace summaries'
   }
 });
 
+test('workbench adapter registry invokes adapters through the runtime api', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-adapter-invoke-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-adapter-invoke',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-adapter-invoke',
+    '--version',
+    'latest',
+    '--request',
+    'install adapter invoke'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-adapter-invoke',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'adapter invoke from workbench'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const invokeResponse = await fetch(`http://127.0.0.1:${port}/api/adapters/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-adapter-invoke',
+        adapter_id: 'ci',
+        operation: 'run_check',
+        capability: 'ci.run_check',
+        subject: 'ci check',
+        status: 'success',
+        output: { check: 'unit', conclusion: 'success' }
+      })
+    });
+    const invoked = await invokeResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.match(app, /name="adapter_id"/);
+    assert.equal(invokeResponse.status, 201);
+    assert.equal(invoked.record.kind, 'adapter_result');
+    assert.equal(invoked.record.payload.output.check, 'unit');
+    assert.equal(snapshot.runs[0].evidence_count, 1);
+    assert.equal(snapshot.evidence[0].records[0].kind, 'adapter_result');
+  } finally {
+    await close(server);
+  }
+});
+
 test('package scripts expose the workbench server command', async () => {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 

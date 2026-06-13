@@ -823,6 +823,227 @@ export async function recordCommandEvidence({
   return { record, evidencePath };
 }
 
+export async function recordAdapterInvocation({
+  root,
+  runId,
+  adapterId,
+  operation,
+  capability,
+  subject,
+  status,
+  output = {},
+  error = null
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
+  const adapter = await resolveAdapterCapability({ packageLock, adapterId, operation, capability });
+  const policy = await appendPolicyDecision(eventsPath, {
+    runId: resolvedRunId,
+    actor: adapterId,
+    capability,
+    stageId: currentStage,
+    rules: packageLock.policy_bundle?.rules ?? []
+  });
+  const approval = await approvalForPolicy({
+    runDir,
+    runId: resolvedRunId,
+    stageId: currentStage,
+    actor: adapterId,
+    capability,
+    subject,
+    policy
+  });
+  if (approval?.status === 'pending') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'approval.requested',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      policy_decision_id: policy.policy_decision_id,
+      result: {
+        status: 'pending',
+        approval_id: approval.approval_id,
+        capability,
+        subject
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'approval_required',
+        approval_id: approval.approval_id,
+        policy_decision_id: policy.policy_decision_id
+      }
+    });
+    await writeState(runDir);
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: currentStage,
+      reason: 'approval_required'
+    });
+    return {
+      status: 'approval_required',
+      run_id: resolvedRunId,
+      policy,
+      approval
+    };
+  }
+  if (approval?.status === 'rejected') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'action.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      policy_decision_id: policy.policy_decision_id,
+      result: {
+        status: 'blocked',
+        reason: 'approval_rejected',
+        approval_id: approval.approval_id
+      }
+    });
+    await writeState(runDir);
+    return {
+      status: 'blocked',
+      run_id: resolvedRunId,
+      policy,
+      approval
+    };
+  }
+  if (!policyAllowsExecution(policy, approval)) {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'action.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      policy_decision_id: policy.policy_decision_id,
+      result: {
+        status: 'blocked',
+        reason: 'policy_denied',
+        effect: policy.effect,
+        adapter_id: adapterId,
+        operation,
+        capability
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'policy_denied',
+        policy_decision_id: policy.policy_decision_id
+      }
+    });
+    await writeState(runDir);
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: currentStage,
+      reason: 'policy_denied'
+    });
+    return {
+      status: 'blocked',
+      run_id: resolvedRunId,
+      policy
+    };
+  }
+
+  const invocation = createAdapterInvocationRecord({
+    runId: resolvedRunId,
+    stageId: currentStage,
+    adapterId,
+    operation,
+    capability,
+    subject,
+    status,
+    output,
+    error
+  });
+  const requested = await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'adapter.invocation.requested',
+    stage_id: currentStage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    policy_decision_id: policy.policy_decision_id,
+    result: {
+      status: 'requested',
+      invocation_id: invocation.invocation_id,
+      adapter_id: adapterId,
+      operation,
+      capability,
+      subject,
+      policy_decision_id: policy.policy_decision_id
+    }
+  });
+  const completed = await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'adapter.invocation.completed',
+    stage_id: currentStage,
+    actor: { actor_id: adapterId, actor_type: adapter.kind ?? 'adapter' },
+    policy_decision_id: policy.policy_decision_id,
+    result: {
+      status,
+      invocation_id: invocation.invocation_id,
+      adapter_id: adapterId,
+      operation,
+      capability,
+      subject,
+      requested_event_hash: requested.event_hash,
+      policy_decision_id: policy.policy_decision_id,
+      ...(approval?.status === 'approved' ? { approval_id: approval.approval_id } : {}),
+      ...(error ? { error } : {})
+    }
+  });
+  const record = createEvidenceRecord({
+    runId: resolvedRunId,
+    kind: 'adapter_result',
+    producerEventId: completed.event_hash,
+    subject,
+    payload: {
+      adapter_id: adapterId,
+      operation,
+      capability,
+      status,
+      output,
+      ...(error ? { error } : {})
+    },
+    gateRefs: gateRefsForRequirement(packageLock, currentStage, {
+      kind: 'adapter_result',
+      subject
+    }),
+    source: adapterId
+  });
+  const evidencePath = await writeEvidenceRecord(join(runDir, 'evidence'), record);
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'evidence.created',
+    stage_id: currentStage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    evidence_refs: [record.evidence_id],
+    result: { status: 'created', evidence_id: record.evidence_id }
+  });
+  await writeState(runDir);
+  return {
+    status: record.validation_status,
+    run_id: resolvedRunId,
+    invocation,
+    record,
+    evidencePath,
+    policy,
+    approval: approval ?? null
+  };
+}
+
 export async function recordFileArtifactEvidence({
   root,
   runId,
@@ -1137,6 +1358,69 @@ async function approvalForPolicy({
 
 function approvalIdFor({ runId, stageId, actor, capability, subject }) {
   return `ap-${sha256Hex({ run_id: runId, stage_id: stageId, actor, capability, subject }).slice(0, 16)}`;
+}
+
+async function resolveAdapterCapability({ packageLock, adapterId, operation, capability }) {
+  if (typeof adapterId !== 'string' || adapterId.trim() === '') {
+    throw new Error('Adapter id is required');
+  }
+  if (typeof operation !== 'string' || operation.trim() === '') {
+    throw new Error('Adapter operation is required');
+  }
+  if (typeof capability !== 'string' || capability.trim() === '') {
+    throw new Error('Adapter capability is required');
+  }
+  const binding = packageLock.capability_plan?.[capability];
+  if (!binding) {
+    throw new Error(`Capability is not declared in package: ${capability}`);
+  }
+  if (binding.adapter_id !== adapterId || binding.operation !== operation) {
+    throw new Error(`Adapter invocation does not match package capability binding: ${capability}`);
+  }
+  const registry = await loadAdapterRegistry();
+  const adapter = registry.adapters?.[adapterId];
+  if (!adapter) {
+    throw new Error(`Adapter manifest not found: ${adapterId}`);
+  }
+  const adapterCapability = adapter.capabilities.find((item) => item.operation === operation);
+  if (!adapterCapability) {
+    throw new Error(`Adapter operation is not covered: ${adapterId} ${operation}`);
+  }
+  if (binding.enforceability === 'enforced' && adapterCapability.enforceability !== 'enforced') {
+    throw new Error(`Adapter cannot enforce operation: ${adapterId} ${operation}`);
+  }
+  return adapter;
+}
+
+function createAdapterInvocationRecord({
+  runId,
+  stageId,
+  adapterId,
+  operation,
+  capability,
+  subject,
+  status,
+  output,
+  error
+}) {
+  if (!['success', 'failed'].includes(status)) {
+    throw new Error(`Invalid adapter invocation status: ${status}`);
+  }
+  const seed = {
+    run_id: runId,
+    stage_id: stageId,
+    adapter_id: adapterId,
+    operation,
+    capability,
+    subject,
+    status,
+    output,
+    error: error ?? null
+  };
+  return {
+    invocation_id: `ai-${sha256Hex(seed).slice(0, 16)}`,
+    ...seed
+  };
 }
 
 export async function recoverRun({ root, runId }) {

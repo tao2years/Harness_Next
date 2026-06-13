@@ -30,30 +30,31 @@
 18. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
 19. `docs/trace/2026-06-14-adapter-manifest-registry.md`
 20. `docs/trace/2026-06-14-workbench-adapter-registry.md`
-21. `docs/trace/2026-06-13-package-registry-install.md`
+21. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
+22. `docs/trace/2026-06-13-package-registry-install.md`
 
 ## Workbench 操作链路
 
-22. `docs/trace/2026-06-13-workbench-first-surface.md`
-23. `docs/trace/2026-06-13-workbench-design-studio.md`
-24. `docs/trace/2026-06-13-workbench-package-publish.md`
-25. `docs/trace/2026-06-13-workbench-package-install.md`
-26. `docs/trace/2026-06-13-workbench-run-start.md`
-27. `docs/trace/2026-06-13-workbench-run-actions.md`
-28. `docs/trace/2026-06-13-workbench-evidence.md`
-29. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
-30. `docs/trace/2026-06-13-workbench-recovery-center.md`
-31. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+23. `docs/trace/2026-06-13-workbench-first-surface.md`
+24. `docs/trace/2026-06-13-workbench-design-studio.md`
+25. `docs/trace/2026-06-13-workbench-package-publish.md`
+26. `docs/trace/2026-06-13-workbench-package-install.md`
+27. `docs/trace/2026-06-13-workbench-run-start.md`
+28. `docs/trace/2026-06-13-workbench-run-actions.md`
+29. `docs/trace/2026-06-13-workbench-evidence.md`
+30. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+31. `docs/trace/2026-06-13-workbench-recovery-center.md`
+32. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
 
 ## 支撑材料
 
-32. `docs/research/2026-06-13-open-source-harness-research.md`
-33. `docs/research/2026-06-13-local-reference-analysis.md`
-34. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
-35. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+33. `docs/research/2026-06-13-open-source-harness-research.md`
+34. `docs/research/2026-06-13-local-reference-analysis.md`
+35. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+36. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 工作区入口
 
-36. `.harness/index.md`
-37. `.harness/specs/design.md`
-38. `.harness/specs/spec.md`
+37. `.harness/index.md`
+38. `.harness/specs/design.md`
+39. `.harness/specs/spec.md`

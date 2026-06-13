@@ -13,6 +13,7 @@ import {
   promoteEvolutionCandidate,
   publishPackage,
   pullTraceProvider,
+  recordAdapterInvocation,
   recordCommandEvidence,
   recordFileArtifactEvidence,
   recoverRun,
@@ -247,6 +248,29 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, evidence);
         return;
       }
+      if (url.pathname === '/api/adapters/invoke') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          201,
+          await recordAdapterInvocation({
+            root,
+            runId: body.run_id ?? 'latest',
+            adapterId: body.adapter_id,
+            operation: body.operation,
+            capability: body.capability,
+            subject: body.subject,
+            status: body.status,
+            output: body.output ?? {},
+            error: body.error ?? null
+          })
+        );
+        return;
+      }
       if (url.pathname === '/api/evidence/file-artifact') {
         if (request.method !== 'POST') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -404,6 +428,17 @@ function appHtml() {
       </div>
       <div class="panel">
         <div class="panel-title"><h2>Adapter Registry</h2></div>
+        <form id="adapter-invoke-form" class="form-grid compact">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Adapter ID<input name="adapter_id" value="ci" autocomplete="off" required></label>
+          <label>Operation<input name="operation" value="run_check" autocomplete="off" required></label>
+          <label>Capability<input name="capability" value="ci.run_check" autocomplete="off" required></label>
+          <label>Subject<input name="subject" value="ci check" autocomplete="off" required></label>
+          <label>Status<input name="status" value="success" autocomplete="off" required></label>
+          <label class="full">Output JSON<textarea name="output_json" rows="3" spellcheck="false">{}</textarea></label>
+          <button class="primary-button" type="submit">Invoke Adapter</button>
+          <p id="adapter-invoke-status" class="muted full" role="status"></p>
+        </form>
         <div id="adapters" class="stack"></div>
       </div>
       <div class="panel">
@@ -1240,6 +1275,40 @@ document.getElementById('file-evidence-form').addEventListener('submit', async (
     return;
   }
   status.textContent = 'Submitted ' + result.record.evidence_id;
+  await load();
+});
+document.getElementById('adapter-invoke-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('adapter-invoke-status');
+  const data = new FormData(event.currentTarget);
+  let output;
+  try {
+    output = JSON.parse(data.get('output_json') || '{}');
+  } catch (error) {
+    status.textContent = 'Invalid JSON: ' + error.message;
+    return;
+  }
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    adapter_id: data.get('adapter_id'),
+    operation: data.get('operation'),
+    capability: data.get('capability'),
+    subject: data.get('subject'),
+    status: data.get('status') || 'success',
+    output
+  };
+  status.textContent = 'Invoking';
+  const response = await fetch('/api/adapters/invoke', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Adapter invoke failed';
+    return;
+  }
+  status.textContent = 'Recorded ' + result.record.evidence_id;
   await load();
 });
 document.getElementById('trace-pull-form').addEventListener('submit', async (event) => {

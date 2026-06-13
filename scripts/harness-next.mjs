@@ -21,6 +21,7 @@ import {
   recoverRun,
   executeRecovery,
   recordApprovalDecision,
+  recordAdapterInvocation,
   recordCommandEvidence,
   recordFileArtifactEvidence,
   advanceRun,
@@ -44,7 +45,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['evidence', 'instance', 'trace', 'approval', 'package'].includes(command)) {
+  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -61,6 +62,24 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--run-id') {
       parsed.runId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--adapter-id') {
+      parsed.adapterId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--operation') {
+      parsed.operation = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--capability') {
+      parsed.capability = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--status') {
+      parsed.status = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--output-json') {
+      parsed.outputJson = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--error-json') {
+      parsed.errorJson = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--subject') {
       parsed.subject = requireOptionValue(args, index, token);
@@ -304,6 +323,19 @@ export async function runCli(argv = process.argv.slice(2)) {
       runId: args.runId ?? 'latest',
       subject: args.subject,
       path: args.path
+    });
+  }
+  if (command === 'adapter' && args.subcommand === 'invoke') {
+    return recordAdapterInvocation({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      adapterId: args.adapterId,
+      operation: args.operation,
+      capability: args.capability,
+      subject: args.subject,
+      status: args.status,
+      output: args.outputJson ? JSON.parse(args.outputJson) : {},
+      error: args.errorJson ? JSON.parse(args.errorJson) : null
     });
   }
   if (command === 'approval' && args.subcommand === 'decide') {
