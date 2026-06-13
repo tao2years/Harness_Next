@@ -5,6 +5,7 @@ import {
   advanceRun,
   executeRecovery,
   installPackage,
+  recordCommandEvidence,
   recoverRun,
   startRun,
   validateRunById
@@ -109,6 +110,24 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 200, result);
         return;
       }
+      if (url.pathname === '/api/evidence/command-result') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const evidence = await recordCommandEvidence({
+          root,
+          runId: body.run_id ?? 'latest',
+          subject: body.subject,
+          exitCode: Number(body.exit_code),
+          stdout: body.stdout ?? '',
+          stderr: body.stderr ?? '',
+          approvalId: body.approval_id ?? null
+        });
+        sendJson(response, 201, evidence);
+        return;
+      }
       sendJson(response, 404, { error: 'Not found' });
     } catch (error) {
       sendJson(response, 400, {
@@ -181,6 +200,18 @@ function appHtml() {
         </form>
       </div>
       <div class="panel">
+        <div class="panel-title"><h2>Submit Evidence</h2></div>
+        <form id="evidence-form" class="form-grid">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Subject<input name="subject" value="npm test" autocomplete="off" required></label>
+          <label>Exit Code<input name="exit_code" value="0" inputmode="numeric" required></label>
+          <label class="full">Stdout<input name="stdout" value="" autocomplete="off"></label>
+          <label class="full">Stderr<input name="stderr" value="" autocomplete="off"></label>
+          <button class="primary-button" type="submit">Submit</button>
+          <p id="evidence-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel">
         <div class="panel-title"><h2>Package Registry</h2></div>
         <div id="packages" class="stack"></div>
       </div>
@@ -191,6 +222,10 @@ function appHtml() {
       <div class="panel wide">
         <div class="panel-title"><h2>Runs</h2></div>
         <div id="runs" class="run-table"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Evidence Browser</h2></div>
+        <div id="evidence" class="stack"></div>
       </div>
     </section>
   </main>
@@ -404,6 +439,7 @@ function render(snapshot) {
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderRuns(snapshot.runs);
+  renderEvidence(snapshot.evidence);
 }
 
 function renderPackages(packages) {
@@ -438,7 +474,19 @@ function renderRuns(runs) {
   }
   target.innerHTML = runs.map((run) => {
     const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : 'unknown package';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + '</span></div>';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · evidence ' + escapeHtml(run.evidence_count ?? 0) + '</span></div>';
+  }).join('');
+}
+
+function renderEvidence(evidenceGroups) {
+  const target = document.getElementById('evidence');
+  const groups = evidenceGroups.flatMap((group) => group.records.map((record) => ({ ...record, run_id: group.run_id })));
+  if (groups.length === 0) {
+    target.innerHTML = '<div class="empty">No evidence recorded</div>';
+    return;
+  }
+  target.innerHTML = groups.map((record) => {
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div></article>';
   }).join('');
 }
 
@@ -522,6 +570,31 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
     return;
   }
   status.textContent = action + ' ' + (result.status || result.plan?.status || result.run_id || 'ok');
+  await load();
+});
+document.getElementById('evidence-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evidence-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    subject: data.get('subject'),
+    exit_code: Number(data.get('exit_code')),
+    stdout: data.get('stdout') || '',
+    stderr: data.get('stderr') || ''
+  };
+  status.textContent = 'Submitting';
+  const response = await fetch('/api/evidence/command-result', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Evidence failed';
+    return;
+  }
+  status.textContent = 'Submitted ' + result.record.evidence_id;
   await load();
 });
 load().catch((error) => {

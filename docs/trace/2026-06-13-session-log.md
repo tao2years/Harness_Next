@@ -823,3 +823,36 @@ API validate 验证：
 ```text
 docs/trace/2026-06-13-workbench-run-actions.md
 ```
+
+## 22. Workbench Evidence 提交与观察
+
+本轮补齐 Workbench 对 Runtime Evidence Plane 的首批写入和观察能力。
+
+新增行为：
+
+- `POST /api/evidence/command-result`。
+- Workbench `Submit Evidence` 表单。
+- Workbench `Evidence Browser`。
+- Snapshot 聚合 `evidence`。
+- Runs 面板展示 `evidence_count`。
+
+TDD 覆盖：
+
+- app shell 包含 Submit Evidence 和 Evidence Browser。
+- Workbench server 可记录 command evidence。
+- Snapshot 中 run evidence count 和 evidence records 正确刷新。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 7
+pass 7
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-evidence.md
+```

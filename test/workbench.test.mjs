@@ -92,6 +92,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="instance_id"/);
     assert.match(app, /Run Actions/);
     assert.match(app, /name="run_id"/);
+    assert.match(app, /Submit Evidence/);
+    assert.match(app, /Evidence Browser/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
   } finally {
@@ -244,6 +246,40 @@ test('workbench server validates a run and refreshes blocked state', async () =>
     assert.equal(snapshot.runs[0].run_id, 'run-actions');
     assert.equal(snapshot.runs[0].status, 'blocked');
     assert.equal(snapshot.runs[0].blocked_reason, 'missing_required_evidence');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server records command evidence and exposes it in the snapshot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-evidence-'));
+  await runCli(['run', 'start', '--root', root, '--run-id', 'run-evidence', '--request', 'evidence from workbench']);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-evidence',
+        subject: 'npm test',
+        exit_code: 0,
+        stdout: 'ok',
+        stderr: ''
+      })
+    });
+    const evidence = await evidenceResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(evidenceResponse.status, 201);
+    assert.equal(evidence.record.kind, 'command_result');
+    assert.equal(evidence.record.subject, 'npm test');
+    assert.equal(evidence.record.validation_status, 'valid');
+    assert.equal(snapshot.runs[0].run_id, 'run-evidence');
+    assert.equal(snapshot.runs[0].evidence_count, 1);
+    assert.equal(snapshot.evidence[0].run_id, 'run-evidence');
+    assert.equal(snapshot.evidence[0].records[0].subject, 'npm test');
   } finally {
     await close(server);
   }

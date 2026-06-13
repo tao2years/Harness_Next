@@ -1,13 +1,14 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
-import { listPackages } from '../runtime/kernel.mjs';
+import { listEvidence, listPackages } from '../runtime/kernel.mjs';
 
 export async function buildWorkbenchSnapshot({ root }) {
   const harnessRoot = join(root, '.harness');
   const packageSummary = await listPackages({ root });
   const instances = await readInstances(harnessRoot);
-  const runs = await readRuns(harnessRoot);
+  const evidence = await readEvidence(root, harnessRoot);
+  const runs = await readRuns(harnessRoot, evidence);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -20,6 +21,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     packages: packageSummary.packages,
     instances,
     runs,
+    evidence,
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
@@ -51,7 +53,8 @@ async function readInstances(harnessRoot) {
   return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
 }
 
-async function readRuns(harnessRoot) {
+async function readRuns(harnessRoot, evidence = []) {
+  const evidenceByRun = new Map(evidence.map((item) => [item.run_id, item.records]));
   const runIds = await listDirNames(join(harnessRoot, 'runs'));
   const runs = [];
   for (const runId of runIds) {
@@ -66,6 +69,7 @@ async function readRuns(harnessRoot) {
       current_stage: state?.current_stage ?? null,
       blocked_reason: state?.blocked_reason ?? null,
       event_count: state?.event_count ?? 0,
+      evidence_count: evidenceByRun.get(runId)?.length ?? 0,
       package_hash: run?.package_hash ?? packageLock?.package_hash ?? null,
       package_ref: instance?.package_ref ?? null,
       instance_hash: run?.instance_hash ?? instance?.instance_hash ?? null,
@@ -73,6 +77,44 @@ async function readRuns(harnessRoot) {
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function readEvidence(root, harnessRoot) {
+  const runIds = await listDirNames(join(harnessRoot, 'runs'));
+  const evidence = [];
+  for (const runId of runIds) {
+    const records = await listEvidence({ root, runId });
+    evidence.push({
+      run_id: runId,
+      records: records.map((record) => ({
+        evidence_id: record.evidence_id,
+        kind: record.kind,
+        subject: record.subject,
+        validation_status: record.validation_status,
+        source: record.source,
+        scope: record.scope,
+        gate_refs: record.gate_refs ?? [],
+        artifact_refs: record.artifact_refs ?? [],
+        payload: summarizePayload(record.payload)
+      }))
+    });
+  }
+  return evidence;
+}
+
+function summarizePayload(payload = {}) {
+  return {
+    ...payload,
+    stdout: summarizeText(payload.stdout),
+    stderr: summarizeText(payload.stderr)
+  };
+}
+
+function summarizeText(value) {
+  if (typeof value !== 'string') {
+    return value;
+  }
+  return value.length > 240 ? `${value.slice(0, 240)}...` : value;
 }
 
 async function listDirNames(path) {
