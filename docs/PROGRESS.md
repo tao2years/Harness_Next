@@ -83,12 +83,14 @@ a230bed feat: execute mcp adapter tools
 56a43fc feat: execute human approval requests
 c2f8b32 feat: execute adapters from workbench
 057f57a feat: correlate adapter traces by record
+6da080e docs: sync harness progress checkpoint
+14734ee feat: resolve package dependency graphs
 ```
 
 当前待提交主题：
 
 ```text
-Package Registry 递归依赖图
+Package Registry promote 与多级 scope resolution
 ```
 
 涉及文件：
