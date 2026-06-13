@@ -2,3 +2,4 @@
 {"schema_version":1,"seq":2,"type":"checkpoint.created","run_id":"dev-20260613","actor":{"actor_id":"codex","actor_type":"agent"},"result":{"status":"created","checkpoint":"docs commit 7b8a427 on wt/docs-product-architecture"}}
 {"schema_version":1,"seq":3,"type":"implementation.completed","run_id":"dev-20260613","actor":{"actor_id":"codex","actor_type":"agent"},"result":{"status":"implemented","scope":"runtime core, validation, kernel commands, CodeAgentCLI adapter, hook manifest"}}
 {"schema_version":1,"seq":4,"type":"validation.completed","run_id":"dev-20260613","actor":{"actor_id":"codex","actor_type":"agent"},"result":{"status":"pass","tests":"24/24","self_loop":"validated"}}
+{"schema_version":1,"seq":5,"type":"validation.completed","run_id":"dev-20260613","actor":{"actor_id":"codex","actor_type":"agent"},"result":{"status":"pass","tests":"26/26","hook_bridge":"appends host event to latest run ledger","self_loop":"validated"}}

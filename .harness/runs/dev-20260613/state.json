@@ -3,6 +3,7 @@
   "run_id": "dev-20260613",
   "status": "validated",
   "branch": "wt/runtime-kernel-dev",
-  "tests": "24/24",
+  "tests": "26/26",
+  "hook_bridge": "appends host event to latest run ledger",
   "self_loop": "validated"
 }
