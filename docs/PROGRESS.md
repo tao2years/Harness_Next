@@ -90,26 +90,21 @@ c2f8b32 feat: execute adapters from workbench
 14734ee feat: resolve package dependency graphs
 e7cb73d docs: sync package registry progress
 725dc3e feat: promote packages across scopes
+94a33f4 docs: sync package promote progress
+81b86bc feat: validate package dependency graph policies
 ```
 
 当前待提交主题：
 
 ```text
-Dependency Graph Policy Validation
+Recovery checkpoint replay 与 artifact rollback
 ```
 
 涉及文件：
 
 ```text
-src/runtime/kernel.mjs
-test/package-registry.test.mjs
+待进入实现切片后更新
 docs/PROGRESS.md
-docs/INDEX.md
-docs/READING_ORDER.md
-docs/context/project-memory.md
-docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-package-registry-signature-dependencies.md
-docs/trace/2026-06-14-package-registry-dependency-graph-policy.md
 ```
 
 ## 3. 本轮新增能力
@@ -270,11 +265,10 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 提交 Dependency Graph Policy Validation checkpoint。
-2. 深化 Recovery checkpoint replay 与 artifact rollback。
-3. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
-4. 页面内点击 evidence / trace 后自动加载详情。
-5. 深化外部签名锚点和组织级 audit anchor。
+1. 深化 Recovery checkpoint replay 与 artifact rollback。
+2. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
+3. 页面内点击 evidence / trace 后自动加载详情。
+4. 深化外部签名锚点和组织级 audit anchor。
 
 ## 9. 阅读顺序
 
