@@ -1,18 +1,23 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { appendJsonLine, readJsonLines } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
+import { ensureParentDir } from '../core/fs.mjs';
 
 export async function appendEvent(eventsPath, event) {
-  const existing = await readEvents(eventsPath);
-  const previous = existing.at(-1);
-  const sealed = sealEvent({
-    schema_version: event.schema_version ?? 1,
-    timestamp: event.timestamp ?? new Date().toISOString(),
-    ...event,
-    seq: existing.length + 1,
-    prev_event_hash: previous?.event_hash ?? null
+  return withEventLogLock(eventsPath, async () => {
+    const existing = await readEvents(eventsPath);
+    const previous = existing.at(-1);
+    const sealed = sealEvent({
+      schema_version: event.schema_version ?? 1,
+      timestamp: event.timestamp ?? new Date().toISOString(),
+      ...event,
+      seq: existing.length + 1,
+      prev_event_hash: previous?.event_hash ?? null
+    });
+    await appendJsonLine(eventsPath, sealed);
+    return sealed;
   });
-  await appendJsonLine(eventsPath, sealed);
-  return sealed;
 }
 
 export async function readEvents(eventsPath) {
@@ -64,4 +69,30 @@ export function eventHash(event) {
   const withoutHash = { ...event };
   delete withoutHash.event_hash;
   return sha256Hex(withoutHash);
+}
+
+async function withEventLogLock(eventsPath, work) {
+  await ensureParentDir(eventsPath);
+  const lockDir = `${eventsPath}.lock`;
+  await acquireLock(lockDir);
+  try {
+    return await work();
+  } finally {
+    await rm(lockDir, { recursive: true, force: true });
+  }
+}
+
+async function acquireLock(lockDir) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    try {
+      await mkdir(lockDir);
+      return;
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        throw error;
+      }
+      await sleep(5);
+    }
+  }
+  throw new Error(`Timed out waiting for event log lock: ${lockDir}`);
 }

@@ -35,6 +35,34 @@ test('appendEvent writes a hash chained event ledger', async () => {
   assert.deepEqual(await validateEventChain(eventsPath), { ok: true, failures: [] });
 });
 
+test('appendEvent preserves a valid chain under concurrent appends', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-events-concurrent-'));
+  const eventsPath = join(root, 'events.jsonl');
+
+  await appendEvent(eventsPath, {
+    run_id: 'run-1',
+    type: 'run.started',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: { status: 'running' }
+  });
+  await Promise.all(
+    Array.from({ length: 20 }, (_, index) =>
+      appendEvent(eventsPath, {
+        run_id: 'run-1',
+        type: 'action.requested',
+        actor: { actor_id: 'codeagentcli', actor_type: 'runtime_host' },
+        result: { status: 'observed', index }
+      })
+    )
+  );
+
+  const events = await readEvents(eventsPath);
+  const seqs = new Set(events.map((event) => event.seq));
+  assert.equal(events.length, 21);
+  assert.equal(seqs.size, 21);
+  assert.deepEqual(await validateEventChain(eventsPath), { ok: true, failures: [] });
+});
+
 test('validateEventChain detects tampered event payload', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-tamper-'));
   const eventsPath = join(root, 'events.jsonl');

@@ -1,3 +1,5 @@
+import { sha256Hex } from '../core/hash.mjs';
+
 export function decidePolicy({ actor, capability, resourceScope, rules = [] }) {
   const matched = rules.find((rule) => {
     return (
@@ -19,5 +21,29 @@ export function decidePolicy({ actor, capability, resourceScope, rules = [] }) {
     effect: matched.effect,
     enforceability: matched.enforceability ?? 'enforced',
     reason: matched.reason ?? 'matched_policy_rule'
+  };
+}
+
+export function createPolicyDecision({
+  actor,
+  capability,
+  resourceScope = 'repo',
+  rules = [{ capability, effect: 'allow', enforceability: 'enforced' }]
+}) {
+  const decision = decidePolicy({ actor, capability, resourceScope, rules });
+  const seed = {
+    actor,
+    capability,
+    resource_scope: resourceScope,
+    effect: decision.effect,
+    enforceability: decision.enforceability,
+    reason: decision.reason
+  };
+  return {
+    policy_decision_id: `pd-${sha256Hex(seed).slice(0, 16)}`,
+    actor,
+    capability,
+    resource_scope: resourceScope,
+    ...decision
   };
 }

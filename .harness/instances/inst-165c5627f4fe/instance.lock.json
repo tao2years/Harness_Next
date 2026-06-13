@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "package_hash": "fb40a00e53d07e0aac7f4c1694f8933af888c45a6bc4a07362d3030dea8a226d",
+  "package_ref": {
+    "package_id": "refactor-standard",
+    "version": "1.0.0"
+  },
+  "request": "Harness_Next runtime kernel development trace",
+  "environment": "local",
+  "actors": [
+    {
+      "actor_id": "agent",
+      "actor_type": "agent"
+    }
+  ],
+  "approvers": [
+    {
+      "actor_id": "human",
+      "actor_type": "human"
+    }
+  ],
+  "adapter_bindings": [
+    {
+      "adapter_id": "codeagentcli",
+      "kind": "runtime_host"
+    }
+  ],
+  "instance_id": "inst-165c5627f4fe",
+  "instance_hash": "165c5627f4fec41e063cdd99d9be52f4f19ee728c770c4bcb36ac796fe6b4b98"
+}

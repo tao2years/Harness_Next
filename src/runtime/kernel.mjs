@@ -1,4 +1,4 @@
-import { copyFile } from 'node:fs/promises';
+import { access, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
@@ -6,7 +6,8 @@ import { appendEvent, readEvents } from './events.mjs';
 import { projectRunState, stateHash } from './state.mjs';
 import { createCheckpoint } from './checkpoint.mjs';
 import { validateRun } from './validation.mjs';
-import { createEvidenceRecord, writeEvidenceRecord } from './evidence.mjs';
+import { createEvidenceRecord, readEvidenceRecords, writeEvidenceRecord } from './evidence.mjs';
+import { createPolicyDecision } from './policy.mjs';
 
 const DEFAULT_GATES = [
   {
@@ -30,8 +31,8 @@ export async function initWorkspace({ root }) {
   ]) {
     await ensureDir(join(harnessRoot, dir));
   }
-  await writeTextFile(join(harnessRoot, 'index.md'), '# Harness Workspace\n');
-  await writeJsonFile(join(harnessRoot, 'harness.json'), {
+  await writeTextFileIfMissing(join(harnessRoot, 'index.md'), '# Harness Workspace\n');
+  await writeJsonFileIfMissing(join(harnessRoot, 'harness.json'), {
     schema_version: 1,
     runtime: 'harness_next',
     authority: 'events.jsonl'
@@ -108,6 +109,7 @@ export async function startRun({
   packageLockPath = null,
   instanceLockPath = null
 }) {
+  runId = safeIdSegment(runId, 'run id');
   await initWorkspace({ root });
   let compiled = null;
   let instance = null;
@@ -126,6 +128,8 @@ export async function startRun({
   await ensureDir(runDir);
   await ensureDir(join(runDir, 'evidence'));
   await ensureDir(join(runDir, 'checkpoints'));
+  await ensureDir(join(runDir, 'reports'));
+  await ensureDir(join(runDir, 'artifacts'));
   await ensureDir(join(runDir, 'recovery'));
   await ensureDir(join(runDir, 'traces'));
   await copyFile(packageLockPath, join(runDir, 'package.lock.json'));
@@ -137,6 +141,17 @@ export async function startRun({
     package_hash: packageLock.package_hash,
     instance_hash: instanceLock.instance_hash
   });
+  await writeTextFile(
+    join(runDir, 'config.yaml'),
+    [
+      'schema_version: 1',
+      `run_id: ${JSON.stringify(runId)}`,
+      `request: ${JSON.stringify(request)}`,
+      `package_hash: ${JSON.stringify(packageLock.package_hash)}`,
+      `instance_hash: ${JSON.stringify(instanceLock.instance_hash)}`,
+      'authority: "events.jsonl"'
+    ].join('\n') + '\n'
+  );
 
   const eventsPath = join(runDir, 'events.jsonl');
   await appendEvent(eventsPath, {
@@ -237,6 +252,11 @@ export async function recordCommandEvidence({
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
   const eventsPath = join(runDir, 'events.jsonl');
+  const policy = await appendPolicyDecision(eventsPath, {
+    runId: resolvedRunId,
+    actor: 'codeagentcli',
+    capability: 'bash_command'
+  });
   const event = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'command.completed',
@@ -245,7 +265,8 @@ export async function recordCommandEvidence({
     result: {
       status: exitCode === 0 ? 'success' : 'failed',
       subject,
-      exit_code: exitCode
+      exit_code: exitCode,
+      policy_decision_id: policy.policy_decision_id
     }
   });
   const record = createEvidenceRecord({
@@ -272,6 +293,22 @@ export async function recordCommandEvidence({
   });
   await writeState(runDir);
   return { record, evidencePath };
+}
+
+async function appendPolicyDecision(eventsPath, { runId, actor, capability }) {
+  const decision = createPolicyDecision({
+    actor,
+    capability,
+    resourceScope: 'repo'
+  });
+  await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'policy.evaluated',
+    stage_id: 'implementation',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: decision
+  });
+  return decision;
 }
 
 export async function recoverRun({ root, runId }) {
@@ -306,6 +343,45 @@ export async function recoverRun({ root, runId }) {
   return { plan, recoveryPlanPath };
 }
 
+export async function listEvidence({ root, runId }) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  return readEvidenceRecords(join(runDir, 'evidence'));
+}
+
+export async function attachTraceRef({
+  root,
+  runId,
+  uri,
+  provider = 'manual',
+  label = 'trace'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  if (typeof uri !== 'string' || uri.trim() === '') {
+    throw new Error('Trace uri is required');
+  }
+  const trace = {
+    trace_id: `trace-${sha256Hex({ run_id: resolvedRunId, uri }).slice(0, 16)}`,
+    run_id: resolvedRunId,
+    provider,
+    label,
+    uri,
+    attached_at: new Date().toISOString()
+  };
+  await writeJsonFile(join(runDir, 'traces', `${trace.trace_id}.json`), trace);
+  await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'trace.attached',
+    stage_id: 'implementation',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    trace_refs: [trace.trace_id],
+    result: { status: 'attached', trace_id: trace.trace_id, provider }
+  });
+  await writeState(runDir);
+  return trace;
+}
+
 function defaultSpec() {
   return {
     package_id: 'refactor-standard',
@@ -319,15 +395,34 @@ function harnessPath(root) {
 }
 
 function runPath(root, runId) {
-  return join(harnessPath(root), 'runs', runId);
+  return join(harnessPath(root), 'runs', safeIdSegment(runId, 'run id'));
 }
 
 async function resolveRunId(root, runId) {
   if (runId && runId !== 'latest') {
-    return runId;
+    return safeIdSegment(runId, 'run id');
   }
   const latest = await readJsonFile(join(harnessPath(root), 'latest-run.json'), null);
-  return latest?.run_id ?? runId;
+  if (!latest?.run_id) {
+    throw new Error('latest run is not available');
+  }
+  return safeIdSegment(latest.run_id, 'run id');
+}
+
+function safeIdSegment(value, label) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`Invalid ${label}: value is required`);
+  }
+  if (
+    value.includes('..') ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    /^[a-zA-Z]:/.test(value) ||
+    !/^[A-Za-z0-9._-]+$/.test(value)
+  ) {
+    throw new Error(`Invalid ${label}: ${value}`);
+  }
+  return value;
 }
 
 async function writeState(runDir) {
@@ -359,4 +454,30 @@ async function writeTextFile(path, text) {
   const { ensureParentDir } = await import('../core/fs.mjs');
   await ensureParentDir(path);
   await writeFile(path, text, 'utf8');
+}
+
+async function writeTextFileIfMissing(path, text) {
+  if (await fileExists(path)) {
+    return;
+  }
+  await writeTextFile(path, text);
+}
+
+async function writeJsonFileIfMissing(path, value) {
+  if (await fileExists(path)) {
+    return;
+  }
+  await writeJsonFile(path, value);
+}
+
+async function fileExists(path) {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
 }

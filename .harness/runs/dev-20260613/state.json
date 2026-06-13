@@ -1,9 +1,8 @@
 {
-  "schema_version": 1,
   "run_id": "dev-20260613",
   "status": "validated",
-  "branch": "wt/runtime-kernel-dev",
-  "tests": "26/26",
-  "hook_bridge": "appends host event to latest run ledger",
-  "self_loop": "validated"
+  "current_stage": "implementation",
+  "event_count": 11,
+  "last_event_hash": "4809b80a9bf754d122793bf51ddda9297e303dc8e5a784e491287336caf08523",
+  "projection_hash": "4def794348e04b74b23782191ae61d9275d66531a9b8806aa07e477a84ac27d3"
 }

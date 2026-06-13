@@ -1,0 +1,19 @@
+{
+  "evidence_id": "ev-e421aad06b549f92",
+  "run_id": "dev-20260613",
+  "kind": "command_result",
+  "source": "codeagentcli",
+  "scope": "run",
+  "subject": "npm test",
+  "producer_event_id": "21b18ec3a5e0b242391dd9e5d742ab3b9a3c66550498c50e32b263c7e869e0bc",
+  "payload": {
+    "exit_code": 0,
+    "stdout": "36 tests pass",
+    "stderr": ""
+  },
+  "payload_hash": "adf6dee0060aa93060a56e19fad8c89efc0620e143b8f43498f7e756da331034",
+  "gate_refs": [
+    "tests"
+  ],
+  "validation_status": "valid"
+}

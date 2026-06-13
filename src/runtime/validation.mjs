@@ -1,7 +1,13 @@
+import { join } from 'node:path';
 import { validateEventChain, readEvents } from './events.mjs';
-import { readEvidenceRecords, isMachineVerifiable } from './evidence.mjs';
+import {
+  readEvidenceRecords,
+  evidenceSatisfiesRequirement,
+  validateEvidenceRecord
+} from './evidence.mjs';
 import { projectRunState, stateHash } from './state.mjs';
 import { readJsonFile } from '../core/fs.mjs';
+import { sha256Hex } from '../core/hash.mjs';
 
 export function validateGates({ gates = [], evidenceRecords = [] }) {
   const failures = [];
@@ -9,12 +15,7 @@ export function validateGates({ gates = [], evidenceRecords = [] }) {
   for (const gate of gates) {
     for (const required of gate.required_evidence ?? []) {
       const matched = evidenceRecords.some((record) => {
-        return (
-          record.kind === required.kind &&
-          record.subject === required.subject &&
-          record.validation_status === 'valid' &&
-          isMachineVerifiable(record.kind)
-        );
+        return evidenceSatisfiesRequirement(record, required);
       });
       if (!matched) {
         failures.push({
@@ -39,6 +40,10 @@ export async function validateRun({ runDir, gates = [] }) {
   const eventValidation = await validateEventChain(eventsPath);
   const events = await readEvents(eventsPath);
   const evidenceRecords = await readEvidenceRecords(evidenceDir);
+  const evidenceFailures = evidenceRecords.flatMap((record) =>
+    validateEvidenceRecord(record, { events })
+  );
+  const lockFailures = await validateLockFiles(runDir);
   const gateReport = validateGates({ gates, evidenceRecords });
   const projected = projectRunState(events);
   const recordedState = await readJsonFile(statePath, null);
@@ -46,6 +51,8 @@ export async function validateRun({ runDir, gates = [] }) {
     recordedState === null || recordedState.projection_hash === stateHash(projected);
   const failures = [
     ...eventValidation.failures,
+    ...lockFailures,
+    ...evidenceFailures,
     ...gateReport.failures,
     ...(projectionHashMatches
       ? []
@@ -59,4 +66,46 @@ export async function validateRun({ runDir, gates = [] }) {
     projection: projectionHashMatches ? 'pass' : 'fail',
     failures
   };
+}
+
+async function validateLockFiles(runDir) {
+  const failures = [];
+  const run = await readJsonFile(join(runDir, 'run.json'), null);
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'), null);
+  const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'), null);
+
+  if (!run) {
+    failures.push({ gate_id: 'locks', reason: 'run_file_missing' });
+  }
+  if (!packageLock) {
+    failures.push({ gate_id: 'locks', reason: 'package_lock_missing' });
+  } else {
+    const expectedHash = hashWithout(packageLock, 'package_hash');
+    if (packageLock.package_hash !== expectedHash) {
+      failures.push({ gate_id: 'locks', reason: 'package_lock_hash_mismatch' });
+    }
+    if (run?.package_hash && run.package_hash !== packageLock.package_hash) {
+      failures.push({ gate_id: 'locks', reason: 'run_package_hash_mismatch' });
+    }
+  }
+  if (!instanceLock) {
+    failures.push({ gate_id: 'locks', reason: 'instance_lock_missing' });
+  } else {
+    const expectedHash = hashWithout(instanceLock, 'instance_hash', 'instance_id');
+    if (instanceLock.instance_hash !== expectedHash) {
+      failures.push({ gate_id: 'locks', reason: 'instance_lock_hash_mismatch' });
+    }
+    if (run?.instance_hash && run.instance_hash !== instanceLock.instance_hash) {
+      failures.push({ gate_id: 'locks', reason: 'run_instance_hash_mismatch' });
+    }
+  }
+  return failures;
+}
+
+function hashWithout(record, ...keys) {
+  const body = { ...record };
+  for (const key of keys) {
+    delete body[key];
+  }
+  return sha256Hex(body);
 }

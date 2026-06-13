@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "runtime": "harness_next",
+  "authority": "events.jsonl"
+}

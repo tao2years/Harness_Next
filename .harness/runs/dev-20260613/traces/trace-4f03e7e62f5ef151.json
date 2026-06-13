@@ -1,0 +1,8 @@
+{
+  "trace_id": "trace-4f03e7e62f5ef151",
+  "run_id": "dev-20260613",
+  "provider": "codex",
+  "label": "development-branch",
+  "uri": "local://git/wt-runtime-kernel-dev",
+  "attached_at": "2026-06-13T09:12:44.649Z"
+}

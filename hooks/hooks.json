@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CODEAGENT3_PLUGIN_ROOT}/scripts/hook-bridge.mjs\"",
+            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]

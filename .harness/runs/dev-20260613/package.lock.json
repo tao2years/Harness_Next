@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "package_id": "refactor-standard",
+  "version": "1.0.0",
+  "spec_snapshot": {
+    "package_id": "refactor-standard",
+    "version": "1.0.0",
+    "gates": [
+      {
+        "gate_id": "tests",
+        "required_evidence": [
+          {
+            "kind": "command_result",
+            "subject": "npm test"
+          }
+        ]
+      }
+    ]
+  },
+  "gates": [
+    {
+      "gate_id": "tests",
+      "required_evidence": [
+        {
+          "kind": "command_result",
+          "subject": "npm test"
+        }
+      ]
+    }
+  ],
+  "runtime_plan": {
+    "stages": [
+      "implementation"
+    ],
+    "entry_stage": "implementation"
+  },
+  "package_hash": "fb40a00e53d07e0aac7f4c1694f8933af888c45a6bc4a07362d3030dea8a226d"
+}

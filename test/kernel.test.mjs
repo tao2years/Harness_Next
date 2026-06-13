@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,7 @@ import {
   recoverRun,
   recordCommandEvidence
 } from '../src/runtime/kernel.mjs';
+import { readEvents } from '../src/runtime/events.mjs';
 
 test('initWorkspace creates Harness project directories', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-init-'));
@@ -23,6 +24,17 @@ test('initWorkspace creates Harness project directories', async () => {
     assert.equal(existsSync(join(root, '.harness', dir)), true);
   }
   assert.equal(existsSync(join(root, '.harness', 'index.md')), true);
+});
+
+test('initWorkspace preserves existing Harness index document', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-preserve-index-'));
+  await mkdir(join(root, '.harness'), { recursive: true });
+  await writeFile(join(root, '.harness', 'index.md'), '# Existing Harness Index\n', 'utf8');
+
+  await initWorkspace({ root });
+  const index = await readFile(join(root, '.harness', 'index.md'), 'utf8');
+
+  assert.equal(index, '# Existing Harness Index\n');
 });
 
 test('compilePackage and createInstance write hash locked control files', async () => {
@@ -67,6 +79,9 @@ test('startRun writes events, checkpoint and readable status projection', async 
   assert.equal(status.event_count, 3);
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'events.jsonl')), true);
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'checkpoints')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'config.yaml')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'reports')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'artifacts')), true);
 });
 
 test('statusRun resolves latest run pointer', async () => {
@@ -127,6 +142,89 @@ test('recordCommandEvidence lets required command gate validate successfully', a
   assert.equal(evidence.record.kind, 'command_result');
   assert.equal(evidence.record.subject, 'npm test');
   assert.equal(report.status, 'pass');
+});
+
+test('recordCommandEvidence records a policy decision before command event', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-policy-'));
+  await initWorkspace({ root });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'policy validation'
+  });
+
+  await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const policyEvent = events.find((event) => event.type === 'policy.evaluated');
+  const commandEvent = events.find((event) => event.type === 'command.completed');
+
+  assert.equal(policyEvent.result.effect, 'allow');
+  assert.equal(commandEvent.result.policy_decision_id, policyEvent.result.policy_decision_id);
+});
+
+test('failed command evidence leaves required command gate blocked', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-failed-evidence-'));
+  await initWorkspace({ root });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'self loop validation'
+  });
+
+  const evidence = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 1,
+    stderr: 'tests failed'
+  });
+  const report = await validateRunById({ root, runId: 'latest' });
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(evidence.record.validation_status, 'invalid');
+  assert.equal(report.status, 'fail');
+  assert.equal(status.status, 'blocked');
+  assert.equal(status.blocked_reason, 'missing_required_evidence');
+});
+
+test('run id rejects path traversal segments', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-safe-id-'));
+  await initWorkspace({ root });
+
+  await assert.rejects(
+    () =>
+      startRun({
+        root,
+        runId: '..\\escape',
+        request: 'unsafe id validation'
+      }),
+    /Invalid run id/
+  );
+});
+
+test('validateRunById detects package lock hash drift', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-lock-drift-'));
+  await initWorkspace({ root });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'lock drift validation'
+  });
+  const packageLockPath = join(run.runDir, 'package.lock.json');
+  const packageLock = JSON.parse(await readFile(packageLockPath, 'utf8'));
+  packageLock.gates = [];
+  await writeFile(packageLockPath, `${JSON.stringify(packageLock, null, 2)}\n`, 'utf8');
+
+  const report = await validateRunById({ root, runId: 'run-fixed' });
+
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures.some((failure) => failure.reason === 'package_lock_hash_mismatch'), true);
 });
 
 test('successful revalidation clears previous blocked projection', async () => {

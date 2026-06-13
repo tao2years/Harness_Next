@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { normalizeHostEvent, resolvePluginRoot } from '../src/adapter/codeagentcli.mjs';
 import { readJsonFile } from '../src/core/fs.mjs';
 import { appendEvent } from '../src/runtime/events.mjs';
+import { createPolicyDecision } from '../src/runtime/policy.mjs';
 
 async function readStdin() {
   if (process.stdin.isTTY) {
@@ -22,7 +23,7 @@ async function readStdin() {
 
 export async function runHookBridge({ stdin = null, env = process.env } = {}) {
   const text = stdin ?? (await readStdin());
-  const input = JSON.parse(text);
+  const input = JSON.parse(stripBom(text));
   const normalized = normalizeHostEvent(input);
   const appendResult = await appendToLatestRun(normalized, env);
   return {
@@ -33,13 +34,28 @@ export async function runHookBridge({ stdin = null, env = process.env } = {}) {
   };
 }
 
+function stripBom(text) {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 async function appendToLatestRun(normalized, env) {
-  const root = env.HARNESS_ROOT ?? env.PWD ?? process.cwd();
+  const root = env.HARNESS_ROOT ?? process.cwd();
   const latest = await readJsonFile(join(root, '.harness', 'latest-run.json'), null);
   if (!latest?.run_id) {
     return { appended: false, reason: 'latest_run_not_found' };
   }
   const runDir = latest.run_dir ?? join(root, '.harness', 'runs', latest.run_id);
+  const policy = createPolicyDecision({
+    actor: normalized.actor.actor_id,
+    capability: capabilityForHostEvent(normalized.host_hook),
+    resourceScope: 'repo'
+  });
+  await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: latest.run_id,
+    type: 'policy.evaluated',
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: policy
+  });
   const event = await appendEvent(join(runDir, 'events.jsonl'), {
     run_id: latest.run_id,
     type: normalized.type,
@@ -47,7 +63,8 @@ async function appendToLatestRun(normalized, env) {
     result: {
       status: 'observed',
       adapter_id: normalized.adapter_id,
-      host_hook: normalized.host_hook
+      host_hook: normalized.host_hook,
+      policy_decision_id: policy.policy_decision_id
     },
     trace_refs: [],
     raw: normalized.raw
@@ -55,7 +72,24 @@ async function appendToLatestRun(normalized, env) {
   return { appended: true, event_hash: event.event_hash };
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}`) {
+function capabilityForHostEvent(hostHook) {
+  if (hostHook === 'PreToolUse') {
+    return 'bash_command';
+  }
+  if (hostHook === 'PostToolUse' || hostHook === 'PostToolUseFailure') {
+    return 'tool_result';
+  }
+  return 'host_event';
+}
+
+export function isMainModule(metaUrl, argvPath) {
+  if (!argvPath) {
+    return false;
+  }
+  return resolve(fileURLToPath(metaUrl)) === resolve(argvPath);
+}
+
+if (isMainModule(import.meta.url, process.argv[1])) {
   runHookBridge()
     .then((result) => {
       process.stdout.write(`${JSON.stringify(result)}\n`);

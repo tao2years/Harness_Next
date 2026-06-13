@@ -2,7 +2,28 @@
 
 日期：2026-06-13
 
-## 单元测试
+本记录是人读摘要；权威事实链以同目录的 `events.jsonl`、`state.json`、`reports/validation.json` 为准。
+
+## 分支与提交
+
+- 文档分支：`wt/docs-product-architecture`
+- 文档提交：`7b8a427 docs: add Harness_Next product architecture`
+- 开发分支：`wt/runtime-kernel-dev`
+- 当前开发目标：Runtime Kernel、验证闭环、CodeAgentCLI adapter、hook bridge、policy/evidence/checkpoint/trace 基础链路
+
+## 已验证能力
+
+- `events.jsonl` 使用 `seq + prev_event_hash + event_hash` 形成可校验事件链。
+- 并发追加事件时使用进程间锁保护 read/seal/append，避免重复 seq 和断链。
+- `package.lock.json`、`instance.lock.json` 会在 run validation 中重新计算 hash。
+- `command_result` evidence 会按 `exit_code === 0` 判定有效性，失败命令不能满足 gate。
+- evidence validation 会重新检查 payload hash，并确认 producer event 存在于事件链中。
+- `policy.evaluated` 已进入受控命令与 CodeAgentCLI hook 事件链，受控事件引用 `policy_decision_id`。
+- CodeAgentCLI hook bridge 支持 Windows 主入口判断、PowerShell 环境变量语法、BOM stdin 输入。
+- `config.yaml`、`run.json`、locks、evidence、checkpoint、trace、validation report 均由 runtime 生成。
+- `trace attach` 会生成 trace ref 文件并追加 `trace.attached` 事件。
+
+## 自动化测试
 
 命令：
 
@@ -13,26 +34,25 @@ npm test
 结果：
 
 ```text
-tests 26
-pass 26
+tests 36
+pass 36
 fail 0
 ```
 
-## CLI Self-loop
-
-命令链：
+## 自闭环命令
 
 ```powershell
-node scripts/harness-next.mjs init --root .tmp/self-loop
-node scripts/harness-next.mjs run --root .tmp/self-loop --request "self loop validation"
-{"hook_event_name":"PreToolUse","tool_name":"Bash"} | node scripts/hook-bridge.mjs
-node scripts/harness-next.mjs validate --root .tmp/self-loop
-node scripts/harness-next.mjs evidence command-result --root .tmp/self-loop --run-id latest --subject "npm test" --exit-code 0 --stdout "26 tests pass"
-node scripts/harness-next.mjs validate --root .tmp/self-loop
-node scripts/harness-next.mjs status --root .tmp/self-loop
+node scripts/harness-next.mjs run start --root . --run-id dev-20260613 --request "Harness_Next runtime kernel development trace"
+{"hook_event_name":"PreToolUse","tool_name":"Bash","source":"self-loop"} | node scripts/hook-bridge.mjs
+node scripts/harness-next.mjs evidence command-result --root . --run-id dev-20260613 --subject "npm test" --exit-code 0 --stdout "36 tests pass"
+node scripts/harness-next.mjs trace attach --root . --run-id dev-20260613 --uri "local://git/wt-runtime-kernel-dev" --provider "codex" --label "development-branch"
+node scripts/harness-next.mjs run validate --root . --run-id dev-20260613
+node scripts/harness-next.mjs run status --root . --run-id dev-20260613
 ```
 
-关键结果：
+## 当前验证结论
+
+`reports/validation.json`：
 
 ```json
 {
@@ -44,28 +64,18 @@ node scripts/harness-next.mjs status --root .tmp/self-loop
 }
 ```
 
-最终状态：
+`state.json`：
 
 ```json
 {
+  "run_id": "dev-20260613",
   "status": "validated",
   "current_stage": "implementation",
-  "event_count": 8
+  "event_count": 11
 }
 ```
 
-## 回归修复
+## 外部依赖检查
 
-- 修复 `node --test` 扫描 `ref_material/` 的问题，测试命令收窄到 `test/*.test.mjs`。
-- 修复 Windows 下 CLI main module 判断。
-- 修复 `latest` Run 指针解析。
-- 修复成功 revalidation 后 projection 仍保持 blocked 的问题。
-- 修正 `hooks/hooks.json` 为 CodeAgentCLI loader 期望的 `{ description, hooks }` 包装结构。
-- 增加 hook bridge 追加 latest Run event ledger 的验证。
-
-## CodeAgentCLI 约束记录
-
-- 当前 PowerShell 环境中 `where.exe cac` 没有返回可执行路径，因此本轮未记录真实 `cac` 端到端加载证据。
-- CodeAgentCLI 参考源码显示插件命令默认按 `pluginName:commandName` 暴露；当前插件名为 `harness-next`，命令文件为 `commands/harness.md`，预期 slash command 入口为 `/harness-next:harness`。
-- `hooks/hooks.json` 已按标准包装结构落地，并给 command hook 显式声明 `shell: powershell`。
-- `scripts/hook-bridge.mjs` 已支持通过 `HARNESS_ROOT` 定位 `.harness/latest-run.json`，并把 host event 追加进对应 Run 的 `events.jsonl`。
+- `ccrt`：已在 PATH 中发现，路径为 `C:\Users\taos\AppData\Roaming\npm\ccrt.cmd`。
+- `cac`：当前 PATH 未发现可执行文件，因此本轮未把真实 CodeAgentCLI 端到端加载记录为通过；已用本地 hook bridge 与插件文件契约测试覆盖 adapter 侧行为。

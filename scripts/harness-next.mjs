@@ -4,42 +4,73 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   initWorkspace,
+  compilePackage,
+  createInstance,
   startRun,
   statusRun,
   validateRunById,
   recoverRun,
-  recordCommandEvidence
+  recordCommandEvidence,
+  listEvidence,
+  attachTraceRef
 } from '../src/runtime/kernel.mjs';
 
 export function parseCliArgs(argv) {
-  const [command, ...rest] = argv;
+  let [command, ...rest] = argv;
   const parsed = {
     command,
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'evidence') {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover'].includes(args[0])) {
+    parsed.subcommand = args[0];
+    args = args.slice(1);
+    if (parsed.subcommand !== 'start') {
+      command = parsed.subcommand;
+      parsed.command = command;
+    }
+  } else if (['evidence', 'instance', 'trace'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index];
     if (token === '--root') {
-      parsed.root = args[++index];
+      parsed.root = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--request') {
-      parsed.request = args[++index];
+      parsed.request = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--request-file') {
-      parsed.requestFile = args[++index];
+      parsed.requestFile = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--run-id') {
-      parsed.runId = args[++index];
+      parsed.runId = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--subject') {
-      parsed.subject = args[++index];
+      parsed.subject = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--exit-code') {
-      parsed.exitCode = Number(args[++index]);
+      parsed.exitCode = parseExitCode(requireOptionValue(args, index, token));
+      index += 1;
     } else if (token === '--stdout') {
-      parsed.stdout = args[++index];
+      parsed.stdout = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--stderr') {
-      parsed.stderr = args[++index];
+      parsed.stderr = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--package-lock') {
+      parsed.packageLockPath = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--uri') {
+      parsed.uri = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--provider') {
+      parsed.provider = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--label') {
+      parsed.label = requireOptionValue(args, index, token);
+      index += 1;
     } else {
       throw new Error(`Unknown argument: ${token}`);
     }
@@ -52,6 +83,19 @@ export async function runCli(argv = process.argv.slice(2)) {
   const command = args.command;
   if (command === 'init') {
     return initWorkspace({ root: args.root });
+  }
+  if (command === 'compile') {
+    return compilePackage({ root: args.root });
+  }
+  if (command === 'instance' && args.subcommand === 'create') {
+    const compiled = args.packageLockPath
+      ? { packageLockPath: args.packageLockPath }
+      : await compilePackage({ root: args.root });
+    return createInstance({
+      root: args.root,
+      packageLockPath: compiled.packageLockPath,
+      request: args.request ?? 'Harness instance'
+    });
   }
   if (command === 'run') {
     const request = args.requestFile
@@ -78,7 +122,35 @@ export async function runCli(argv = process.argv.slice(2)) {
       stderr: args.stderr ?? ''
     });
   }
+  if (command === 'evidence' && args.subcommand === 'list') {
+    return listEvidence({ root: args.root, runId: args.runId ?? 'latest' });
+  }
+  if (command === 'trace' && args.subcommand === 'attach') {
+    return attachTraceRef({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      uri: args.uri,
+      provider: args.provider ?? 'manual',
+      label: args.label ?? 'trace'
+    });
+  }
   throw new Error(`Unsupported harness command: ${command}`);
+}
+
+function requireOptionValue(args, index, token) {
+  const value = args[index + 1];
+  if (value === undefined || value === '' || value.startsWith('--')) {
+    throw new Error(`Missing value for ${token}`);
+  }
+  return value;
+}
+
+function parseExitCode(value) {
+  const exitCode = Number(value);
+  if (!Number.isInteger(exitCode) || exitCode < 0) {
+    throw new Error(`Invalid --exit-code: ${value}`);
+  }
+  return exitCode;
 }
 
 export function isMainModule(metaUrl, argvPath) {

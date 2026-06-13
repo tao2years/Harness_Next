@@ -1,7 +1,6 @@
-run_id: dev-20260613
-branch: wt/runtime-kernel-dev
-purpose: "Runtime Kernel and CodeAgentCLI first adapter development"
+schema_version: 1
+run_id: "dev-20260613"
+request: "Harness_Next runtime kernel development trace"
+package_hash: "fb40a00e53d07e0aac7f4c1694f8933af888c45a6bc4a07362d3030dea8a226d"
+instance_hash: "165c5627f4fec41e063cdd99d9be52f4f19ee728c770c4bcb36ac796fe6b4b98"
 authority: "events.jsonl"
-verification:
-  unit_tests: "npm test"
-  self_loop: "node scripts/harness-next.mjs init/run/validate/evidence/validate/status"

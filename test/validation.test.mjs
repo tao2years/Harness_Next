@@ -91,6 +91,31 @@ test('command result evidence satisfies a required command gate', () => {
   assert.deepEqual(report.failures, []);
 });
 
+test('failed command result evidence cannot satisfy a required command gate', () => {
+  const commandResult = createEvidenceRecord({
+    runId: 'run-1',
+    kind: 'command_result',
+    producerEventId: 'event-4',
+    subject: 'npm test',
+    payload: { exit_code: 1, stdout: '', stderr: 'failed' },
+    gateRefs: ['tests']
+  });
+
+  const report = validateGates({
+    gates: [
+      {
+        gate_id: 'tests',
+        required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+      }
+    ],
+    evidenceRecords: [commandResult]
+  });
+
+  assert.equal(commandResult.validation_status, 'invalid');
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures[0].reason, 'missing_required_evidence');
+});
+
 test('createCheckpoint anchors event, package, instance and state hashes', () => {
   const checkpoint = createCheckpoint({
     runId: 'run-1',
