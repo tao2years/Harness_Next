@@ -2,7 +2,7 @@
 
 最后更新：2026-06-14 04:25:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 Workbench stage graph 与 Recovery replay/rollback 操作层。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；最近完成 Workbench stage graph 与 Recovery replay/rollback 操作层，当前推进 evidence / trace 点击加载详情。
 
 ## 1. 当前结论
 
@@ -94,27 +94,21 @@ e7cb73d docs: sync package registry progress
 81b86bc feat: validate package dependency graph policies
 1ed7f50 docs: sync dependency policy progress
 f98b4c6 feat: replay recovery checkpoints and restore artifacts
+ed5e5b2 docs: sync recovery progress
+211204f feat: expose workbench stage graph and recovery actions
 ```
 
 当前待提交主题：
 
 ```text
-Workbench stage graph 与 Recovery replay/rollback 操作层
+Workbench evidence / trace 点击加载详情
 ```
 
 涉及文件：
 
 ```text
-src/workbench/model.mjs
-src/workbench/server.mjs
-test/workbench.test.mjs
+待进入实现切片后更新
 docs/PROGRESS.md
-docs/INDEX.md
-docs/READING_ORDER.md
-docs/context/project-memory.md
-docs/review/2026-06-14-product-completion-gap-matrix.md
-docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md
 ```
 
 ## 3. 本轮新增能力
