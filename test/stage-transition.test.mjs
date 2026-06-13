@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  advanceRun,
+  compilePackage,
+  createInstance,
+  recordFileArtifactEvidence,
+  startRun,
+  statusRun,
+  validateRunById
+} from '../src/runtime/kernel.mjs';
+import { runCli } from '../scripts/harness-next.mjs';
+import { readEvents } from '../src/runtime/events.mjs';
+
+const SPEC = {
+  schema_version: 1,
+  package_id: 'stage-transition-flow',
+  version: '1.0.0',
+  entry_stage: 'design',
+  stages: [
+    {
+      stage_id: 'design',
+      title: '设计',
+      gates: ['design-reviewed'],
+      capabilities: ['agent.plan'],
+      checkpoint: { trigger: 'after_stage' },
+      recovery: { routes: ['revise_spec'] }
+    },
+    {
+      stage_id: 'implementation',
+      title: '实现',
+      gates: ['tests'],
+      capabilities: ['bash_command'],
+      checkpoint: { trigger: 'after_stage' },
+      recovery: { routes: ['collect_required_evidence', 'rerun_validation'] }
+    }
+  ],
+  transitions: [{ from: 'design', to: 'implementation', condition: 'design-reviewed.pass' }],
+  gates: [
+    {
+      gate_id: 'design-reviewed',
+      required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }]
+    },
+    {
+      gate_id: 'tests',
+      required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+    }
+  ],
+  capability_bindings: [
+    {
+      capability_id: 'agent.plan',
+      adapter_id: 'codeagentcli',
+      operation: 'agent_delegate',
+      enforceability: 'observed'
+    },
+    {
+      capability_id: 'bash_command',
+      adapter_id: 'codeagentcli',
+      operation: 'execute',
+      enforceability: 'enforced'
+    }
+  ]
+};
+
+test('file artifact evidence satisfies the current design gate and advances to next stage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-advance-'));
+  const run = await startCompiledRun({ root });
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Design\n', 'utf8');
+
+  const evidence = await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'design.md',
+    path: designPath
+  });
+  const report = await validateRunById({ root, runId: 'latest' });
+  const advance = await advanceRun({ root, runId: 'latest' });
+  const status = await statusRun({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(evidence.record.kind, 'file_artifact');
+  assert.equal(report.status, 'pass');
+  assert.equal(advance.status, 'advanced');
+  assert.equal(advance.from_stage, 'design');
+  assert.equal(advance.to_stage, 'implementation');
+  assert.equal(status.current_stage, 'implementation');
+  assert.equal(events.some((event) => event.type === 'stage.exited' && event.stage_id === 'design'), true);
+  assert.equal(events.some((event) => event.type === 'stage.entered' && event.stage_id === 'implementation'), true);
+});
+
+test('advanceRun blocks when the current stage evidence gate is missing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-block-'));
+  await startCompiledRun({ root });
+
+  const advance = await advanceRun({ root, runId: 'latest' });
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(advance.status, 'blocked');
+  assert.equal(advance.validation.status, 'fail');
+  assert.equal(status.current_stage, 'design');
+  assert.equal(status.status, 'blocked');
+});
+
+test('CLI records file artifact evidence and advances the run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-cli-'));
+  const { compiled, instance } = await compileStagePackage({ root });
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-cli-stage',
+    '--request',
+    'cli stage advance',
+    '--package-lock',
+    compiled.packageLockPath,
+    '--instance-lock',
+    instance.instanceLockPath
+  ]);
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# CLI Design\n', 'utf8');
+
+  await runCli([
+    'evidence',
+    'file-artifact',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--subject',
+    'design.md',
+    '--path',
+    designPath
+  ]);
+  const advance = await runCli(['run', 'advance', '--root', root, '--run-id', 'latest']);
+
+  assert.equal(advance.status, 'advanced');
+  assert.equal(advance.to_stage, 'implementation');
+});
+
+test('CLI records command evidence from stdout and stderr files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-command-files-'));
+  const run = await startRun({
+    root,
+    runId: 'run-command-files',
+    request: 'command files'
+  });
+  const stdoutPath = join(root, 'stdout.log');
+  const stderrPath = join(root, 'stderr.log');
+  await writeFile(stdoutPath, 'tests pass\n', 'utf8');
+  await writeFile(stderrPath, '', 'utf8');
+
+  const result = await runCli([
+    'evidence',
+    'command-result',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--subject',
+    'npm test',
+    '--exit-code',
+    '0',
+    '--stdout-file',
+    stdoutPath,
+    '--stderr-file',
+    stderrPath
+  ]);
+
+  assert.equal(result.record.payload.stdout, 'tests pass\n');
+  assert.equal(result.record.payload.stderr, '');
+  assert.equal(result.record.validation_status, 'valid');
+  assert.match(run.runDir, /run-command-files/);
+});
+
+async function startCompiledRun({ root }) {
+  const { compiled, instance } = await compileStagePackage({ root });
+  return startRun({
+    root,
+    runId: 'run-stage',
+    request: 'stage transition',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+}
+
+async function compileStagePackage({ root }) {
+  const compiled = await compilePackage({ root, spec: SPEC });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'stage transition'
+  });
+  return { compiled, instance };
+}

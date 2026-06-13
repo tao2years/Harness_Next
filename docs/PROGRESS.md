@@ -14,7 +14,7 @@ e942e1b feat: harden codeagentcli real host adapter
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路，以及 Spec -> Package Assembler 的第一轮产品化实现。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现，以及 MOCO 真实 brownfield 项目的多阶段 dogfood run。
 
 已经跑通的核心链路：
 
@@ -29,6 +29,7 @@ Design / Spec 文件
 -> Policy
 -> Evidence
 -> Checkpoint
+-> Stage Advance
 -> Trace Ref
 -> Validation
 -> 基础 Recovery Plan
@@ -41,7 +42,6 @@ Workbench UI
 Package Registry
 多 Adapter Runtime
 真实 ccrt Trace 导入
-MOCO brownfield dogfood
 Assembler 完整 schema / manifest / registry 化
 Recovery 回放/回滚执行器
 Evolution 沉淀与晋升治理
@@ -58,13 +58,13 @@ Evolution 沉淀与晋升治理
 | 对抗审视 | 已完成 | 已形成完整系统设计审视文档，主要风险已沉淀到设计和交付计划。 |
 | Runtime Kernel 主链 | 已完成首批可用版本 | 可创建 run、写入 hash-chained event ledger、生成 checkpoint/evidence/trace、执行 validation。 |
 | Event Ledger | 已完成并持续加固 | 支持 `seq`、`prev_event_hash`、`event_hash`；并发追加已有文件锁保护，Windows 锁竞争已加固。 |
-| Evidence Gate | 已完成首批规则 | required command gate 只能由成功命令 evidence 满足，失败命令和 agent summary 不能绕过。 |
+| Evidence Gate | 已完成首批规则 | required command gate 只能由成功命令 evidence 满足，失败命令和 agent summary 不能绕过；已支持 `file_artifact` 证据入口。 |
 | Policy 链路 | 已完成首批规则 | 受控命令和 CodeAgentCLI hook event 会记录 `policy_decision_id`。 |
 | Checkpoint | 已完成首批记录能力 | checkpoint 绑定 event、package、instance、state hash。 |
 | Recovery | 部分完成 | 当前能生成基础 recovery plan，还没有 replay / rollback 执行器。 |
 | Trace | 部分完成 | 当前能 attach trace ref，还没有导入真实 ccrt trace 数据。 |
 | CodeAgentCLI Adapter | 已完成首批真实宿主验证 | 插件 manifest、slash command、hook bridge、host event append、state projection、外部目录 E2E 已验证。 |
-| MOCO Dogfood | 未完成 | 尚未在 `tao2years/MOCO` 上跑完整 Harness run。 |
+| MOCO Dogfood | 已完成首批多阶段验证 | 已在 MOCO 副本生成真实 `.harness/`，完成 design evidence、stage advance、`mvn test` command evidence、validation pass 和 run completed。 |
 | Assembler | 已完成首批产品化实现 | 新增 `src/runtime/assembler.mjs`，可将多阶段 Spec 编译为稳定 PackageLock，输出 runtime plan、stage contracts、capability plan、policy bundle、evidence contract、checkpoint/recovery/trace/evolution plan。 |
 | Workbench UI | 未开始 | 还没有产品界面。 |
 | Package Registry | 未开始 | 还没有版本、签名、发布、兼容性、回滚机制。 |
@@ -75,8 +75,10 @@ Evolution 沉淀与晋升治理
 
 - `src/runtime/assembler.mjs`：新增 Spec -> Package Assembler，负责规范化、校验和编译 PackageLock。
 - `src/runtime/kernel.mjs`：`compilePackage` 委托 Assembler；`startRun` 从 `runtime_plan.entry_stage` 启动；`validateRunById` 按当前 stage contract 选择 gate，并兼容 `evidence_contract.gates`。
-- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`。
+- `src/runtime/kernel.mjs`：新增 `recordFileArtifactEvidence` 与 `advanceRun`，支持当前 stage gate 通过后推进或完成 run。
+- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`；新增 `run advance`、`evidence file-artifact`、`--stdout-file`、`--stderr-file`。
 - `test/assembler.test.mjs`：新增 Assembler TDD 覆盖，包含多阶段编译、非法 transition、缺失 capability binding、package path 安全、当前 stage gate、CLI spec 文件和 lock 驱动 run。
+- `test/stage-transition.test.mjs`：新增 stage transition、file artifact evidence 和命令日志文件证据测试。
 
 ## 4. 已落地代码入口
 
@@ -107,6 +109,7 @@ CLI：
 测试：
 
 - `test/assembler.test.mjs`
+- `test/stage-transition.test.mjs`
 - `test/kernel.test.mjs`
 - `test/events.test.mjs`
 - `test/validation.test.mjs`
@@ -122,10 +125,13 @@ node scripts/harness-next.mjs init --root <repo>
 node scripts/harness-next.mjs compile --root <repo> --spec-file <harness.spec.json>
 node scripts/harness-next.mjs instance create --root <repo> --package-lock <package.lock.json> --request <text>
 node scripts/harness-next.mjs run start --root <repo> --request <text> --package-lock <package.lock.json> --instance-lock <instance.lock.json>
+node scripts/harness-next.mjs evidence file-artifact --root <repo> --run-id latest --subject design.md --path <repo>\design.md
 node scripts/harness-next.mjs run status --root <repo> --run-id latest
 node scripts/harness-next.mjs run validate --root <repo> --run-id latest
+node scripts/harness-next.mjs run advance --root <repo> --run-id latest
 node scripts/harness-next.mjs run recover --root <repo> --run-id latest
 node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "npm test" --exit-code 0
+node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "mvn test" --exit-code 0 --stdout-file stdout.log --stderr-file stderr.log
 node scripts/harness-next.mjs evidence list --root <repo> --run-id latest
 node scripts/harness-next.mjs trace attach --root <repo> --run-id latest --uri <trace-uri>
 ```
@@ -150,8 +156,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 52
-pass 52
+tests 56
+pass 56
 fail 0
 ```
 
@@ -222,6 +228,18 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-
 }
 ```
 
+MOCO dogfood：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\moco-dogfood-20260613-stage-flow
+run_id: moco-dogfood-stage-flow
+events: 19
+evidence: 2
+checkpoints: 2
+status: completed
+validation: pass
+```
+
 ## 7. 已关闭的真实问题
 
 1. CodeAgentCLI manifest 不接受 Harness 内部 `capabilities` 字段。
@@ -248,9 +266,18 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-
 8. validation 曾按全包 gate 判断，容易在多阶段流程里提前校验未来阶段。
    处理：优先按当前 `stage_contracts[current_stage].gates` 选择 gate。
 
+9. Runtime 没有 stage advance 能力，真实项目只能停留在首阶段。
+   处理：新增 `advanceRun` 和 CLI `run advance`。
+
+10. Runtime 没有 `file_artifact` evidence 入口，design gate 无法机器验证。
+    处理：新增 `recordFileArtifactEvidence` 和 CLI `evidence file-artifact`。
+
+11. 真实命令输出不适合塞进 `--stdout` / `--stderr` 参数。
+    处理：新增 `--stdout-file` 与 `--stderr-file`。
+
 ## 8. 下一批交付优先级
 
-1. MOCO Dogfood：在 `tao2years/MOCO` 上生成真实 `.harness/`，记录 run、events、evidence、checkpoint、validation。
+1. CodeAgentCLI + ccrt MOCO Dogfood：让真实宿主和 trace provider 参与 MOCO run。
 2. 协议产品化：冻结 Spec、PackageLock、InstanceLock、Event、Evidence、Adapter Manifest schema。
 3. Assembler 深化：补齐 manifest、template/rule/policy resolution、adapter manifest coverage、input/output/artifact 数据流校验。
 4. Recovery 执行器：从只生成 plan 升级为可 replay / rollback 的恢复机制。
@@ -265,17 +292,18 @@ D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-
 1. `docs/PROGRESS.md`
 2. `docs/trace/2026-06-13-codeagentcli-e2e.md`
 3. `docs/trace/2026-06-13-assembler-spec-package.md`
-4. `docs/design/harness-next-product-architecture.md`
-5. `docs/implementation/harness-next-delivery-plan.md`
-6. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-7. `docs/context/project-memory.md`
-8. `.harness/runs/dev-20260613/artifacts/validation.md`
-9. `.harness/runs/dev-20260613/reports/validation.json`
-10. `.harness/runs/dev-20260613/events.jsonl`
+4. `docs/trace/2026-06-13-moco-dogfood-stage-flow.md`
+5. `docs/design/harness-next-product-architecture.md`
+6. `docs/implementation/harness-next-delivery-plan.md`
+7. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+8. `docs/context/project-memory.md`
+9. `.harness/runs/dev-20260613/artifacts/validation.md`
+10. `.harness/runs/dev-20260613/reports/validation.json`
+11. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 
-- 尚未在 MOCO 真实 brownfield 项目上完成 dogfood。
+- MOCO 首批 dogfood 已通过 Harness CLI 完成，但尚未接入真实 CodeAgentCLI + ccrt trace provider。
 - 当前 Runtime 是本地文件系统实现，属于 tamper-evident，不是 tamper-proof。
 - 当前 policy 仍是基础 allow / unsupported decision，不是完整组织级策略引擎。
 - 当前 recovery 只有 plan，没有 replay / rollback 执行器。

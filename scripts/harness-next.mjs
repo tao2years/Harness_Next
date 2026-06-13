@@ -11,6 +11,8 @@ import {
   validateRunById,
   recoverRun,
   recordCommandEvidence,
+  recordFileArtifactEvidence,
+  advanceRun,
   listEvidence,
   attachTraceRef
 } from '../src/runtime/kernel.mjs';
@@ -22,7 +24,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -56,8 +58,17 @@ export function parseCliArgs(argv) {
     } else if (token === '--stdout') {
       parsed.stdout = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--stdout-file') {
+      parsed.stdoutFile = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--stderr') {
       parsed.stderr = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--stderr-file') {
+      parsed.stderrFile = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--path') {
+      parsed.path = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--package-lock') {
       parsed.packageLockPath = requireOptionValue(args, index, token);
@@ -127,14 +138,31 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (command === 'recover') {
     return recoverRun({ root: args.root, runId: args.runId ?? 'latest' });
   }
+  if (command === 'advance') {
+    return advanceRun({ root: args.root, runId: args.runId ?? 'latest' });
+  }
   if (command === 'evidence' && args.subcommand === 'command-result') {
+    const stdout = args.stdoutFile
+      ? await readFile(args.stdoutFile, 'utf8')
+      : args.stdout ?? '';
+    const stderr = args.stderrFile
+      ? await readFile(args.stderrFile, 'utf8')
+      : args.stderr ?? '';
     return recordCommandEvidence({
       root: args.root,
       runId: args.runId ?? 'latest',
       subject: args.subject,
       exitCode: args.exitCode,
-      stdout: args.stdout ?? '',
-      stderr: args.stderr ?? ''
+      stdout,
+      stderr
+    });
+  }
+  if (command === 'evidence' && args.subcommand === 'file-artifact') {
+    return recordFileArtifactEvidence({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      subject: args.subject,
+      path: args.path
     });
   }
   if (command === 'evidence' && args.subcommand === 'list') {

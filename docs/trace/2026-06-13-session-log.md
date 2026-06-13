@@ -170,3 +170,66 @@ D:\harness_repos\Harness_Next\.tmp\assembler-run-verify
 ```text
 docs/trace/2026-06-13-assembler-spec-package.md
 ```
+
+## 9. Stage Transition 与 MOCO Dogfood
+
+本轮继续补齐多阶段 Runtime 能力，并在 MOCO 副本上完成首批真实 dogfood。
+
+新增能力：
+
+- `recordFileArtifactEvidence`：记录 `file_artifact` evidence。
+- `advanceRun`：当前 stage gate 通过后推进到下一 stage；无下一 stage 时完成 run。
+- CLI `evidence file-artifact`。
+- CLI `run advance`。
+- CLI `evidence command-result --stdout-file --stderr-file`。
+
+TDD 覆盖：
+
+- 文件证据满足 design gate 后推进到 implementation。
+- 当前 stage 缺证据时 advance 阻断。
+- CLI 记录文件证据并推进 run。
+- CLI 从 stdout/stderr 日志文件记录 command evidence。
+
+自动化验证：
+
+```text
+npm test
+tests 56
+pass 56
+fail 0
+```
+
+MOCO dogfood 副本：
+
+```text
+D:\harness_repos\Harness_Next_E2E\moco-dogfood-20260613-stage-flow
+```
+
+MOCO run：
+
+```text
+run_id: moco-dogfood-stage-flow
+status: completed
+events: 19
+evidence: 2
+checkpoints: 2
+validation: pass
+```
+
+最终 validation：
+
+```json
+{
+  "status": "pass",
+  "event_chain": "pass",
+  "gates": "pass",
+  "projection": "pass",
+  "failures": []
+}
+```
+
+详细记录：
+
+```text
+docs/trace/2026-06-13-moco-dogfood-stage-flow.md
+```
