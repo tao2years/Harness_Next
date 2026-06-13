@@ -791,9 +791,15 @@ test('workbench snapshot exposes recovery plans and executions', async () => {
     assert.equal(snapshot.recovery.length, 1);
     assert.equal(snapshot.recovery[0].run_id, 'run-recovery-center');
     assert.equal(snapshot.recovery[0].plan.failure_code, 'missing_required_evidence');
+    assert.equal(snapshot.recovery[0].plan.checkpoint_replay.candidates[0].status, 'verified');
+    assert.equal(snapshot.recovery[0].plan.affected_artifacts.length, 0);
     assert.equal(snapshot.recovery[0].executions.length, 1);
     assert.equal(snapshot.recovery[0].executions[0].execution_id, execution.execution_id);
     assert.equal(snapshot.recovery[0].executions[0].status, 'blocked');
+    assert.equal(
+      snapshot.recovery[0].executions[0].actions.some((action) => action.action === 'replay_checkpoint_state'),
+      true
+    );
   } finally {
     await close(server);
   }

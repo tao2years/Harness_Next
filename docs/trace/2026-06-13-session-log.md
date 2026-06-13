@@ -1807,3 +1807,31 @@ fail 0
 ```text
 docs/trace/2026-06-14-package-registry-dependency-graph-policy.md
 ```
+
+## 47. Recovery Checkpoint Replay 与 Artifact Rollback
+
+本轮补齐 Recovery 控制面的 checkpoint replay 和 artifact snapshot restore。
+
+新增 Runtime 行为：
+- `recoverRun()` 从 validation failure 提取 `affected_artifacts`。
+- `recoverRun()` 读取 checkpoint 文件并用事件前缀重建 state hash。
+- recovery plan 新增 `checkpoint_replay.candidates[]`。
+- `executeRecovery()` 执行 `replay_checkpoint_state` 并写入 `recovery.checkpoint_replayed`。
+- `executeRecovery()` 执行 `restore_artifact_snapshots` 并写入 `recovery.artifacts_restored`。
+- artifact restore 只在 source hash 匹配 evidence hash 时恢复 run 内 artifact snapshot。
+
+新增 Workbench 行为：
+- recovery snapshot 摘要透出 `checkpoint_replay`。
+- recovery snapshot 摘要透出 `affected_artifacts`。
+
+TDD 记录：
+```text
+node --test test\kernel.test.mjs --test-name-pattern "recover|recovery"
+node --test test\stage-transition.test.mjs --test-name-pattern "executeRecovery restores drifted file artifact snapshots before revalidation"
+node --test test\workbench.test.mjs --test-name-pattern "workbench snapshot exposes recovery plans and executions"
+```
+
+完整记录：
+```text
+docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md
+```

@@ -7,7 +7,9 @@ import {
   advanceRun,
   compilePackage,
   createInstance,
+  executeRecovery,
   recordFileArtifactEvidence,
+  recoverRun,
   startRun,
   statusRun,
   validateRunById
@@ -133,6 +135,38 @@ test('validateRunById detects file artifact snapshot drift', async () => {
     report.failures.some((failure) => failure.reason === 'evidence_artifact_hash_mismatch'),
     true
   );
+});
+
+test('executeRecovery restores drifted file artifact snapshots before revalidation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-artifact-recovery-'));
+  const run = await startCompiledRun({ root });
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Recoverable Design\n', 'utf8');
+  const evidence = await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'design.md',
+    path: designPath
+  });
+  const artifactPath = join(run.runDir, evidence.record.artifact_refs[0].path);
+  await writeFile(artifactPath, '# Drifted Snapshot\n', 'utf8');
+  await validateRunById({ root, runId: 'latest' });
+
+  const recovery = await recoverRun({ root, runId: 'latest' });
+  const execution = await executeRecovery({ root, runId: 'latest' });
+  const report = await validateRunById({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(recovery.plan.affected_artifacts.length, 1);
+  assert.equal(recovery.plan.affected_artifacts[0].evidence_id, evidence.record.evidence_id);
+  assert.equal(recovery.plan.next_actions.includes('restore_artifact_snapshots'), true);
+  assert.equal(
+    execution.actions.some((action) => action.action === 'restore_artifact_snapshots' && action.status === 'restored'),
+    true
+  );
+  assert.equal(events.some((event) => event.type === 'recovery.artifacts_restored'), true);
+  assert.equal(await readFile(artifactPath, 'utf8'), '# Recoverable Design\n');
+  assert.equal(report.status, 'pass');
 });
 
 test('advanceRun blocks when the current stage evidence gate is missing', async () => {

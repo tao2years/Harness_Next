@@ -1576,16 +1576,27 @@ export async function recoverRun({ root, runId }) {
     failures: [{ reason: 'validation_required' }]
   });
   const state = await statusRun({ root, runId });
+  const affectedArtifacts = await affectedArtifactsFromValidation({ runDir, failures: report.failures ?? [] });
+  const checkpointReplay = await checkpointReplayPlan(runDir);
+  const nextActions = ['collect_required_evidence'];
+  if (checkpointReplay.candidates.some((candidate) => candidate.status === 'verified')) {
+    nextActions.push('replay_checkpoint_state');
+  }
+  if (affectedArtifacts.length > 0) {
+    nextActions.push('restore_artifact_snapshots');
+  }
+  nextActions.push('rerun_validation');
   const plan = {
     recovery_id: `recovery-${resolvedRunId}`,
     run_id: resolvedRunId,
     failure_code: report.failures?.[0]?.reason ?? 'validation_failed',
     failed_stage: state.current_stage,
     safe_checkpoint_candidates: await checkpointIds(runDir),
+    checkpoint_replay: checkpointReplay,
     data_loss_risk: 'none',
-    affected_artifacts: [],
+    affected_artifacts: affectedArtifacts,
     required_approval: false,
-    next_actions: ['collect_required_evidence', 'rerun_validation'],
+    next_actions: nextActions,
     validation_after_recovery: 'harness run validate'
   };
   const recoveryPlanPath = join(runDir, 'recovery', 'plan.json');
@@ -1637,6 +1648,39 @@ export async function executeRecovery({ root, runId }) {
         status: evidenceRecords.length > 0 ? 'observed' : 'manual_required',
         evidence_count: evidenceRecords.length
       });
+    } else if (action === 'replay_checkpoint_state') {
+      const replayAction = replayCheckpointState(plan.checkpoint_replay ?? { candidates: [] });
+      actions.push(replayAction);
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'recovery.checkpoint_replayed',
+        stage_id: state.current_stage,
+        actor: { actor_id: 'runtime', actor_type: 'system' },
+        checkpoint_ref: replayAction.checkpoint_id,
+        result: {
+          status: replayAction.status,
+          recovery_id: plan.recovery_id,
+          event_seq: replayAction.event_seq,
+          replayed_state_hash: replayAction.replayed_state_hash
+        }
+      });
+      await writeState(runDir);
+    } else if (action === 'restore_artifact_snapshots') {
+      const restoreAction = await restoreArtifactSnapshots({ runDir, affectedArtifacts: plan.affected_artifacts ?? [] });
+      actions.push(restoreAction);
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'recovery.artifacts_restored',
+        stage_id: state.current_stage,
+        actor: { actor_id: 'runtime', actor_type: 'system' },
+        result: {
+          status: restoreAction.status,
+          restored_count: restoreAction.restored_count,
+          recovery_id: plan.recovery_id,
+          artifacts: restoreAction.artifacts
+        }
+      });
+      await writeState(runDir);
     } else if (action === 'rerun_validation') {
       validation = await validateRunById({ root, runId: resolvedRunId });
       actions.push({
@@ -1708,6 +1752,122 @@ export async function executeRecovery({ root, runId }) {
     validation: validation.status
   });
   return execution;
+}
+
+async function checkpointReplayPlan(runDir) {
+  const checkpoints = await readCheckpointRecords(runDir);
+  const events = await readEvents(join(runDir, 'events.jsonl'));
+  const candidates = checkpoints
+    .map((checkpoint) => {
+      const prefix = events.slice(0, checkpoint.event_seq);
+      const event = prefix.at(-1);
+      const replayedState = projectRunState(prefix);
+      const replayedStateHash = stateHash(replayedState);
+      const eventHashMatches = event?.event_hash === checkpoint.event_hash;
+      const stateHashMatches = replayedStateHash === checkpoint.state_hash;
+      return {
+        checkpoint_id: checkpoint.checkpoint_id,
+        event_seq: checkpoint.event_seq,
+        event_hash: checkpoint.event_hash,
+        state_hash: checkpoint.state_hash,
+        replayed_state_hash: replayedStateHash,
+        status: eventHashMatches && stateHashMatches ? 'verified' : 'blocked',
+        reason: eventHashMatches && stateHashMatches ? null : 'checkpoint_replay_mismatch'
+      };
+    })
+    .sort((a, b) => b.event_seq - a.event_seq || a.checkpoint_id.localeCompare(b.checkpoint_id));
+  return { candidates };
+}
+
+function replayCheckpointState(checkpointReplay) {
+  const candidate = (checkpointReplay.candidates ?? []).find((item) => item.status === 'verified');
+  if (!candidate) {
+    return {
+      action: 'replay_checkpoint_state',
+      status: 'blocked',
+      reason: 'no_verified_checkpoint'
+    };
+  }
+  return {
+    action: 'replay_checkpoint_state',
+    status: 'verified',
+    checkpoint_id: candidate.checkpoint_id,
+    event_seq: candidate.event_seq,
+    replayed_state_hash: candidate.replayed_state_hash
+  };
+}
+
+async function affectedArtifactsFromValidation({ runDir, failures }) {
+  const artifactFailures = failures.filter((failure) => {
+    return failure.evidence_id && failure.artifact_path && failure.reason?.startsWith('evidence_artifact_');
+  });
+  if (artifactFailures.length === 0) {
+    return [];
+  }
+  const records = await readEvidenceRecords(join(runDir, 'evidence'));
+  const recordsById = new Map(records.map((record) => [record.evidence_id, record]));
+  return artifactFailures.map((failure) => {
+    const record = recordsById.get(failure.evidence_id);
+    const artifact = record?.artifact_refs?.find((candidate) => candidate.path === failure.artifact_path);
+    return {
+      evidence_id: failure.evidence_id,
+      artifact_path: failure.artifact_path,
+      reason: failure.reason,
+      expected_hash: artifact?.content_hash ?? null,
+      source_path: artifact?.source_path ?? null
+    };
+  });
+}
+
+async function restoreArtifactSnapshots({ runDir, affectedArtifacts }) {
+  const results = [];
+  for (const artifact of affectedArtifacts) {
+    if (!artifact.source_path || !artifact.expected_hash) {
+      results.push({
+        evidence_id: artifact.evidence_id,
+        artifact_path: artifact.artifact_path,
+        status: 'blocked',
+        reason: 'missing_recovery_source'
+      });
+      continue;
+    }
+    try {
+      const sourceBytes = await readFile(artifact.source_path);
+      const sourceHash = sha256BytesHex(sourceBytes);
+      if (sourceHash !== artifact.expected_hash) {
+        results.push({
+          evidence_id: artifact.evidence_id,
+          artifact_path: artifact.artifact_path,
+          status: 'blocked',
+          reason: 'source_hash_mismatch'
+        });
+        continue;
+      }
+      await copyFile(artifact.source_path, join(runDir, artifact.artifact_path));
+      results.push({
+        evidence_id: artifact.evidence_id,
+        artifact_path: artifact.artifact_path,
+        status: 'restored'
+      });
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+      results.push({
+        evidence_id: artifact.evidence_id,
+        artifact_path: artifact.artifact_path,
+        status: 'blocked',
+        reason: 'source_missing'
+      });
+    }
+  }
+  const restoredCount = results.filter((result) => result.status === 'restored').length;
+  return {
+    action: 'restore_artifact_snapshots',
+    status: restoredCount === affectedArtifacts.length ? 'restored' : 'blocked',
+    restored_count: restoredCount,
+    artifacts: results
+  };
 }
 
 export async function extractEvolutionCandidates({ root, runId }) {
@@ -2542,6 +2702,23 @@ async function checkpointIds(runDir) {
       .filter((name) => name.endsWith('.json'))
       .map((name) => name.replace(/\.json$/, ''))
       .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function readCheckpointRecords(runDir) {
+  try {
+    const checkpointDir = join(runDir, 'checkpoints');
+    const entries = (await readdir(checkpointDir)).filter((name) => name.endsWith('.json')).sort();
+    const checkpoints = [];
+    for (const entry of entries) {
+      checkpoints.push(await readJsonFile(join(checkpointDir, entry)));
+    }
+    return checkpoints;
   } catch (error) {
     if (error.code === 'ENOENT') {
       return [];

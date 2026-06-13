@@ -438,6 +438,8 @@ function summarizeRecoveryPlan(plan) {
     failure_code: plan.failure_code,
     failed_stage: plan.failed_stage ?? null,
     safe_checkpoint_candidates: plan.safe_checkpoint_candidates ?? [],
+    checkpoint_replay: plan.checkpoint_replay ?? { candidates: [] },
+    affected_artifacts: plan.affected_artifacts ?? [],
     data_loss_risk: plan.data_loss_risk ?? null,
     confidence: plan.confidence ?? null,
     required_approval: plan.required_approval ?? false,

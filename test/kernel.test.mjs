@@ -125,6 +125,9 @@ test('validateRunById blocks missing required evidence and recoverRun writes a p
   assert.equal(status.status, 'blocked');
   assert.equal(status.blocked_reason, 'missing_required_evidence');
   assert.equal(recovery.plan.failure_code, 'missing_required_evidence');
+  assert.equal(recovery.plan.next_actions.includes('replay_checkpoint_state'), true);
+  assert.equal(recovery.plan.checkpoint_replay.candidates.length, 1);
+  assert.equal(recovery.plan.checkpoint_replay.candidates[0].status, 'verified');
   assert.match(planText, /validation_after_recovery/);
 });
 
@@ -162,6 +165,7 @@ test('run recover --execute reruns validation after evidence is supplied and rec
   assert.equal(execution.validation.status, 'pass');
   assert.equal(status.status, 'validated');
   assert.equal(events.some((event) => event.type === 'recovery.started'), true);
+  assert.equal(events.some((event) => event.type === 'recovery.checkpoint_replayed'), true);
   assert.equal(events.some((event) => event.type === 'recovery.executed'), true);
   assert.equal(events.some((event) => event.type === 'run.recovered'), true);
   assert.equal(existsSync(join(run.runDir, 'recovery', 'executions', `${execution.execution_id}.json`)), true);

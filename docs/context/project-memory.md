@@ -128,7 +128,8 @@ Workbench 已接入 Trace Center：
 - `events.jsonl` 是权威，`state.json` 是 projection。
 - event 必须带 `seq`、`prev_event_hash`、`event_hash`。
 - policy decision 标注 `enforced`、`observed`、`unsupported`。
-- checkpoint 是 recovery anchor，不等同于 automatic rollback。
+- checkpoint 是 recovery anchor；当前已支持 checkpoint replay 校验，但不截断事件账本。
+- artifact rollback 当前恢复 run 内 evidence snapshot，不直接改写用户工作区文件。
 - MOCO dogfood 成功标准是可信 Run，而不是伪造完成。
 - 非 ASCII request 优先使用 `--request-file`。
 
@@ -155,7 +156,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Package Registry：发布、安装、版本观察。
 - Run Console：启动、validate、advance、recover、recover execute。
 - Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
-- Recovery Center：展示 recovery plan 和 execution。
+- Recovery Center：展示 recovery plan、checkpoint replay、affected artifact 和 execution。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
 
