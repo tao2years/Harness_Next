@@ -194,8 +194,8 @@ TDD 覆盖：
 
 ```text
 npm test
-tests 56
-pass 56
+tests 59
+pass 59
 fail 0
 ```
 
@@ -214,6 +214,15 @@ events: 19
 evidence: 2
 checkpoints: 2
 validation: pass
+```
+
+Artifact snapshot 复验：
+
+```text
+run_id: moco-dogfood-artifact-evidence
+status: completed
+validation: pass
+file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 ```
 
 最终 validation：

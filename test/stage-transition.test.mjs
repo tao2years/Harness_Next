@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -90,6 +90,49 @@ test('file artifact evidence satisfies the current design gate and advances to n
   assert.equal(status.current_stage, 'implementation');
   assert.equal(events.some((event) => event.type === 'stage.exited' && event.stage_id === 'design'), true);
   assert.equal(events.some((event) => event.type === 'stage.entered' && event.stage_id === 'implementation'), true);
+});
+
+test('file artifact evidence stores an immutable artifact snapshot in the run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-artifact-copy-'));
+  const run = await startCompiledRun({ root });
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Snapshot Design\n', 'utf8');
+
+  const evidence = await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'design.md',
+    path: designPath
+  });
+
+  assert.equal(evidence.record.artifact_refs.length, 1);
+  assert.equal(evidence.record.artifact_refs[0].content_hash, evidence.record.payload.content_hash);
+  assert.equal(
+    await readFile(join(run.runDir, evidence.record.artifact_refs[0].path), 'utf8'),
+    '# Snapshot Design\n'
+  );
+});
+
+test('validateRunById detects file artifact snapshot drift', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-artifact-drift-'));
+  const run = await startCompiledRun({ root });
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Drift Design\n', 'utf8');
+  const evidence = await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'design.md',
+    path: designPath
+  });
+  await writeFile(join(run.runDir, evidence.record.artifact_refs[0].path), '# Tampered\n', 'utf8');
+
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(report.status, 'fail');
+  assert.equal(
+    report.failures.some((failure) => failure.reason === 'evidence_artifact_hash_mismatch'),
+    true
+  );
 });
 
 test('advanceRun blocks when the current stage evidence gate is missing', async () => {

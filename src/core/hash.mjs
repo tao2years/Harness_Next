@@ -9,6 +9,10 @@ export function sha256Hex(value) {
   return createHash('sha256').update(input, 'utf8').digest('hex');
 }
 
+export function sha256BytesHex(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
 function sortValue(value) {
   if (Array.isArray(value)) {
     return value.map(sortValue);

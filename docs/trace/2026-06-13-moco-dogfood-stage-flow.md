@@ -143,7 +143,35 @@ reports/validation.json: pass
 - `file_artifact / design.md`
 - `command_result / mvn test`
 
-## 7. Dogfood 暴露的问题
+## 7. Artifact Snapshot 复验
+
+补齐 artifact snapshot 后，在同一个 MOCO dogfood 副本中新增 run：
+
+```text
+run_id: moco-dogfood-artifact-evidence
+status: completed
+validation: pass
+```
+
+该 run 的 `file_artifact / design.md` evidence 已包含 run 内快照：
+
+```json
+{
+  "evidence_id": "ev-c6381c4a735461f1",
+  "kind": "file_artifact",
+  "subject": "design.md",
+  "artifact_refs": [
+    {
+      "path": "artifacts/ev-c6381c4a735461f1/design.md",
+      "content_hash": "673cc80569b09291d1c6c0a4e046c396c7ed7270856da44b34353c3c1c6ad737"
+    }
+  ],
+  "gate_refs": ["design-reviewed"],
+  "validation_status": "valid"
+}
+```
+
+## 8. Dogfood 暴露的问题
 
 1. Runtime 没有 stage advance 能力。
    已处理：新增 `advanceRun` 和 CLI `run advance`。
@@ -157,10 +185,12 @@ reports/validation.json: pass
 4. 空 stderr 在 PowerShell 参数中会触发缺值解析。
    已处理：使用日志文件输入规避空参数。
 
-## 8. 后续缺口
+5. `file_artifact` evidence 只有原路径和 hash，缺少 run 内快照。
+   已处理：复制 artifact snapshot，并在 validation 中校验 artifact hash。
+
+## 9. 后续缺口
 
 - 仍需要真实 CodeAgentCLI / ccrt 参与 MOCO dogfood，而不是只用 Harness CLI。
 - `advanceRun` 目前选择第一条 transition，还没有完整 condition evaluator。
-- `file_artifact` evidence 目前记录内容 hash，但还没有 artifact store copy。
 - `mvn test` 作为本次 gate 通过，但 MOCO 没有专门测试类，后续应区分 compile、unit test、integration probe。
 - Recovery 仍是 plan 级别，还没有 replay / rollback 执行器。

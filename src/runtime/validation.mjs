@@ -40,9 +40,11 @@ export async function validateRun({ runDir, gates = [] }) {
   const eventValidation = await validateEventChain(eventsPath);
   const events = await readEvents(eventsPath);
   const evidenceRecords = await readEvidenceRecords(evidenceDir);
-  const evidenceFailures = evidenceRecords.flatMap((record) =>
-    validateEvidenceRecord(record, { events })
-  );
+  const evidenceFailures = (
+    await Promise.all(
+      evidenceRecords.map((record) => validateEvidenceRecord(record, { events, runDir }))
+    )
+  ).flat();
   const lockFailures = await validateLockFiles(runDir);
   const gateReport = validateGates({ gates, evidenceRecords });
   const projected = projectRunState(events);

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { readJsonFile, writeJsonFile } from '../core/fs.mjs';
-import { sha256Hex } from '../core/hash.mjs';
+import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
 
 export function createEvidenceRecord({
   runId,
@@ -10,6 +10,7 @@ export function createEvidenceRecord({
   subject,
   payload,
   gateRefs = [],
+  artifactRefs = [],
   source = 'runtime',
   scope = 'run'
 }) {
@@ -32,6 +33,7 @@ export function createEvidenceRecord({
     producer_event_id: producerEventId,
     payload,
     payload_hash: payloadHash,
+    artifact_refs: artifactRefs,
     gate_refs: gateRefs,
     validation_status: validateEvidencePayload(kind, payload)
   };
@@ -88,7 +90,7 @@ export function evidenceSatisfiesRequirement(record, required) {
   );
 }
 
-export function validateEvidenceRecord(record, { events = [] } = {}) {
+export async function validateEvidenceRecord(record, { events = [], runDir = null } = {}) {
   const failures = [];
   const expectedStatus = validateEvidencePayload(record.kind, record.payload);
   if (record.validation_status !== expectedStatus) {
@@ -115,6 +117,32 @@ export function validateEvidenceRecord(record, { events = [] } = {}) {
         reason: 'evidence_producer_event_not_found',
         evidence_id: record.evidence_id
       });
+    }
+  }
+  if (runDir && Array.isArray(record.artifact_refs)) {
+    for (const artifact of record.artifact_refs) {
+      try {
+        const bytes = await readFile(join(runDir, artifact.path));
+        if (artifact.content_hash !== sha256BytesHex(bytes)) {
+          failures.push({
+            gate_id: 'evidence',
+            reason: 'evidence_artifact_hash_mismatch',
+            evidence_id: record.evidence_id,
+            artifact_path: artifact.path
+          });
+        }
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          failures.push({
+            gate_id: 'evidence',
+            reason: 'evidence_artifact_missing',
+            evidence_id: record.evidence_id,
+            artifact_path: artifact.path
+          });
+        } else {
+          throw error;
+        }
+      }
     }
   }
   return failures;

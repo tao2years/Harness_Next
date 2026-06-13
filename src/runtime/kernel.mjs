@@ -1,7 +1,7 @@
 import { access, copyFile, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
-import { sha256Hex } from '../core/hash.mjs';
+import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
 import { appendEvent, readEvents } from './events.mjs';
 import { projectRunState, stateHash } from './state.mjs';
 import { createCheckpoint } from './checkpoint.mjs';
@@ -306,6 +306,7 @@ export async function recordFileArtifactEvidence({
   }
   const bytes = await readFile(path);
   const info = await stat(path);
+  const contentHash = sha256BytesHex(bytes);
   const event = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'artifact.changed',
@@ -315,25 +316,40 @@ export async function recordFileArtifactEvidence({
       status: 'observed',
       subject,
       path,
-      content_hash: sha256Hex(bytes)
+      content_hash: contentHash
     }
   });
-  const record = createEvidenceRecord({
+  const payload = {
+    path,
+    size: info.size,
+    content_hash: contentHash
+  };
+  const artifactSeed = createEvidenceRecord({
     runId: resolvedRunId,
     kind: 'file_artifact',
     producerEventId: event.event_hash,
     subject,
-    payload: {
-      path,
-      size: info.size,
-      content_hash: sha256Hex(bytes)
-    },
+    payload,
     gateRefs: gateRefsForRequirement(packageLock, currentStage, {
       kind: 'file_artifact',
       subject
     }),
     source: 'runtime'
   });
+  const artifactName = safeArtifactFileName(subject);
+  const artifactRelativePath = ['artifacts', artifactSeed.evidence_id, artifactName].join('/');
+  await ensureDir(join(runDir, 'artifacts', artifactSeed.evidence_id));
+  await copyFile(path, join(runDir, artifactRelativePath));
+  const record = {
+    ...artifactSeed,
+    artifact_refs: [
+      {
+        path: artifactRelativePath,
+        content_hash: contentHash,
+        source_path: path
+      }
+    ]
+  };
   const evidencePath = await writeEvidenceRecord(join(runDir, 'evidence'), record);
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
@@ -544,6 +560,10 @@ function gateRefsForRequirement(packageLock, currentStage, required) {
 
 function nextStageFor(packageLock, currentStage) {
   return packageLock.runtime_plan?.transitions?.find((transition) => transition.from === currentStage)?.to ?? null;
+}
+
+function safeArtifactFileName(value) {
+  return value.replace(/[^A-Za-z0-9._-]+/g, '_') || 'artifact';
 }
 
 function harnessPath(root) {

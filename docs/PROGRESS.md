@@ -58,7 +58,7 @@ Evolution 沉淀与晋升治理
 | 对抗审视 | 已完成 | 已形成完整系统设计审视文档，主要风险已沉淀到设计和交付计划。 |
 | Runtime Kernel 主链 | 已完成首批可用版本 | 可创建 run、写入 hash-chained event ledger、生成 checkpoint/evidence/trace、执行 validation。 |
 | Event Ledger | 已完成并持续加固 | 支持 `seq`、`prev_event_hash`、`event_hash`；并发追加已有文件锁保护，Windows 锁竞争已加固。 |
-| Evidence Gate | 已完成首批规则 | required command gate 只能由成功命令 evidence 满足，失败命令和 agent summary 不能绕过；已支持 `file_artifact` 证据入口。 |
+| Evidence Gate | 已完成首批规则 | required command gate 只能由成功命令 evidence 满足，失败命令和 agent summary 不能绕过；已支持 `file_artifact` 证据入口、artifact snapshot 和 drift validation。 |
 | Policy 链路 | 已完成首批规则 | 受控命令和 CodeAgentCLI hook event 会记录 `policy_decision_id`。 |
 | Checkpoint | 已完成首批记录能力 | checkpoint 绑定 event、package、instance、state hash。 |
 | Recovery | 部分完成 | 当前能生成基础 recovery plan，还没有 replay / rollback 执行器。 |
@@ -156,8 +156,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 56
-pass 56
+tests 59
+pass 59
 fail 0
 ```
 
@@ -240,6 +240,16 @@ status: completed
 validation: pass
 ```
 
+MOCO artifact evidence dogfood：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\moco-dogfood-20260613-stage-flow
+run_id: moco-dogfood-artifact-evidence
+status: completed
+validation: pass
+file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
+```
+
 ## 7. 已关闭的真实问题
 
 1. CodeAgentCLI manifest 不接受 Harness 内部 `capabilities` 字段。
@@ -274,6 +284,9 @@ validation: pass
 
 11. 真实命令输出不适合塞进 `--stdout` / `--stderr` 参数。
     处理：新增 `--stdout-file` 与 `--stderr-file`。
+
+12. `file_artifact` evidence 只记录原文件路径，不能抵抗原文件漂移。
+    处理：记录时复制 run 内 artifact snapshot，并在 validation 中校验 artifact hash。
 
 ## 8. 下一批交付优先级
 
