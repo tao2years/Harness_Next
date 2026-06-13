@@ -33,7 +33,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 CodeAgentCLI inline plugin：
 
 ```powershell
-cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
+codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
 ```
 
 ccrt 透传 CodeAgentCLI：
@@ -48,11 +48,12 @@ MOCO dogfood：
 ```powershell
 cd D:\harness_repos\Harness_Next\ref_material\MOCO
 Set-Content -Path .harness\request.txt -Value "重构本项目" -Encoding UTF8
-cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next -p "/harness run --request-file .harness\request.txt"
+codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next -p "/harness run --request-file .harness\request.txt"
 ```
 
 ## 4. CodeAgentCLI 约束
 
+- 本机主执行入口是 `codeagentcli`，路径为 `C:\Program Files\CodeAgentCLI\codeagentcli.exe`；不要再使用 `cac` 作为本机命令示例。
 - `--plugin-dir` 加载 session-only inline plugin。
 - inline plugin source 会变成 `{plugin.name}@inline`。
 - inline plugin 可覆盖同名 marketplace plugin，除非被 managed settings 锁定。

@@ -78,4 +78,4 @@ node scripts/harness-next.mjs run status --root . --run-id dev-20260613
 ## 外部依赖检查
 
 - `ccrt`：已在 PATH 中发现，路径为 `C:\Users\taos\AppData\Roaming\npm\ccrt.cmd`。
-- `cac`：当前 PATH 未发现可执行文件，因此本轮未把真实 CodeAgentCLI 端到端加载记录为通过；已用本地 hook bridge 与插件文件契约测试覆盖 adapter 侧行为。
+- `codeagentcli`：已在 PATH 中发现，路径为 `C:\Program Files\CodeAgentCLI\codeagentcli.exe`。本机后续端到端验证使用 `codeagentcli`，不使用 `cac`。

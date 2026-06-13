@@ -156,7 +156,7 @@ MOCO dogfood 用于验证真实 brownfield 项目中的控制能力。
 验证命令形态：
 
 ```powershell
-cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next -p "/harness run --request '/harness 重构本项目'"
+codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next -p "/harness run --request '/harness 重构本项目'"
 ```
 
 带 trace provider 的验证形态：

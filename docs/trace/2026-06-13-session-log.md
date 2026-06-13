@@ -46,7 +46,7 @@
 ## 5. 集成命令
 
 ```powershell
-cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
+codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
 ```
 
 ```powershell

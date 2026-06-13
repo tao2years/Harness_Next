@@ -2,7 +2,7 @@
 
 ## ADR-001：CodeAgentCLI 是首个 Runtime Host Adapter
 
-CodeAgentCLI 通过 `cac --dangerously-skip-permissions --plugin-dir <Harness_Next>` 加载 Harness_Next 插件。
+CodeAgentCLI 通过 `codeagentcli --dangerously-skip-permissions --plugin-dir <Harness_Next>` 加载 Harness_Next 插件。
 
 原因：这是当前可直接 dogfood 的运行环境，也是验证 hook bridge、policy、evidence、checkpoint 的最短路径。
 

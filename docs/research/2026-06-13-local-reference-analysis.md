@@ -45,11 +45,12 @@
 用户提供的测试方式：
 
 ```powershell
-cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
+codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
 ```
 
 关键事实：
 
+- 本机主执行入口是 `codeagentcli`，路径为 `C:\Program Files\CodeAgentCLI\codeagentcli.exe`。
 - `--plugin-dir` 加载 session-only inline plugin。
 - inline source 可能显示为 `{plugin.name}@inline`。
 - inline plugin 可覆盖同名 marketplace plugin，但 managed settings 可能阻止。
