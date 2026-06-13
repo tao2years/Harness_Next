@@ -31,6 +31,9 @@ async function executeKnownAdapterOperation({ root, adapterId, operation, input 
   if (adapterId === 'ci' && operation === 'run_check') {
     return executeCiRunCheck({ root, input });
   }
+  if (adapterId === 'mcp' && operation === 'invoke') {
+    return executeMcpInvoke({ root, input });
+  }
   throw new Error(`Adapter executor is not implemented: ${adapterId}.${operation}`);
 }
 
@@ -92,4 +95,39 @@ function summarizeText(value) {
     return '';
   }
   return value.length > 4000 ? `${value.slice(0, 4000)}...` : value;
+}
+
+async function executeMcpInvoke({ root, input }) {
+  const tool = stringOrDefault(input.tool, null);
+  const command = stringOrDefault(input.command, null);
+  if (!tool) {
+    throw new Error('MCP invoke requires input.tool');
+  }
+  if (!command) {
+    throw new Error('MCP invoke requires input.command');
+  }
+  const args = Array.isArray(input.args) ? input.args.map((arg) => String(arg)) : [];
+  const started = Date.now();
+  try {
+    const result = await execFileAsync(command, args, {
+      cwd: root,
+      maxBuffer: 10 * 1024 * 1024
+    });
+    return {
+      tool,
+      exit_code: 0,
+      duration_ms: Date.now() - started,
+      stdout: summarizeText(result.stdout),
+      stderr: summarizeText(result.stderr)
+    };
+  } catch (error) {
+    return {
+      tool,
+      exit_code: Number.isInteger(error.code) ? error.code : 1,
+      duration_ms: Date.now() - started,
+      stdout: summarizeText(error.stdout),
+      stderr: summarizeText(error.stderr),
+      message: error.message
+    };
+  }
 }

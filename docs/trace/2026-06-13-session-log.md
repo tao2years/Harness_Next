@@ -1486,3 +1486,36 @@ fail 0
 ```text
 docs/trace/2026-06-14-ci-adapter-executor.md
 ```
+
+## 38. MCP Adapter 真实执行器
+
+本轮把 Adapter executor 从 Git / CI 执行链路扩展到 MCP tool 调用链路。
+
+新增行为：
+
+- `src/runtime/adapter-executor.mjs` 覆盖 `mcp.invoke`。
+- CLI `adapter invoke --execute-adapter --input-json <json>` 可以触发本地 MCP tool 命令。
+- MCP executor 使用 `execFile` 执行 `input.command` 和 `input.args`。
+- 执行输出包含 `tool`、`exit_code`、`duration_ms`、`stdout`、`stderr`。
+- `src/runtime/adapter-result.mjs` 为 `mcp_call` 归一化结果补充 `duration_ms`。
+- Runtime 继续通过 `adapter_result` evidence 保存归一化后的 `mcp_call`。
+- `adapter_result: mcp tool` gate 可以基于真实 MCP tool 执行结果通过。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI can execute a local mcp invoke adapter"
+红灯:
+fail: expected valid, got invalid
+
+绿灯:
+tests 27
+pass 27
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-mcp-adapter-executor.md
+```

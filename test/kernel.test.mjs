@@ -508,6 +508,90 @@ test('adapter invoke CLI can execute a local ci run_check adapter', async () => 
   assert.equal(report.status, 'pass');
 });
 
+test('adapter invoke CLI can execute a local mcp invoke adapter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-mcp-adapter-exec-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'mcp-adapter-execute-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['mcp-call'],
+          capabilities: ['mcp.invoke']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'mcp-call',
+          required_evidence: [{ kind: 'adapter_result', subject: 'mcp tool' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'mcp.invoke',
+          adapter_id: 'mcp',
+          operation: 'invoke',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'mcp.invoke',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'mcp adapter execution validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'mcp adapter execution validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'mcp',
+    '--operation',
+    'invoke',
+    '--capability',
+    'mcp.invoke',
+    '--subject',
+    'mcp tool',
+    '--execute-adapter',
+    '--input-json',
+    '{"tool":"repo.inspect","command":"node","args":["-e","console.log(\\\"mcp-ok\\\")"]}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'valid');
+  assert.equal(result.record.payload.normalized_result.kind, 'mcp_call');
+  assert.equal(result.record.payload.normalized_result.summary, 'repo.inspect');
+  assert.equal(result.record.payload.normalized_result.refs[0].kind, 'mcp_tool');
+  assert.equal(result.record.payload.normalized_result.refs[0].value, 'repo.inspect');
+  assert.equal(result.record.payload.normalized_result.metrics.duration_ms >= 0, true);
+  assert.equal(result.record.payload.output_hash.length, 64);
+  assert.equal(report.status, 'pass');
+});
+
 test('adapter invoke CLI can execute a real git commit adapter', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-git-adapter-exec-'));
   await execFileAsync('git', ['init'], { cwd: root });

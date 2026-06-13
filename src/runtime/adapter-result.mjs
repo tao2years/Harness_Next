@@ -61,7 +61,10 @@ function normalizeKnownAdapterResult(base, output) {
       refs: [
         ...(output.tool ? [{ kind: 'mcp_tool', value: String(output.tool) }] : []),
         ...(output.resource ? [{ kind: 'mcp_resource', value: String(output.resource) }] : [])
-      ]
+      ],
+      metrics: {
+        ...(Number.isFinite(output.duration_ms) ? { duration_ms: output.duration_ms } : {})
+      }
     };
   }
   if (base.adapter_id === 'human_approval') {

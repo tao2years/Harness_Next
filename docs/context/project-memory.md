@@ -397,7 +397,6 @@ git rev-parse --abbrev-ref HEAD
 - `git.diff`
 - `git.branch`
 - `ci.fetch_logs`
-- `mcp.invoke`
 - `mcp.read_resource`
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 
@@ -479,7 +478,47 @@ args[]
 
 - `ci.fetch_logs`
 - 远端 CI provider 调用
-- `mcp.invoke`
 - `mcp.read_resource`
 - Human Approval Adapter 真实执行器
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
+
+## 18. MCP Adapter 真实执行器当前边界
+
+当前 Runtime 已能真实执行 `mcp.invoke`：
+
+- CLI：`adapter invoke --execute-adapter --input-json <json>`。
+- Runtime：`recordAdapterInvocation()` 在 policy / approval 通过后调用 `executeAdapterOperation()`。
+- Executor：`src/runtime/adapter-executor.mjs`。
+- Operation：`mcp.invoke`。
+
+`mcp.invoke` 当前输入契约：
+
+```text
+tool
+command
+args[]
+```
+
+当前行为：
+
+- 使用 `execFile` 执行 `command + args`。
+- 工作目录固定为 Harness root。
+- 不经过 shell。
+- 输出 `tool`、`exit_code`、`duration_ms`、`stdout`、`stderr`。
+- `stdout` / `stderr` 进入摘要字段。
+
+执行结果会进入 `adapter_result`：
+
+- `normalized_result.kind = mcp_call`
+- `normalized_result.refs[]` 包含 `mcp_tool`
+- `normalized_result.metrics.duration_ms` 记录耗时
+- `normalized_result.summary` 使用 tool 名称
+- `output_hash` 保存原始执行输出摘要
+
+当前仍待深化：
+
+- `mcp.read_resource`
+- MCP server session / transport 生命周期
+- Human Approval Adapter 真实执行器
+- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
+- MCP 输出与 Trace Center 的 correlation key
