@@ -225,6 +225,61 @@ validation: pass
 file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 ```
 
+## 10. Package Policy Runtime Enforcement
+
+本轮把 PackageLock 的 `policy_bundle` 接入 Runtime command evidence 链路。
+
+新增行为：
+
+- `recordCommandEvidence` 读取当前 run 的 `package.lock.json`。
+- `policy.evaluated` 使用 `packageLock.policy_bundle.rules`。
+- `deny` / `unsupported_block` 会写入：
+  - `action.blocked`
+  - `run.blocked`
+- 被策略阻断时不会写入：
+  - `command.completed`
+  - `evidence.created`
+
+TDD 覆盖：
+
+- package policy `deny` 会阻断 command evidence。
+- package policy 缺少 `bash_command` 覆盖会返回 `unsupported_block`。
+- 默认 allow 行为仍保持可用。
+
+CLI 验证：
+
+```json
+{
+  "status": "blocked",
+  "run_id": "run-policy-deny",
+  "policy": {
+    "effect": "deny",
+    "enforceability": "enforced",
+    "reason": "cli_policy_deny_verification"
+  }
+}
+```
+
+验证记录：
+
+```text
+npm test
+tests 61
+pass 61
+fail 0
+```
+
+```text
+codeagentcli plugin validate D:\harness_repos\Harness_Next
+Validation passed
+```
+
+详细记录：
+
+```text
+docs/trace/2026-06-13-policy-runtime-enforcement.md
+```
+
 最终 validation：
 
 ```json

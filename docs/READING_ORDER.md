@@ -14,33 +14,36 @@
 4. `docs/trace/2026-06-13-moco-dogfood-stage-flow.md`
    MOCO 真实 brownfield 副本上的多阶段 Harness run 记录。
 
-5. `docs/design/harness-next-product-architecture.md`
+5. `docs/trace/2026-06-13-policy-runtime-enforcement.md`
+   Package policy 进入 Runtime command evidence 链路的执行记录。
+
+6. `docs/design/harness-next-product-architecture.md`
    成品系统架构主文档。
 
-6. `docs/implementation/harness-next-delivery-plan.md`
+7. `docs/implementation/harness-next-delivery-plan.md`
    工程实施计划。
 
-7. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+8. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
    CodeAgentCLI 首批 Runtime 集成契约。
 
 ## 支撑材料
 
-8. `docs/research/2026-06-13-open-source-harness-research.md`
+9. `docs/research/2026-06-13-open-source-harness-research.md`
    开源方案调研。
 
-9. `docs/research/2026-06-13-local-reference-analysis.md`
+10. `docs/research/2026-06-13-local-reference-analysis.md`
    本地参考材料分析。
 
-10. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+11. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
    成品系统设计对抗审视结论。
 
-11. `docs/context/project-memory.md`
+12. `docs/context/project-memory.md`
    项目长期记忆。
 
 ## 工作区入口
 
-12. `.harness/index.md`
+13. `.harness/index.md`
 
-13. `.harness/specs/design.md`
+14. `.harness/specs/design.md`
 
-14. `.harness/specs/spec.md`
+15. `.harness/specs/spec.md`

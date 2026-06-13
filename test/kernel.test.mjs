@@ -168,6 +168,93 @@ test('recordCommandEvidence records a policy decision before command event', asy
   assert.equal(commandEvent.result.policy_decision_id, policyEvent.result.policy_decision_id);
 });
 
+test('recordCommandEvidence blocks a command denied by package policy', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-policy-deny-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'deny-command-flow',
+      version: '1.0.0',
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'deny',
+            enforceability: 'enforced',
+            reason: 'tests_disabled_for_policy_check'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'policy deny validation'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'policy deny validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.policy.effect, 'deny');
+  assert.equal(events.some((event) => event.type === 'command.completed'), false);
+  assert.equal(events.some((event) => event.type === 'evidence.created'), false);
+  assert.equal(events.some((event) => event.type === 'action.blocked'), true);
+  assert.equal(status.status, 'blocked');
+  assert.equal(status.blocked_reason, 'policy_denied');
+});
+
+test('recordCommandEvidence blocks a command with unsupported package policy coverage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-policy-unsupported-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'unsupported-command-flow',
+      version: '1.0.0',
+      policy: { rules: [] }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'policy unsupported validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'policy unsupported validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass'
+  });
+
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.policy.effect, 'unsupported_block');
+});
+
 test('failed command evidence leaves required command gate blocked', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-failed-evidence-'));
   await initWorkspace({ root });

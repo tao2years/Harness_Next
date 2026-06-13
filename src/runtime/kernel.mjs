@@ -244,8 +244,46 @@ export async function recordCommandEvidence({
     runId: resolvedRunId,
     actor: 'codeagentcli',
     capability: 'bash_command',
-    stageId: currentStage
+    stageId: currentStage,
+    rules: packageLock.policy_bundle?.rules ?? []
   });
+  if (!policyAllowsExecution(policy)) {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'action.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      policy_decision_id: policy.policy_decision_id,
+      result: {
+        status: 'blocked',
+        reason: 'policy_denied',
+        effect: policy.effect
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'policy_denied',
+        policy_decision_id: policy.policy_decision_id
+      }
+    });
+    await writeState(runDir);
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: currentStage,
+      reason: 'policy_denied'
+    });
+    return {
+      status: 'blocked',
+      run_id: resolvedRunId,
+      policy
+    };
+  }
   const event = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'command.completed',
@@ -450,11 +488,12 @@ export async function advanceRun({ root, runId }) {
   };
 }
 
-async function appendPolicyDecision(eventsPath, { runId, actor, capability, stageId = 'implementation' }) {
+async function appendPolicyDecision(eventsPath, { runId, actor, capability, stageId = 'implementation', rules }) {
   const decision = createPolicyDecision({
     actor,
     capability,
-    resourceScope: 'repo'
+    resourceScope: 'repo',
+    rules
   });
   await appendEvent(eventsPath, {
     run_id: runId,
@@ -464,6 +503,12 @@ async function appendPolicyDecision(eventsPath, { runId, actor, capability, stag
     result: decision
   });
   return decision;
+}
+
+function policyAllowsExecution(policy) {
+  return ['allow', 'allow_observed', 'allow_with_evidence_requirement', 'unsupported_warn'].includes(
+    policy.effect
+  );
 }
 
 export async function recoverRun({ root, runId }) {
