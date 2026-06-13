@@ -261,6 +261,165 @@ test('package registry rolls a channel back to a published non-deprecated versio
   );
 });
 
+test('package registry promotes a published version to a target channel', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-promote-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-promote',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'candidate']);
+
+  const promoted = await runCli([
+    'package',
+    'promote',
+    '--root',
+    root,
+    '--package-id',
+    'registry-promote',
+    '--version',
+    '1.0.0',
+    '--from-channel',
+    'candidate',
+    '--to-channel',
+    'stable',
+    '--reason',
+    'validated release'
+  ]);
+  const stable = await runCli([
+    'package',
+    'resolve',
+    '--root',
+    root,
+    '--package-id',
+    'registry-promote',
+    '--version',
+    'stable'
+  ]);
+  const registryEvents = (await readFile(join(root, '.harness', 'registry', 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+
+  assert.equal(promoted.status, 'promoted');
+  assert.equal(promoted.from_channel, 'candidate');
+  assert.equal(promoted.to_channel, 'stable');
+  assert.equal(stable.resolved_version, '1.0.0');
+  assert.equal(registryEvents[0].type, 'package.promoted');
+  assert.equal(registryEvents[0].reason, 'validated release');
+
+  await runCli([
+    'package',
+    'deprecate',
+    '--root',
+    root,
+    '--package-id',
+    'registry-promote',
+    '--version',
+    '1.0.0',
+    '--reason',
+    'retired'
+  ]);
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'promote',
+        '--root',
+        root,
+        '--package-id',
+        'registry-promote',
+        '--version',
+        '1.0.0',
+        '--from-channel',
+        'candidate',
+        '--to-channel',
+        'stable'
+      ]),
+    /Cannot promote deprecated package version/
+  );
+});
+
+test('package registry resolves pins through parent scopes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-scope-chain-'));
+  const first = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-scope',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', first.packageLockPath, '--channel', 'latest']);
+  const second = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-scope',
+      version: '2.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }],
+      trace: { provider: 'ccrt', required: true }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', second.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'pin',
+    '--root',
+    root,
+    '--package-id',
+    'registry-scope',
+    '--version',
+    '1.0.0',
+    '--scope',
+    'org'
+  ]);
+  const inheritedOrg = await runCli([
+    'package',
+    'resolve',
+    '--root',
+    root,
+    '--package-id',
+    'registry-scope',
+    '--version',
+    'latest',
+    '--scope',
+    'org/team/project'
+  ]);
+  await runCli([
+    'package',
+    'pin',
+    '--root',
+    root,
+    '--package-id',
+    'registry-scope',
+    '--version',
+    '2.0.0',
+    '--scope',
+    'org/team'
+  ]);
+  const inheritedTeam = await runCli([
+    'package',
+    'resolve',
+    '--root',
+    root,
+    '--package-id',
+    'registry-scope',
+    '--version',
+    'latest',
+    '--scope',
+    'org/team/project'
+  ]);
+
+  assert.equal(inheritedOrg.resolved_version, '1.0.0');
+  assert.equal(inheritedOrg.pin_scope, 'org');
+  assert.deepEqual(inheritedOrg.scope_resolution_chain, ['org/team/project', 'org/team', 'org']);
+  assert.equal(inheritedTeam.resolved_version, '2.0.0');
+  assert.equal(inheritedTeam.pin_scope, 'org/team');
+});
+
 test('package registry pins and unpins scoped resolution', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-pin-'));
   const first = await compilePackage({

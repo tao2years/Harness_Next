@@ -149,15 +149,20 @@ export async function resolvePackage({
   await initWorkspace({ root });
   const safePackageId = safeIdSegment(packageId, 'package id');
   const requested = safeIdSegment(version, 'package version or channel');
-  const pinScope = scope ? safeIdSegment(scope, 'package pin scope') : null;
+  const scopeResolutionChain = scope ? normalizeScopeChain(scope, 'package pin scope') : [];
   const packageDir = join(harnessPath(root), 'registry', 'packages', safePackageId);
   let resolvedVersion = requested;
   let channel = null;
   let pin = null;
-  if (pinScope && requested === 'latest') {
-    pin = await readJsonFile(packagePinPath(root, pinScope, safePackageId), null);
-    if (pin) {
-      resolvedVersion = pin.version;
+  let pinScope = null;
+  if (scopeResolutionChain.length > 0 && requested === 'latest') {
+    for (const candidateScope of scopeResolutionChain) {
+      pin = await readJsonFile(packagePinPath(root, candidateScope, safePackageId), null);
+      if (pin) {
+        pinScope = candidateScope;
+        resolvedVersion = pin.version;
+        break;
+      }
     }
   }
   if (!pin) {
@@ -182,6 +187,7 @@ export async function resolvePackage({
     resolved_version: resolvedVersion,
     channel,
     pin_scope: pin ? pinScope : null,
+    scope_resolution_chain: scopeResolutionChain,
     registry_record_path: recordPath
   };
 }
@@ -262,6 +268,70 @@ export async function rollbackPackage({
   };
 }
 
+export async function promotePackage({
+  root,
+  packageId,
+  version,
+  fromChannel = null,
+  toChannel = 'stable',
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const safePackageId = safeIdSegment(packageId, 'package id');
+  const targetChannel = safeIdSegment(toChannel, 'package channel');
+  const recordInfo = await readPackageVersionRecord({ root, packageId: safePackageId, version });
+  if (recordInfo.record.status === 'deprecated') {
+    throw new Error(`Cannot promote deprecated package version: ${safePackageId}@${recordInfo.version}`);
+  }
+  const sourceChannel = fromChannel ? safeIdSegment(fromChannel, 'package channel') : null;
+  if (sourceChannel) {
+    const source = await readJsonFile(packageChannelPath(root, safePackageId, sourceChannel), null);
+    if (!source || source.version !== recordInfo.version) {
+      throw new Error(`Package source channel does not point to version: ${safePackageId}@${sourceChannel}`);
+    }
+  }
+  const channelPath = packageChannelPath(root, safePackageId, targetChannel);
+  const currentChannel = await readJsonFile(channelPath, null);
+  const promotedAt = new Date().toISOString();
+  const channelRecord = {
+    schema_version: 1,
+    package_id: safePackageId,
+    channel: targetChannel,
+    version: recordInfo.version,
+    package_hash: recordInfo.record.package_hash,
+    package_lock_path: recordInfo.record.package_lock_path,
+    promoted_from_channel: sourceChannel,
+    previous_version: currentChannel?.version ?? null,
+    promotion_reason: reason,
+    updated_by: actor,
+    updated_at: promotedAt
+  };
+  await writeJsonFile(channelPath, channelRecord);
+  await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
+    type: 'package.promoted',
+    actor: { actor_id: actor, actor_type: 'agent' },
+    package_id: safePackageId,
+    version: recordInfo.version,
+    package_hash: recordInfo.record.package_hash,
+    from_channel: sourceChannel,
+    to_channel: targetChannel,
+    previous_version: currentChannel?.version ?? null,
+    reason,
+    promoted_at: promotedAt
+  });
+  return {
+    status: 'promoted',
+    package_id: safePackageId,
+    version: recordInfo.version,
+    package_hash: recordInfo.record.package_hash,
+    from_channel: sourceChannel,
+    to_channel: targetChannel,
+    previous_version: currentChannel?.version ?? null,
+    registry_record_path: recordInfo.recordPath
+  };
+}
+
 export async function pinPackage({
   root,
   packageId,
@@ -272,7 +342,7 @@ export async function pinPackage({
 }) {
   await initWorkspace({ root });
   const safePackageId = safeIdSegment(packageId, 'package id');
-  const pinScope = safeIdSegment(scope, 'package pin scope');
+  const pinScope = normalizeScopePath(scope, 'package pin scope');
   const recordInfo = await readPackageVersionRecord({ root, packageId: safePackageId, version });
   if (recordInfo.record.status === 'deprecated') {
     throw new Error(`Cannot pin deprecated package version: ${safePackageId}@${recordInfo.version}`);
@@ -305,7 +375,7 @@ export async function unpinPackage({
 }) {
   await initWorkspace({ root });
   const safePackageId = safeIdSegment(packageId, 'package id');
-  const pinScope = safeIdSegment(scope, 'package pin scope');
+  const pinScope = normalizeScopePath(scope, 'package pin scope');
   const pinPath = packagePinPath(root, pinScope, safePackageId);
   const existing = await readJsonFile(pinPath, null);
   if (existing) {
@@ -2377,7 +2447,28 @@ function packageChannelPath(root, packageId, channel) {
 }
 
 function packagePinPath(root, scope, packageId) {
-  return join(harnessPath(root), 'registry', 'pins', scope, `${packageId}.json`);
+  return join(harnessPath(root), 'registry', 'pins', ...scope.split('/'), `${packageId}.json`);
+}
+
+function normalizeScopePath(scope, label) {
+  const parts = String(scope ?? '')
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .map((part) => safeIdSegment(part, label));
+  if (parts.length === 0) {
+    throw new Error(`Invalid ${label}: ${scope}`);
+  }
+  return parts.join('/');
+}
+
+function normalizeScopeChain(scope, label) {
+  const normalized = normalizeScopePath(scope, label);
+  const parts = normalized.split('/');
+  const chain = [];
+  for (let length = parts.length; length >= 1; length -= 1) {
+    chain.push(parts.slice(0, length).join('/'));
+  }
+  return chain;
 }
 
 async function readPackageVersionRecord({ root, packageId, version }) {

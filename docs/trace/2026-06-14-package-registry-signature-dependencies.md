@@ -19,6 +19,8 @@ package install event ledger
 - Package record 可校验，不再只是普通 JSON 记录。
 - Package 可以声明依赖，并在 install 时解析和冻结依赖结果。
 - Package install 会生成递归依赖图并检测循环依赖。
+- Package 可以通过 promote 显式推进到目标 channel。
+- Package pin 支持多级 scope 继承。
 - Package install 不再是静默创建 InstanceLock，而是写入 registry event ledger。
 
 ## 2. 代码范围
@@ -70,11 +72,20 @@ package.installed
 - Registry version record 记录 `dependencies[]`。
 - Registry version record 生成本地签名。
 
+Promote Package 时：
+
+- 校验目标版本存在。
+- 拒绝 deprecated 版本。
+- 校验 source channel 指向目标版本。
+- 更新 target channel。
+- 写入 `package.promoted` registry event。
+
 解析 Package 时：
 
 - 校验 registry record signature。
 - 校验 registry-owned PackageLock hash。
 - 校验 PackageLock identity。
+- 当 `version = latest` 且传入多级 scope 时，从具体 scope 逐级查找父级 pin。
 
 安装 Package 时：
 
@@ -93,6 +104,8 @@ package.installed
 
 ```text
 package registry publishes a package version and resolves latest deterministically
+package registry promotes a published version to a target channel
+package registry resolves pins through parent scopes
 package install resolves package dependencies and writes an install event ledger
 package install writes recursive dependency graph and rejects dependency cycles
 ```
@@ -121,6 +134,8 @@ fail 0
 - dependent package install 会解析 dependency。
 - dependency resolved version 被写入 InstanceLock。
 - dependency graph 被写入 InstanceLock 和 registry install event。
+- promote 会写入目标 channel 和 `package.promoted` event。
+- `org/team/project` 可继承 `org/team` 或 `org` 上的 pin。
 - registry event ledger 写入 `package.installed`。
 - 缺失 dependency 会阻断 install。
 - 循环 dependency 会阻断 install。
@@ -137,8 +152,6 @@ fail 0
 Package Registry 还需要继续补齐：
 
 ```text
-promote
-multi-scope resolution
 dependency graph policy validation
 external signature provider
 audit anchor

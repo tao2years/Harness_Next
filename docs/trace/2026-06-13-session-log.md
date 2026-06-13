@@ -1733,3 +1733,38 @@ fail 0
 ```text
 docs/trace/2026-06-14-package-registry-dependency-graph.md
 ```
+
+## 45. Package Registry Promote 与多级 Scope Resolution
+
+本轮把 Package Registry 治理从 rollback / pin 继续推进到显式 promote 和父级 scope pin 继承。
+
+新增行为：
+
+- `src/runtime/kernel.mjs` 新增 `promotePackage()`。
+- CLI 新增 `package promote`。
+- Promote 会校验目标版本存在、未 deprecated。
+- Promote 会校验 source channel 指向目标版本。
+- Promote 会写入 target channel。
+- Promote 会写入 `package.promoted` registry event。
+- `resolvePackage()` 支持多级 scope pin 继承。
+- Resolve 返回 `scope_resolution_chain[]` 和命中的 `pin_scope`。
+
+TDD 记录：
+
+```text
+node --test test\package-registry.test.mjs --test-name-pattern "package registry promotes|package registry resolves pins through parent scopes"
+红灯:
+Error: Unknown argument: --from-channel
+Error: Invalid package pin scope: org/team/project
+
+绿灯:
+tests 14
+pass 14
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-package-registry-promote-scope.md
+```

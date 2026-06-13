@@ -10,6 +10,7 @@ import {
   listPackages,
   deprecatePackage,
   rollbackPackage,
+  promotePackage,
   pinPackage,
   unpinPackage,
   checkPackageCompatibility,
@@ -116,6 +117,12 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--channel') {
       parsed.channel = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--from-channel') {
+      parsed.fromChannel = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--to-channel') {
+      parsed.toChannel = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--source') {
       parsed.source = requireOptionValue(args, index, token);
@@ -240,6 +247,16 @@ export async function runCli(argv = process.argv.slice(2)) {
       packageId: args.packageId,
       version: args.version,
       channel: args.channel ?? 'latest',
+      reason: args.reason ?? ''
+    });
+  }
+  if (command === 'package' && args.subcommand === 'promote') {
+    return promotePackage({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version,
+      fromChannel: args.fromChannel ?? null,
+      toChannel: args.toChannel ?? 'stable',
       reason: args.reason ?? ''
     });
   }

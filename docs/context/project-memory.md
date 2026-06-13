@@ -203,7 +203,9 @@ console_errors: []
 
 - publish / resolve / list
 - deprecate / rollback
+- promote
 - pin / unpin
+- multi-scope pin resolution
 - compatibility check
 - install
 - registry-owned PackageLock
@@ -215,8 +217,6 @@ console_errors: []
 
 当前仍待深化：
 
-- promote
-- multi-scope resolution
 - dependency graph policy validation
 - external signature provider
 - remote audit anchor
