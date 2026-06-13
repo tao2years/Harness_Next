@@ -1,7 +1,14 @@
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { buildWorkbenchSnapshot } from './model.mjs';
-import { installPackage, startRun } from '../runtime/kernel.mjs';
+import {
+  advanceRun,
+  executeRecovery,
+  installPackage,
+  recoverRun,
+  startRun,
+  validateRunById
+} from '../runtime/kernel.mjs';
 
 export function createWorkbenchServer({ root }) {
   return createServer(async (request, response) => {
@@ -72,6 +79,36 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, run);
         return;
       }
+      if (url.pathname === '/api/runs/validate') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await validateRunById({ root, runId: body.run_id ?? 'latest' }));
+        return;
+      }
+      if (url.pathname === '/api/runs/advance') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await advanceRun({ root, runId: body.run_id ?? 'latest' }));
+        return;
+      }
+      if (url.pathname === '/api/runs/recover') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const result = body.execute
+          ? await executeRecovery({ root, runId: body.run_id ?? 'latest' })
+          : await recoverRun({ root, runId: body.run_id ?? 'latest' });
+        sendJson(response, 200, result);
+        return;
+      }
       sendJson(response, 404, { error: 'Not found' });
     } catch (error) {
       sendJson(response, 400, {
@@ -130,6 +167,17 @@ function appHtml() {
           <label class="full">Request<input name="request" value="Workbench run" autocomplete="off"></label>
           <button class="primary-button" type="submit">Start</button>
           <p id="run-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>Run Actions</h2></div>
+        <form id="run-actions-form" class="form-grid">
+          <label class="full">Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <button class="primary-button" name="action" value="validate" type="submit">Validate</button>
+          <button class="secondary-button" name="action" value="advance" type="submit">Advance</button>
+          <button class="secondary-button" name="action" value="recover" type="submit">Recover</button>
+          <button class="secondary-button" name="action" value="recover-execute" type="submit">Recover Execute</button>
+          <p id="run-action-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
@@ -278,6 +326,15 @@ h2 { font-size: 15px; letter-spacing: 0; }
   border-radius: 8px;
   background: var(--green);
   color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.secondary-button {
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--ink);
   font-weight: 700;
   cursor: pointer;
 }
@@ -440,6 +497,31 @@ document.getElementById('run-form').addEventListener('submit', async (event) => 
     return;
   }
   status.textContent = 'Started ' + result.runId;
+  await load();
+});
+document.getElementById('run-actions-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submitter = event.submitter;
+  const action = submitter?.value ?? 'validate';
+  const endpoint = action === 'recover-execute' ? '/api/runs/recover' : '/api/runs/' + action;
+  const status = document.getElementById('run-action-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    execute: action === 'recover-execute'
+  };
+  status.textContent = action + ' running';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || action + ' failed';
+    return;
+  }
+  status.textContent = action + ' ' + (result.status || result.plan?.status || result.run_id || 'ok');
   await load();
 });
 load().catch((error) => {

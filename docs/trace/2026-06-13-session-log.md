@@ -769,3 +769,57 @@ API 写入验证：
 ```text
 docs/trace/2026-06-13-workbench-run-start.md
 ```
+
+## 21. Workbench Run Actions 操作
+
+本轮补齐 Workbench Run Console 的 validate / advance / recover 操作入口。
+
+新增行为：
+
+- `POST /api/runs/validate`。
+- `POST /api/runs/advance`。
+- `POST /api/runs/recover`。
+- Workbench `Run Actions` 表单。
+- 操作成功后刷新 `/api/snapshot`。
+
+TDD 覆盖：
+
+- app shell 包含 Run Actions 表单。
+- Workbench server 可 validate run，并让 snapshot 中 run 状态变成 blocked。
+
+验证记录：
+
+```text
+node --test test/workbench.test.mjs
+tests 6
+pass 6
+fail 0
+```
+
+API validate 验证：
+
+```json
+{
+  "validateStatus": 200,
+  "reportStatus": "fail",
+  "runStatus": "blocked",
+  "blockedReason": "missing_required_evidence"
+}
+```
+
+浏览器渲染验证：
+
+```json
+{
+  "hasRunActions": true,
+  "runCount": "1",
+  "latestRun": "run-actions-browser",
+  "runsText": "run-actions-browserblockedimplementationrefactor-standard@1.0.0"
+}
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-workbench-run-actions.md
+```

@@ -90,6 +90,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="package_id"/);
     assert.match(app, /Start Run/);
     assert.match(app, /name="instance_id"/);
+    assert.match(app, /Run Actions/);
+    assert.match(app, /name="run_id"/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
   } finally {
@@ -184,6 +186,64 @@ test('workbench server starts a run from an installed instance', async () => {
     assert.equal(snapshot.runs[0].run_id, 'run-from-workbench');
     assert.equal(snapshot.runs[0].current_stage, 'design');
     assert.equal(snapshot.runs[0].registry_ref.package_id, 'workbench-run');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server validates a run and refreshes blocked state', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-run-actions-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-actions',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-actions',
+    '--version',
+    'latest',
+    '--request',
+    'install for run actions'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-actions',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'validate from workbench'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const validateResponse = await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-actions' })
+    });
+    const report = await validateResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(validateResponse.status, 200);
+    assert.equal(report.status, 'fail');
+    assert.equal(report.failures[0].reason, 'missing_required_evidence');
+    assert.equal(snapshot.runs[0].run_id, 'run-actions');
+    assert.equal(snapshot.runs[0].status, 'blocked');
+    assert.equal(snapshot.runs[0].blocked_reason, 'missing_required_evidence');
   } finally {
     await close(server);
   }
