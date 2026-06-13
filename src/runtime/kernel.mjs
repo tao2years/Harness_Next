@@ -377,6 +377,12 @@ export async function installPackage({
       `Package compatibility check failed: package schema ${packageSchemaVersion} is not compatible with runtime schema ${runtimeVersion}`
     );
   }
+  const dependencyResolution = await resolvePackageDependencyGraph({
+    root,
+    rootPackage: resolved,
+    dependencies: resolved.dependencies ?? [],
+    runtimeSchemaVersion: runtimeVersion
+  });
   const registryRef = {
     package_id: resolved.package_id,
     requested_version: resolved.requested_version,
@@ -386,11 +392,8 @@ export async function installPackage({
     package_hash: resolved.package_hash,
     registry_record_path: resolved.registry_record_path,
     package_lock_path: resolved.package_lock_path,
-    dependencies: await resolvePackageDependencies({
-      root,
-      dependencies: resolved.dependencies ?? [],
-      runtimeSchemaVersion: runtimeVersion
-    })
+    dependencies: dependencyResolution.dependencies,
+    dependency_graph: dependencyResolution.dependencyGraph
   };
   const compatibility = {
     compatible: true,
@@ -418,6 +421,7 @@ export async function installPackage({
     instance_id: instance.instanceId,
     instance_hash: instance.instanceHash,
     dependencies: registryRef.dependencies,
+    dependency_graph: registryRef.dependency_graph,
     compatibility
   });
   return {
@@ -2477,7 +2481,50 @@ async function assertRegistryPackageLock(record) {
   }
 }
 
-async function resolvePackageDependencies({ root, dependencies, runtimeSchemaVersion }) {
+async function resolvePackageDependencyGraph({ root, rootPackage, dependencies, runtimeSchemaVersion }) {
+  const rootNode = dependencyGraphNode({
+    resolved: rootPackage,
+    scope: null,
+    depth: 0
+  });
+  const nodes = new Map([[rootNode.key, rootNode]]);
+  const edges = [];
+  const directDependencies = [];
+  await resolvePackageDependencies({
+    root,
+    dependencies,
+    runtimeSchemaVersion,
+    parent: rootNode,
+    path: [rootNode.key],
+    depth: 1,
+    nodes,
+    edges,
+    directDependencies
+  });
+  return {
+    dependencies: directDependencies,
+    dependencyGraph: {
+      schema_version: 1,
+      root: rootNode.key,
+      nodes: [...nodes.values()]
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map(({ key, ...node }) => node),
+      edges
+    }
+  };
+}
+
+async function resolvePackageDependencies({
+  root,
+  dependencies,
+  runtimeSchemaVersion,
+  parent,
+  path,
+  depth,
+  nodes,
+  edges,
+  directDependencies
+}) {
   if (!Array.isArray(dependencies) || dependencies.length === 0) {
     return [];
   }
@@ -2497,7 +2544,26 @@ async function resolvePackageDependencies({ root, dependencies, runtimeSchemaVer
           `Package dependency compatibility check failed: package schema ${packageSchemaVersion} is not compatible with runtime schema ${runtimeSchemaVersion}`
         );
       }
-      resolvedDependencies.push({
+      const node = dependencyGraphNode({
+        resolved,
+        scope: dependency.scope ?? null,
+        depth
+      });
+      if (path.includes(node.key)) {
+        throw new Error(`Package dependency cycle detected: ${[...path, node.key].join(' -> ')}`);
+      }
+      if (!nodes.has(node.key)) {
+        nodes.set(node.key, node);
+      }
+      edges.push({
+        from: parent.key,
+        to: node.key,
+        package_id: resolved.package_id,
+        requested_version: dependency.version ?? 'latest',
+        resolved_version: resolved.resolved_version,
+        scope: dependency.scope ?? null
+      });
+      const summary = {
         package_id: resolved.package_id,
         requested_version: resolved.requested_version,
         resolved_version: resolved.resolved_version,
@@ -2505,6 +2571,21 @@ async function resolvePackageDependencies({ root, dependencies, runtimeSchemaVer
         package_lock_path: resolved.package_lock_path,
         registry_record_path: resolved.registry_record_path,
         scope: dependency.scope ?? null
+      };
+      resolvedDependencies.push(summary);
+      if (depth === 1) {
+        directDependencies.push(summary);
+      }
+      await resolvePackageDependencies({
+        root,
+        dependencies: resolved.dependencies ?? [],
+        runtimeSchemaVersion,
+        parent: node,
+        path: [...path, node.key],
+        depth: depth + 1,
+        nodes,
+        edges,
+        directDependencies
       });
     } catch (error) {
       if (/Package not found in registry/.test(error.message)) {
@@ -2514,6 +2595,21 @@ async function resolvePackageDependencies({ root, dependencies, runtimeSchemaVer
     }
   }
   return resolvedDependencies;
+}
+
+function dependencyGraphNode({ resolved, scope, depth }) {
+  const key = `${resolved.package_id}@${resolved.resolved_version}`;
+  return {
+    key,
+    package_id: resolved.package_id,
+    requested_version: resolved.requested_version,
+    resolved_version: resolved.resolved_version,
+    package_hash: resolved.package_hash,
+    package_lock_path: resolved.package_lock_path,
+    registry_record_path: resolved.registry_record_path,
+    scope,
+    depth
+  };
 }
 
 function signRegistryRecord(record) {

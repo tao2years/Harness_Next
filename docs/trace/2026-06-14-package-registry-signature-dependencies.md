@@ -18,6 +18,7 @@ package install event ledger
 
 - Package record 可校验，不再只是普通 JSON 记录。
 - Package 可以声明依赖，并在 install 时解析和冻结依赖结果。
+- Package install 会生成递归依赖图并检测循环依赖。
 - Package install 不再是静默创建 InstanceLock，而是写入 registry event ledger。
 
 ## 2. 代码范围
@@ -79,9 +80,11 @@ package.installed
 
 - 解析目标 Package。
 - 解析目标 Package 声明的依赖。
+- 递归解析依赖声明的依赖。
 - 拒绝缺失依赖。
 - 拒绝 schema 不兼容依赖。
 - 将依赖解析结果冻结到 `instance.lock.json` 的 `registry_ref.dependencies[]`。
+- 将递归依赖图冻结到 `instance.lock.json` 的 `registry_ref.dependency_graph`。
 - 写入 `.harness/registry/events.jsonl`。
 
 ## 4. TDD 记录
@@ -91,6 +94,7 @@ package.installed
 ```text
 package registry publishes a package version and resolves latest deterministically
 package install resolves package dependencies and writes an install event ledger
+package install writes recursive dependency graph and rejects dependency cycles
 ```
 
 RED：
@@ -116,14 +120,16 @@ fail 0
 - signature payload hash 和 signature hash 必须是 sha256 hex。
 - dependent package install 会解析 dependency。
 - dependency resolved version 被写入 InstanceLock。
+- dependency graph 被写入 InstanceLock 和 registry install event。
 - registry event ledger 写入 `package.installed`。
 - 缺失 dependency 会阻断 install。
+- 循环 dependency 会阻断 install。
 
 ## 5. 当前边界
 
 - 当前签名是本地 sha256 签名摘要，不是外部密钥签名。
 - 当前没有远端 append-only audit anchor。
-- 当前 dependencies 只做直接依赖解析，还没有递归依赖图、循环检测和版本范围语义。
+- 当前 dependencies 已支持递归依赖图和循环检测，还没有版本范围语义。
 - 当前 install ledger 是 registry 级 hash-chained event log，不是组织级审计系统。
 
 ## 6. 下一步
@@ -133,7 +139,7 @@ Package Registry 还需要继续补齐：
 ```text
 promote
 multi-scope resolution
-dependency graph validation
+dependency graph policy validation
 external signature provider
 audit anchor
 registry governance view

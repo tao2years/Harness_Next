@@ -2,7 +2,7 @@
 
 最后更新：2026-06-14 04:25:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；下一段进入 Package Registry promote、多级 scope 解析和递归依赖图校验。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 Package Registry 递归依赖图和循环依赖检测。
 
 ## 1. 当前结论
 
@@ -26,6 +26,7 @@ Design Studio / Design / Spec
 -> Assembler
 -> Package Registry
 -> Registry Install
+-> Package Dependency Graph
 -> Package / Instance 文件锁
 -> Runtime Run
 -> CodeAgentCLI Host Adapter
@@ -60,7 +61,7 @@ Design Studio / Design / Spec
 -> Workbench Control Plane
 ```
 
-最重要的进展：Adapter invocation、`adapter_result` evidence 和 ccrt trace record 已通过稳定 `correlation_id` 形成 record 级定位；Evidence Detail 可以返回具体 trace record，Trace Detail 可以反查 evidence 和 Adapter invocation events。
+最重要的进展：Package install 不再只冻结直接依赖；`instance.lock.json` 和 registry install event 会保存完整递归依赖图，循环依赖会在安装前阻断。
 
 ## 2. 最近 checkpoint
 
@@ -87,31 +88,30 @@ c2f8b32 feat: execute adapters from workbench
 当前待提交主题：
 
 ```text
-Package Registry promote 与依赖图治理
+Package Registry 递归依赖图
 ```
 
 涉及文件：
 
 ```text
 src/runtime/kernel.mjs
-src/workbench/model.mjs
-test/workbench.test.mjs
+test/package-registry.test.mjs
 docs/PROGRESS.md
 docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-adapter-trace-correlation.md
+docs/trace/2026-06-14-package-registry-signature-dependencies.md
+docs/trace/2026-06-14-package-registry-dependency-graph.md
 ```
 
 ## 3. 本轮新增能力
 
-- Runtime Adapter invocation 生成稳定 `correlation_id`。
-- `adapter.invocation.requested` 和 `adapter.invocation.completed` 事件写入 `result.correlation`。
-- `adapter_result` evidence 写入 `payload.correlation`。
-- Trace import / pull 会保留 trace row 的 correlation 字段。
-- Evidence Detail 新增 `related_trace_records[]`。
-- Trace Detail 新增 `related_evidence[]`，并能按 correlation 纳入 Adapter invocation events。
+- `installPackage()` 生成 `registry_ref.dependency_graph`。
+- `instance.lock.json` 保存递归依赖图。
+- `.harness/registry/events.jsonl` 的 `package.installed` 事件保存递归依赖图。
+- `registry_ref.dependencies[]` 继续保留直接依赖，兼容现有调用方。
+- 依赖链回到当前解析路径时阻断安装。
 
 ## 4. 模块进度
 
@@ -131,7 +131,7 @@ docs/trace/2026-06-14-adapter-trace-correlation.md
 | CodeAgentCLI Adapter | 已真实宿主验证 | 本机命令使用 `codeagentcli`，manifest 和 hook bridge 已验证。 |
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
-| Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
+| Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测和安装事件账本。 |
 | Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
@@ -193,6 +193,11 @@ tests 21
 pass 21
 fail 0
 
+node --test test\package-registry.test.mjs
+tests 12
+pass 12
+fail 0
+
 node --test test\kernel.test.mjs test\workbench.test.mjs
 tests 54
 pass 54
@@ -203,8 +208,8 @@ fail 0
 
 ```text
 npm test
-tests 120
-pass 120
+tests 121
+pass 121
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -253,11 +258,12 @@ console_errors: []
 24. Human approval request 曾只能停留在 manifest 覆盖，已接入 `human_approval.request_decision` 执行器和缺少审批责任方保护。
 25. Workbench Adapter invoke 曾只能手填输出，已接入真实执行开关和 Input JSON。
 26. Adapter invocation 曾只能与 trace bundle 粗粒度关联，已接入 `correlation_id` 并支持 trace record 级定位。
+27. Package install 曾只能冻结直接依赖，已新增递归依赖图和循环依赖检测。
 
 ## 8. 下一批执行顺序
 
-1. 提交 Adapter Trace Record Correlation checkpoint。
-2. 深化 Package promote、多级 scope 解析和递归依赖图校验。
+1. 提交 Package Registry 递归依赖图 checkpoint。
+2. 深化 Package promote、多级 scope 解析和 dependency graph policy validation。
 3. 深化 Recovery checkpoint replay 与 artifact rollback。
 4. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
 5. 页面内点击 evidence / trace 后自动加载详情。
@@ -286,13 +292,14 @@ console_errors: []
 18. `docs/trace/2026-06-14-adapter-trace-correlation.md`
 19. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
 20. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-21. `docs/trace/2026-06-14-workbench-trace-center.md`
-22. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+21. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
+22. `docs/trace/2026-06-14-workbench-trace-center.md`
+23. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
 - Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器、Workbench 真实执行输入和 record 级 trace correlation 已形成统一事实链。
 - Workbench 已进入可操作阶段，但 stage graph 和 Recovery replay/rollback 操作仍需补齐。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取、Workbench 详情关联和 record 级调用定位。
-- Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。
+- Package Registry 已补签名、直接依赖解析、递归依赖图、循环依赖检测和 install event ledger；仍需 promote、多级 scope 解析、dependency graph policy validation 和外部签名锚点。
 - 当前本地文件事实链具备 tamper-evident 能力，不等同于 tamper-proof 存储。

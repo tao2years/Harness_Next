@@ -612,6 +612,109 @@ test('package install resolves package dependencies and writes an install event 
   );
 });
 
+test('package install writes recursive dependency graph and rejects dependency cycles', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-dependency-graph-'));
+  const base = await compilePackage({
+    root,
+    spec: {
+      package_id: 'base-rules',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', base.packageLockPath, '--channel', 'latest']);
+  const middle = await compilePackage({
+    root,
+    spec: {
+      package_id: 'middle-rules',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'base-rules', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', middle.packageLockPath, '--channel', 'latest']);
+  const app = await compilePackage({
+    root,
+    spec: {
+      package_id: 'app-flow',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'middle-rules', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', app.packageLockPath, '--channel', 'latest']);
+
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'app-flow',
+    '--version',
+    'latest',
+    '--runtime-schema-version',
+    '1',
+    '--request',
+    'install recursive dependency graph'
+  ]);
+  const instanceLock = JSON.parse(await readFile(installed.instanceLockPath, 'utf8'));
+  const registryEvents = (await readFile(join(root, '.harness', 'registry', 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  const graph = instanceLock.registry_ref.dependency_graph;
+
+  assert.equal(instanceLock.registry_ref.dependencies.length, 1);
+  assert.equal(graph.root, 'app-flow@1.0.0');
+  assert.deepEqual(
+    graph.nodes.map((node) => node.package_id),
+    ['app-flow', 'base-rules', 'middle-rules']
+  );
+  assert.deepEqual(
+    graph.edges.map((edge) => `${edge.from}->${edge.to}`),
+    ['app-flow@1.0.0->middle-rules@1.0.0', 'middle-rules@1.0.0->base-rules@1.0.0']
+  );
+  assert.equal(registryEvents[0].dependency_graph.root, 'app-flow@1.0.0');
+  assert.equal(registryEvents[0].dependency_graph.edges.length, 2);
+
+  const cycleA = await compilePackage({
+    root,
+    spec: {
+      package_id: 'cycle-a',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'cycle-b', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', cycleA.packageLockPath, '--channel', 'latest']);
+  const cycleB = await compilePackage({
+    root,
+    spec: {
+      package_id: 'cycle-b',
+      version: '1.0.0',
+      dependencies: [{ package_id: 'cycle-a', version: 'latest' }],
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', cycleB.packageLockPath, '--channel', 'latest']);
+
+  await assert.rejects(
+    () =>
+      runCli([
+        'package',
+        'install',
+        '--root',
+        root,
+        '--package-id',
+        'cycle-a',
+        '--version',
+        'latest'
+      ]),
+    /Package dependency cycle detected/
+  );
+});
+
 test('package install rejects deprecated and incompatible package versions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-install-reject-'));
   const compiled = await compilePackage({

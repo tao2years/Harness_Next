@@ -1702,3 +1702,34 @@ fail 0
 ```text
 docs/trace/2026-06-14-adapter-trace-correlation.md
 ```
+
+## 44. Package Registry 递归依赖图
+
+本轮把 Package install 的依赖治理从直接依赖解析推进到递归依赖图。
+
+新增行为：
+
+- `installPackage()` 生成 `registry_ref.dependency_graph`。
+- `instance.lock.json` 保存递归依赖图。
+- `.harness/registry/events.jsonl` 的 `package.installed` 事件保存递归依赖图。
+- `registry_ref.dependencies[]` 保留直接依赖，兼容现有读取方式。
+- 依赖链回到当前解析路径时阻断安装。
+
+TDD 记录：
+
+```text
+node --test test\package-registry.test.mjs --test-name-pattern "package install writes recursive dependency graph and rejects dependency cycles"
+红灯:
+TypeError: Cannot read properties of undefined (reading 'root')
+
+绿灯:
+tests 12
+pass 12
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-package-registry-dependency-graph.md
+```

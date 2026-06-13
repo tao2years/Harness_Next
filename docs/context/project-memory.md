@@ -209,14 +209,15 @@ console_errors: []
 - registry-owned PackageLock
 - package record local signature
 - package dependencies direct resolution
+- package dependency recursive graph
+- package dependency cycle detection
 - install event ledger：`.harness/registry/events.jsonl`
 
 当前仍待深化：
 
 - promote
 - multi-scope resolution
-- recursive dependency graph
-- dependency cycle detection
+- dependency graph policy validation
 - external signature provider
 - remote audit anchor
 
