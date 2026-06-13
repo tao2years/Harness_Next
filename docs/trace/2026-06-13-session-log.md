@@ -474,3 +474,48 @@ fail 0
 ```text
 docs/trace/2026-06-13-ccrt-trace-import.md
 ```
+
+## 15. Package Registry
+
+本轮补齐 Package Registry 的首批本地能力。
+
+新增行为：
+
+- `publishPackage` Runtime API。
+- `resolvePackage` Runtime API。
+- `listPackages` Runtime API。
+- CLI `package publish`。
+- CLI `package resolve`。
+- CLI `package list`。
+- `.harness/registry/packages/{package-id}/versions/{version}.json`。
+- `.harness/registry/packages/{package-id}/channels/latest.json`。
+
+Registry 语义：
+
+- PackageLock 发布后形成 version record。
+- `latest` 是 channel 指针。
+- 同一个 package id / version 不能被不同 package hash 覆盖。
+- 当前 signature 状态为 `unsigned`。
+- 当前 compatibility 只记录 schema version。
+
+TDD 覆盖：
+
+- 发布 package version。
+- 解析 latest 到确定版本。
+- 列出已发布 package。
+- 拒绝同版本不同 package hash 覆盖。
+
+验证记录：
+
+```text
+node --test test/package-registry.test.mjs
+tests 2
+pass 2
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-package-registry.md
+```

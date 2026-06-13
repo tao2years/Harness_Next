@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import {
   initWorkspace,
   compilePackage,
+  publishPackage,
+  resolvePackage,
+  listPackages,
   createInstance,
   startRun,
   statusRun,
@@ -34,7 +37,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['evidence', 'instance', 'trace', 'approval'].includes(command)) {
+  } else if (['evidence', 'instance', 'trace', 'approval', 'package'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -75,6 +78,18 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--package-lock') {
       parsed.packageLockPath = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--package-id') {
+      parsed.packageId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--version') {
+      parsed.version = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--channel') {
+      parsed.channel = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--source') {
+      parsed.source = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--instance-lock') {
       parsed.instanceLockPath = requireOptionValue(args, index, token);
@@ -133,6 +148,24 @@ export async function runCli(argv = process.argv.slice(2)) {
       packageLockPath: compiled.packageLockPath,
       request: args.request ?? 'Harness instance'
     });
+  }
+  if (command === 'package' && args.subcommand === 'publish') {
+    return publishPackage({
+      root: args.root,
+      packageLockPath: args.packageLockPath,
+      channel: args.channel ?? 'latest',
+      source: args.source ?? 'manual'
+    });
+  }
+  if (command === 'package' && args.subcommand === 'resolve') {
+    return resolvePackage({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version ?? 'latest'
+    });
+  }
+  if (command === 'package' && args.subcommand === 'list') {
+    return listPackages({ root: args.root });
   }
   if (command === 'run') {
     const request = args.requestFile

@@ -1,4 +1,4 @@
-import { access, copyFile, readFile, stat } from 'node:fs/promises';
+import { access, copyFile, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
@@ -21,6 +21,7 @@ export async function initWorkspace({ root }) {
     'rules',
     'specs',
     'packages',
+    'registry',
     'instances',
     'runs',
     'evo',
@@ -49,6 +50,132 @@ export async function compilePackage({ root, spec = defaultSpec() }) {
   const packageLockPath = join(packageDir, 'package.lock.json');
   await writeJsonFile(packageLockPath, lock);
   return { packageId, version, packageHash, packageLockPath, lock };
+}
+
+export async function publishPackage({
+  root,
+  packageLockPath,
+  channel = 'latest',
+  source = 'manual'
+}) {
+  await initWorkspace({ root });
+  if (typeof packageLockPath !== 'string' || packageLockPath.trim() === '') {
+    throw new Error('Package lock path is required');
+  }
+  const packageLock = await readJsonFile(packageLockPath);
+  assertPackageLockHash(packageLock);
+  const packageId = safeIdSegment(packageLock.package_id, 'package id');
+  const version = safeIdSegment(packageLock.version, 'package version');
+  const channelId = safeIdSegment(channel, 'package channel');
+  const packageDir = join(harnessPath(root), 'registry', 'packages', packageId);
+  const versionsDir = join(packageDir, 'versions');
+  const channelsDir = join(packageDir, 'channels');
+  const recordPath = join(versionsDir, `${version}.json`);
+  const existing = await readJsonFile(recordPath, null);
+  if (existing && existing.package_hash !== packageLock.package_hash) {
+    throw new Error(
+      `Package version is immutable: ${packageId}@${version} already has package_hash ${existing.package_hash}`
+    );
+  }
+  const record =
+    existing ?? {
+      schema_version: 1,
+      package_id: packageId,
+      version,
+      package_hash: packageLock.package_hash,
+      spec_hash: packageLock.spec_hash,
+      status: 'published',
+      published_at: new Date().toISOString(),
+      package_lock_path: packageLockPath,
+      source: {
+        kind: source,
+        path: packageLockPath
+      },
+      compatibility: {
+        schema_version: packageLock.schema_version
+      },
+      signature: {
+        status: 'unsigned'
+      }
+    };
+  await writeJsonFile(recordPath, record);
+  const channelRecord = {
+    schema_version: 1,
+    package_id: packageId,
+    channel: channelId,
+    version,
+    package_hash: packageLock.package_hash,
+    package_lock_path: packageLockPath,
+    updated_at: new Date().toISOString()
+  };
+  await writeJsonFile(join(channelsDir, `${channelId}.json`), channelRecord);
+  return {
+    status: 'published',
+    package_id: packageId,
+    version,
+    package_hash: packageLock.package_hash,
+    channel: channelId,
+    registry_record_path: recordPath,
+    package_lock_path: packageLockPath
+  };
+}
+
+export async function resolvePackage({
+  root,
+  packageId,
+  version = 'latest'
+}) {
+  await initWorkspace({ root });
+  const safePackageId = safeIdSegment(packageId, 'package id');
+  const requested = safeIdSegment(version, 'package version or channel');
+  const packageDir = join(harnessPath(root), 'registry', 'packages', safePackageId);
+  let resolvedVersion = requested;
+  let channel = null;
+  const channelRecord = await readJsonFile(join(packageDir, 'channels', `${requested}.json`), null);
+  if (channelRecord) {
+    channel = requested;
+    resolvedVersion = channelRecord.version;
+  }
+  const recordPath = join(packageDir, 'versions', `${resolvedVersion}.json`);
+  const record = await readJsonFile(recordPath, null);
+  if (!record) {
+    throw new Error(`Package not found in registry: ${safePackageId}@${requested}`);
+  }
+  return {
+    ...record,
+    requested_version: requested,
+    resolved_version: resolvedVersion,
+    channel,
+    registry_record_path: recordPath
+  };
+}
+
+export async function listPackages({ root }) {
+  await initWorkspace({ root });
+  const registryRoot = join(harnessPath(root), 'registry', 'packages');
+  const packageIds = await listDirNames(registryRoot);
+  const packages = [];
+  for (const packageId of packageIds) {
+    const versionsDir = join(registryRoot, packageId, 'versions');
+    const channelDir = join(registryRoot, packageId, 'channels');
+    const versionFiles = (await listFileNames(versionsDir)).filter((name) => name.endsWith('.json'));
+    const versions = [];
+    for (const fileName of versionFiles) {
+      const record = await readJsonFile(join(versionsDir, fileName));
+      versions.push({
+        version: record.version,
+        package_hash: record.package_hash,
+        status: record.status
+      });
+    }
+    const latest = await readJsonFile(join(channelDir, 'latest.json'), null);
+    packages.push({
+      package_id: packageId,
+      versions: versions.sort((a, b) => a.version.localeCompare(b.version)),
+      latest: latest?.version ?? null
+    });
+  }
+  return { packages };
 }
 
 export async function createInstance({
@@ -1239,11 +1366,50 @@ async function writeState(runDir) {
 }
 
 async function checkpointIds(runDir) {
-  const { readdir } = await import('node:fs/promises');
   try {
     return (await readdir(join(runDir, 'checkpoints')))
       .filter((name) => name.endsWith('.json'))
       .map((name) => name.replace(/\.json$/, ''))
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+function assertPackageLockHash(packageLock) {
+  if (!packageLock || typeof packageLock !== 'object') {
+    throw new Error('Package lock is required');
+  }
+  const body = { ...packageLock };
+  delete body.package_hash;
+  const expected = sha256Hex(body);
+  if (packageLock.package_hash !== expected) {
+    throw new Error('Package lock hash mismatch');
+  }
+}
+
+async function listDirNames(path) {
+  try {
+    return (await readdir(path, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function listFileNames(path) {
+  try {
+    return (await readdir(path, { withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name)
       .sort();
   } catch (error) {
     if (error.code === 'ENOENT') {

@@ -130,6 +130,25 @@ test('parseCliArgs dispatches supported harness commands', () => {
     subcommand: 'list',
     root: 'D:/repo'
   });
+  assert.deepEqual(parseCliArgs([
+    'package',
+    'publish',
+    '--root',
+    'D:/repo',
+    '--package-lock',
+    'D:/repo/.harness/packages/pkg/1.0.0/package.lock.json',
+    '--channel',
+    'latest',
+    '--source',
+    'workbench'
+  ]), {
+    command: 'package',
+    subcommand: 'publish',
+    root: 'D:/repo',
+    packageLockPath: 'D:/repo/.harness/packages/pkg/1.0.0/package.lock.json',
+    channel: 'latest',
+    source: 'workbench'
+  });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',
     subcommand: 'attach',
