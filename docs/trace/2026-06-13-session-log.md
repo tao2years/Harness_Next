@@ -1596,3 +1596,42 @@ fail 0
 ```text
 docs/trace/2026-06-14-human-approval-adapter-executor.md
 ```
+
+## 41. Human Approval Request 真实执行器
+
+本轮把人工审批请求接入 Runtime Adapter executor。
+
+新增行为：
+
+- `src/runtime/adapter-executor.mjs` 覆盖 `human_approval.request_decision`。
+- CLI `adapter invoke --execute-adapter --input-json <json>` 可以记录结构化人工审批请求。
+- 执行输出包含 `decision = pending`、`approval_id`、`approver_group`、`request`、`scope`、`requested_at`。
+- `src/runtime/adapter-result.mjs` 将 `approver_group` 归一化为 `approver` 引用，并保留 `approval_id` 引用。
+- Runtime 继续通过 `adapter_result` evidence 保存归一化后的 `human_decision`。
+- `adapter_result: approval request` gate 可以基于真实人工审批请求通过。
+- 缺少审批责任方会生成 failed adapter result evidence。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI can execute a human approval request_decision adapter"
+红灯:
+fail: expected valid, got invalid
+
+绿灯:
+tests 32
+pass 32
+fail 0
+
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI rejects human approval requests without an approver group"
+边界验证:
+tests 33
+pass 33
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-human-approval-request-executor.md
+```

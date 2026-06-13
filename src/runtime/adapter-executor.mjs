@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { sha256Hex } from '../core/hash.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +42,9 @@ async function executeKnownAdapterOperation({ root, adapterId, operation, input 
   }
   if (adapterId === 'human_approval' && operation === 'record_decision') {
     return executeHumanApprovalRecordDecision({ input });
+  }
+  if (adapterId === 'human_approval' && operation === 'request_decision') {
+    return executeHumanApprovalRequestDecision({ input });
   }
   throw new Error(`Adapter executor is not implemented: ${adapterId}.${operation}`);
 }
@@ -185,5 +189,25 @@ async function executeHumanApprovalRecordDecision({ input }) {
     reason: stringOrDefault(input.reason, ''),
     scope: stringOrDefault(input.scope, ''),
     decided_at: new Date().toISOString()
+  };
+}
+
+async function executeHumanApprovalRequestDecision({ input }) {
+  const request = stringOrDefault(input.request, null);
+  const approverGroup = stringOrDefault(input.approver_group, null);
+  if (!request) {
+    throw new Error('Human approval request_decision requires input.request');
+  }
+  if (!approverGroup) {
+    throw new Error('Human approval request_decision requires input.approver_group');
+  }
+  const scope = stringOrDefault(input.scope, '');
+  return {
+    decision: 'pending',
+    approval_id: `ap-${sha256Hex({ request, approver_group: approverGroup, scope }).slice(0, 16)}`,
+    approver_group: approverGroup,
+    request,
+    scope,
+    requested_at: new Date().toISOString()
   };
 }

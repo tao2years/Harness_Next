@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 04:05:00 +08:00
+最后更新：2026-06-14 04:15:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 `human_approval.record_decision` 执行器，并生成真实 `human_decision` evidence。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 `human_approval.request_decision` 执行器，并生成 pending `human_decision` evidence。
 
 ## 1. 当前结论
 
@@ -53,11 +53,12 @@ Design Studio / Design / Spec
 -> MCP Adapter 真实执行器
 -> MCP Resource 真实执行器
 -> Human Approval Adapter 真实执行器
+-> Human Approval Request 真实执行器
 -> Workbench Evidence / Trace 详情关联
 -> Workbench Control Plane
 ```
 
-最重要的进展：Runtime 的 Adapter executor 已覆盖 Git、CI、MCP 和 Human Approval 四类关键软件工程能力；`human_approval.record_decision` 现在可以把结构化人工决策写成 `human_decision` evidence，并对非法 decision 生成 failed evidence。
+最重要的进展：Runtime 的 Adapter executor 已覆盖 Git、CI、MCP 和 Human Approval 四类关键软件工程能力；`human_approval.request_decision` 现在可以把人工审批请求写成 pending `human_decision` evidence，并对缺少审批责任方的请求生成 failed evidence。
 
 ## 2. 最近 checkpoint
 
@@ -75,12 +76,13 @@ da363b3 feat: normalize adapter results
 7d60008 feat: execute ci adapter checks
 a230bed feat: execute mcp adapter tools
 6c0faf2 feat: execute mcp resource reads
+82e3f00 feat: execute human approval decisions
 ```
 
 当前待提交主题：
 
 ```text
-Human Approval Adapter 真实执行器
+Human Approval Request 真实执行器
 ```
 
 涉及文件：
@@ -94,16 +96,17 @@ docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-human-approval-adapter-executor.md
+docs/trace/2026-06-14-human-approval-request-executor.md
 ```
 
 ## 3. 本轮新增能力
 
-- `src/runtime/adapter-executor.mjs` 新增 `human_approval.record_decision` 执行器。
-- Human Approval executor 校验 `decision` 和 `approver`。
-- Human Approval executor 输出 `decision`、`approver`、`reason`、`scope`、`decided_at`。
-- `human_decision` evidence 能满足 `adapter_result: human decision` gate。
-- 非法 decision 会生成 failed adapter result evidence。
+- `src/runtime/adapter-executor.mjs` 新增 `human_approval.request_decision` 执行器。
+- Human Approval request executor 校验 `request` 和 `approver_group`。
+- Human Approval request executor 输出 `decision = pending`、`approval_id`、`approver_group`、`request`、`scope`、`requested_at`。
+- `src/runtime/adapter-result.mjs` 将 `approver_group` 归一化为 `approver` 引用，并保留 `approval_id` 引用。
+- pending `human_decision` evidence 能满足 `adapter_result: approval request` gate。
+- 缺少 `approver_group` 会生成 failed adapter result evidence。
 
 ## 4. 模块进度
 
@@ -126,7 +129,7 @@ docs/trace/2026-06-14-human-approval-adapter-executor.md
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
 | Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
-| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource 和 Human Approval record_decision 执行器。 |
+| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
 
 ## 5. 当前可用入口
 
@@ -144,6 +147,7 @@ node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --ada
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id mcp --operation invoke --capability mcp.invoke --subject "mcp tool" --execute-adapter --input-json "{`"tool`":`"repo.inspect`",`"command`":`"node`",`"args`":[`"-e`",`"console.log('mcp-ok')`"]}"
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id mcp --operation read_resource --capability mcp.read_resource --subject "mcp resource" --execute-adapter --input-json "{`"resource`":`"context/design.md`",`"path`":`"context/design.md`"}"
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id human_approval --operation record_decision --capability human_approval.record_decision --subject "human decision" --execute-adapter --input-json "{`"decision`":`"approved`",`"approver`":`"architect`",`"reason`":`"design accepted`",`"scope`":`"implementation`"}"
+node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id human_approval --operation request_decision --capability human_approval.request_decision --subject "approval request" --execute-adapter --input-json "{`"request`":`"Review implementation plan`",`"approver_group`":`"architecture`",`"scope`":`"implementation`"}"
 node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "npm test" --exit-code 0
 node scripts/harness-next.mjs evidence file-artifact --root <repo> --run-id latest --subject design.md --path <repo>\design.md
 node scripts/harness-next.mjs run validate --root <repo> --run-id latest
@@ -175,8 +179,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 node --test test\kernel.test.mjs
-tests 31
-pass 31
+tests 33
+pass 33
 fail 0
 
 node --test test\workbench.test.mjs
@@ -194,8 +198,8 @@ fail 0
 
 ```text
 npm test
-tests 116
-pass 116
+tests 118
+pass 118
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -241,16 +245,16 @@ console_errors: []
 21. MCP call 曾只能手填，已接入本地工具型 `mcp.invoke` 执行器。
 22. MCP resource 曾只能停留在 manifest 覆盖，已接入 root 内本地资源读取执行器和越界路径保护。
 23. Human decision 曾只能停留在 manifest 覆盖，已接入 `human_approval.record_decision` 执行器和非法 decision 保护。
+24. Human approval request 曾只能停留在 manifest 覆盖，已接入 `human_approval.request_decision` 执行器和缺少审批责任方保护。
 
 ## 8. 下一批执行顺序
 
-1. 提交 Human Approval Adapter 真实执行器 checkpoint。
-2. 接入 `human_approval.request_decision` 执行器。
-3. 将 Workbench Adapter invoke 表单接入 `--execute-adapter` 等价能力。
-4. 将 Adapter invocation 与 Trace Center 的调用定位关联到 record 级别。
-5. 深化 Package promote、多级 scope 解析和递归依赖图校验。
-6. 深化 Recovery checkpoint replay 与 artifact rollback。
-7. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
+1. 提交 Human Approval Request 真实执行器 checkpoint。
+2. 将 Workbench Adapter invoke 表单接入 `--execute-adapter` 等价能力。
+3. 将 Adapter invocation 与 Trace Center 的调用定位关联到 record 级别。
+4. 深化 Package promote、多级 scope 解析和递归依赖图校验。
+5. 深化 Recovery checkpoint replay 与 artifact rollback。
+6. 增强 Workbench 的 stage graph 和 Recovery replay/rollback 操作。
 
 ## 9. 阅读顺序
 
@@ -271,14 +275,15 @@ console_errors: []
 13. `docs/trace/2026-06-14-mcp-adapter-executor.md`
 14. `docs/trace/2026-06-14-mcp-resource-executor.md`
 15. `docs/trace/2026-06-14-human-approval-adapter-executor.md`
-16. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
-17. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-18. `docs/trace/2026-06-14-workbench-trace-center.md`
-19. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+16. `docs/trace/2026-06-14-human-approval-request-executor.md`
+17. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
+18. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+19. `docs/trace/2026-06-14-workbench-trace-center.md`
+20. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
-- Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器已经形成统一事实链，但 `human_approval.request_decision` 和 Workbench 真实执行输入仍需继续建设。
+- Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器已经形成统一事实链，但 Workbench 真实执行输入和 record 级 trace correlation 仍需继续建设。
 - Workbench 已进入可操作阶段，但 stage graph 和 Recovery replay/rollback 操作仍需补齐。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取和 Workbench 详情关联；后续需要补 record 级调用定位能力。
 - Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。

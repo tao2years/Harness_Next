@@ -558,7 +558,6 @@ path
 
 - MCP server session / transport 生命周期
 - 资源内容敏感信息策略
-- Human Approval `request_decision` 执行器
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - MCP resource 与 Trace Center 的 correlation key
 
@@ -597,7 +596,47 @@ scope
 
 当前仍待深化：
 
-- `human_approval.request_decision`
 - 与现有 approval broker 的 approval file 生命周期关联
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - Human decision 与 Policy / Trace 的 record 级 correlation key
+
+## 21. Human Approval Request 真实执行器当前边界
+
+当前 Runtime 已能真实执行 `human_approval.request_decision`：
+
+- CLI：`adapter invoke --execute-adapter --input-json <json>`。
+- Runtime：`recordAdapterInvocation()` 在 policy / approval 通过后调用 `executeAdapterOperation()`。
+- Executor：`src/runtime/adapter-executor.mjs`。
+- Operation：`human_approval.request_decision`。
+
+`human_approval.request_decision` 当前输入契约：
+
+```text
+request
+approver_group
+scope
+```
+
+当前行为：
+
+- `request` 必填。
+- `approver_group` 必填。
+- 输出 `decision = pending`。
+- 输出稳定 `approval_id`。
+- 输出 `approver_group`、`request`、`scope`、`requested_at`。
+- 缺少审批责任方会失败并留下 failed adapter result evidence。
+
+执行结果会进入 `adapter_result`：
+
+- `normalized_result.kind = human_decision`
+- `normalized_result.refs[]` 包含 `decision = pending`
+- `normalized_result.refs[]` 包含 `approver`
+- `normalized_result.refs[]` 包含 `approval_id`
+- `normalized_result.summary` 使用 pending
+- `output_hash` 保存原始执行输出摘要
+
+当前仍待深化：
+
+- 与现有 approval broker 的 approval file 生命周期关联
+- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
+- Human approval request 与 Policy / Trace 的 record 级 correlation key

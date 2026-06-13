@@ -75,7 +75,9 @@ function normalizeKnownAdapterResult(base, output) {
       summary: stringOrDefault(output.decision, 'human decision'),
       refs: [
         ...(output.decision ? [{ kind: 'decision', value: String(output.decision) }] : []),
-        ...(output.approver ? [{ kind: 'approver', value: String(output.approver) }] : [])
+        ...(output.approver ? [{ kind: 'approver', value: String(output.approver) }] : []),
+        ...(output.approver_group ? [{ kind: 'approver', value: String(output.approver_group) }] : []),
+        ...(output.approval_id ? [{ kind: 'approval_id', value: String(output.approval_id) }] : [])
       ]
     };
   }
