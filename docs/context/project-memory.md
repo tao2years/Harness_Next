@@ -1,6 +1,6 @@
 # Harness_Next 项目记忆
 
-更新时间：2026-06-13
+更新时间：2026-06-14
 
 ## 1. 核心定位
 
@@ -86,6 +86,13 @@ Harness 默认只记录：
 
 trace pull 生成 `trace.pulled` event。无论来源是 SQLite 还是 REST，Harness bundle 都只保存 raw body hash，不保存 raw prompt 或 raw response。
 
+Workbench 已接入 Trace Center：
+
+- `POST /api/traces/pull` 调用 Runtime `pullTraceProvider`。
+- snapshot 暴露 `traces[]` 和 `runs[].trace_count`。
+- 页面展示 provider、source、record count、token、session、model 摘要。
+- 页面和 snapshot 不暴露 raw prompt 或 raw response。
+
 ## 6. 产品边界
 
 用户配置：
@@ -150,6 +157,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
 - Recovery Center：展示 recovery plan 和 execution。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
+- Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
 
 Design Studio 的首批默认生命周期是：
 

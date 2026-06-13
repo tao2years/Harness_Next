@@ -1142,3 +1142,52 @@ fail 0
 ```text
 docs/trace/2026-06-13-ccrt-trace-provider.md
 ```
+
+## 29. Workbench Trace Center
+
+本轮把 ccrt Trace Provider Pull 接入 Workbench。
+
+新增行为：
+
+- Workbench snapshot 新增 `traces[]`。
+- Run 摘要新增 `trace_count`。
+- Workbench 新增 `POST /api/traces/pull`。
+- 页面新增 `Trace Center` 面板。
+- Trace Center 展示 trace bundle 摘要，不展示 raw prompt 或 raw response。
+
+TDD 覆盖：
+
+- app shell 包含 Trace Center。
+- snapshot 默认包含空 `traces[]`。
+- Workbench API 可以从 ccrt REST provider 拉取 session traces。
+- snapshot 中保留 source、record count、token 统计。
+- raw prompt 和 raw answer 不进入 snapshot。
+
+验证记录：
+
+```text
+node --test test\workbench.test.mjs
+tests 17
+pass 17
+fail 0
+```
+
+浏览器验证：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\workbench-trace-center-20260613-233215
+url: http://127.0.0.1:4862/
+trace_id: trace-60b2a0632cd3cb6c
+source: ccrt_rest
+records: 2
+tokens: 15/6
+console_errors: []
+raw prompt in UI: false
+raw response in UI: false
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-workbench-trace-center.md
+```

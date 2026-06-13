@@ -12,6 +12,7 @@ import {
   initWorkspace,
   promoteEvolutionCandidate,
   publishPackage,
+  pullTraceProvider,
   recordCommandEvidence,
   recordFileArtifactEvidence,
   recoverRun,
@@ -200,6 +201,30 @@ export function createWorkbenchServer({ root }) {
             root,
             candidateId: body.candidate_id,
             target: body.target ?? null
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/traces/pull') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await pullTraceProvider({
+            root,
+            runId: body.run_id ?? 'latest',
+            provider: body.provider ?? 'ccrt',
+            from: body.from,
+            dbPath: body.db_path ?? null,
+            baseUrl: body.base_url ?? null,
+            sessionId: body.session_id ?? null,
+            traceId: body.trace_id ?? null,
+            limit: body.limit ?? 200,
+            label: body.label ?? 'Workbench trace pull'
           })
         );
         return;
@@ -415,6 +440,23 @@ function appHtml() {
           <p id="evolution-promote-status" class="muted full" role="status"></p>
         </form>
         <div id="evolution" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Trace Center</h2></div>
+        <form id="trace-pull-form" class="form-grid compact">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Provider<input name="provider" value="ccrt" autocomplete="off" required></label>
+          <label>Source<input name="from" value="rest" autocomplete="off" required></label>
+          <label>Base URL<input name="base_url" value="http://127.0.0.1:3001" autocomplete="off"></label>
+          <label class="full">SQLite DB Path<input name="db_path" autocomplete="off"></label>
+          <label>Session ID<input name="session_id" autocomplete="off"></label>
+          <label>Trace ID<input name="trace_id" autocomplete="off"></label>
+          <label>Limit<input name="limit" value="200" inputmode="numeric"></label>
+          <label class="full">Label<input name="label" value="Workbench trace pull" autocomplete="off"></label>
+          <button class="primary-button" type="submit">Pull Trace</button>
+          <p id="trace-pull-status" class="muted full" role="status"></p>
+        </form>
+        <div id="traces" class="stack"></div>
       </div>
     </section>
   </main>
@@ -849,6 +891,7 @@ function render(snapshot) {
   renderInstances(snapshot.instances);
   renderRuns(snapshot.runs);
   renderEvidence(snapshot.evidence);
+  renderTraces(snapshot.traces);
   renderRecovery(snapshot.recovery);
   renderEvolution(snapshot.evolution);
 }
@@ -912,6 +955,23 @@ function renderEvidence(evidenceGroups) {
     const artifacts = (record.artifact_refs ?? []).map((artifact) => artifact.path).join(', ');
     const artifactLine = artifacts ? '<div class="muted">artifacts: ' + escapeHtml(artifacts) + '</div>' : '';
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div>' + artifactLine + '</article>';
+  }).join('');
+}
+
+function renderTraces(traceGroups) {
+  const target = document.getElementById('traces');
+  const groups = traceGroups ?? [];
+  const bundles = groups.flatMap((group) => (group.bundles ?? []).map((bundle) => ({ ...bundle, run_id: group.run_id })));
+  if (bundles.length === 0) {
+    target.innerHTML = '<div class="empty">No traces recorded</div>';
+    return;
+  }
+  target.innerHTML = bundles.map((bundle) => {
+    const stats = bundle.stats ?? {};
+    const source = bundle.source?.kind ? bundle.source.kind : 'unknown source';
+    const sessions = (stats.sessions ?? []).join(', ') || 'no session';
+    const models = (stats.models ?? []).join(', ') || 'no model';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(bundle.trace_id) + '</div><div class="muted">' + escapeHtml(bundle.run_id) + ' · ' + escapeHtml(bundle.label ?? '') + '</div></div><span class="badge ' + className(bundle.provider) + '">' + escapeHtml(bundle.provider) + '</span></div><div class="muted">' + escapeHtml(source) + ' · records ' + escapeHtml(stats.record_count ?? 0) + ' · tokens ' + escapeHtml(stats.tokens_input ?? 0) + '/' + escapeHtml(stats.tokens_output ?? 0) + '</div><div class="muted">' + escapeHtml(sessions) + ' · ' + escapeHtml(models) + '</div></article>';
   }).join('');
 }
 
@@ -1157,6 +1217,35 @@ document.getElementById('file-evidence-form').addEventListener('submit', async (
     return;
   }
   status.textContent = 'Submitted ' + result.record.evidence_id;
+  await load();
+});
+document.getElementById('trace-pull-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('trace-pull-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    provider: data.get('provider') || 'ccrt',
+    from: data.get('from') || 'rest',
+    base_url: data.get('base_url') || undefined,
+    db_path: data.get('db_path') || undefined,
+    session_id: data.get('session_id') || undefined,
+    trace_id: data.get('trace_id') || undefined,
+    limit: Number(data.get('limit') || '200'),
+    label: data.get('label') || 'Workbench trace pull'
+  };
+  status.textContent = 'Pulling';
+  const response = await fetch('/api/traces/pull', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Trace pull failed';
+    return;
+  }
+  status.textContent = 'Pulled ' + result.record_count + ' trace record(s)';
   await load();
 });
 document.getElementById('evolution-extract-form').addEventListener('submit', async (event) => {

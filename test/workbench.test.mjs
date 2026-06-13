@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { compilePackage } from '../src/runtime/kernel.mjs';
@@ -103,10 +104,12 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="change_id"/);
     assert.match(app, /Publish Change Package/);
     assert.match(app, /Evolution Inbox/);
+    assert.match(app, /Trace Center/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
     assert.deepEqual(snapshot.changes, []);
     assert.deepEqual(snapshot.evolution.candidates, []);
+    assert.deepEqual(snapshot.traces, []);
   } finally {
     await close(server);
   }
@@ -886,6 +889,83 @@ test('workbench evolution inbox extracts reviews and promotes lessons', async ()
   }
 });
 
+test('workbench trace center pulls ccrt REST traces and exposes trace summaries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-trace-center-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-trace-center',
+      version: '1.0.0',
+      trace: { provider: 'ccrt', required: true },
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-trace-center',
+    '--version',
+    'latest',
+    '--request',
+    'install trace center package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-trace-center',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'trace center flow'
+  ]);
+  const ccrtServer = createWorkbenchCcrtRestServer();
+  await listen(ccrtServer);
+  const baseUrl = `http://127.0.0.1:${ccrtServer.address().port}`;
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const pullResponse = await fetch(`http://127.0.0.1:${port}/api/traces/pull`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-trace-center',
+        provider: 'ccrt',
+        from: 'rest',
+        base_url: baseUrl,
+        session_id: 'session-workbench',
+        label: 'Workbench trace pull'
+      })
+    });
+    const pulled = await pullResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(pullResponse.status, 200);
+    assert.equal(pulled.status, 'pulled');
+    assert.equal(snapshot.traces.length, 1);
+    assert.equal(snapshot.traces[0].run_id, 'run-trace-center');
+    assert.equal(snapshot.traces[0].bundles.length, 1);
+    assert.equal(snapshot.traces[0].bundles[0].trace_id, pulled.trace_id);
+    assert.equal(snapshot.traces[0].bundles[0].source.kind, 'ccrt_rest');
+    assert.equal(snapshot.traces[0].bundles[0].stats.record_count, 2);
+    assert.equal(snapshot.traces[0].bundles[0].stats.tokens_input, 15);
+    assert.equal(snapshot.traces[0].bundles[0].stats.tokens_output, 6);
+    assert.equal(JSON.stringify(snapshot.traces).includes(baseUrl), false);
+    assert.equal(JSON.stringify(snapshot.traces).includes('workbench raw prompt'), false);
+    assert.equal(JSON.stringify(snapshot.traces).includes('workbench raw answer'), false);
+  } finally {
+    await close(server);
+    await close(ccrtServer);
+  }
+});
+
 test('package scripts expose the workbench server command', async () => {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 
@@ -912,4 +992,63 @@ function close(server) {
       resolve();
     });
   });
+}
+
+function createWorkbenchCcrtRestServer() {
+  return createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const traces = {
+      'workbench-trace-1': {
+        id: 'workbench-trace-1',
+        session_id: 'session-workbench',
+        agent: 'codeagentcli',
+        protocol: 'anthropic',
+        timestamp: 1781315061000,
+        request_method: 'POST',
+        request_path: '/v1/messages',
+        request_body: JSON.stringify({ model: 'claude-sonnet-4', tools: [{ name: 'Bash' }], messages: [{ role: 'user', content: 'workbench raw prompt' }] }),
+        response_status: 200,
+        response_body: JSON.stringify({ model: 'claude-sonnet-4', usage: { input_tokens: 10, output_tokens: 4 }, content: [{ type: 'text', text: 'workbench raw answer' }] }),
+        duration_ms: 222,
+        model: 'claude-sonnet-4',
+        tokens_input: 10,
+        tokens_output: 4,
+        call_kind: 'main_agent',
+        call_label: 'Main'
+      },
+      'workbench-trace-2': {
+        id: 'workbench-trace-2',
+        session_id: 'session-workbench',
+        agent: 'codeagentcli',
+        protocol: 'anthropic',
+        timestamp: 1781315062000,
+        request_method: 'POST',
+        request_path: '/v1/messages',
+        request_body: JSON.stringify({ model: 'claude-sonnet-4', system: 'generate a concise title', messages: [{ role: 'user', content: 'workbench raw prompt 2' }] }),
+        response_status: 200,
+        response_body: JSON.stringify({ model: 'claude-sonnet-4', usage: { input_tokens: 5, output_tokens: 2 }, content: [{ type: 'text', text: 'workbench raw answer 2' }] }),
+        duration_ms: 100,
+        model: 'claude-sonnet-4',
+        tokens_input: 5,
+        tokens_output: 2,
+        call_kind: 'utility',
+        call_label: 'Title'
+      }
+    };
+    if (url.pathname === '/api/sessions/session-workbench/traces') {
+      sendJson(response, 200, Object.values(traces).map(({ request_body, response_body, ...summary }) => summary));
+      return;
+    }
+    const match = url.pathname.match(/^\/api\/traces\/([^/]+)$/);
+    if (match && traces[match[1]]) {
+      sendJson(response, 200, traces[match[1]]);
+      return;
+    }
+    sendJson(response, 404, { error: 'not found' });
+  });
+}
+
+function sendJson(response, status, body) {
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(body));
 }

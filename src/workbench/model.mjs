@@ -9,7 +9,8 @@ export async function buildWorkbenchSnapshot({ root }) {
   const changes = await readChanges(harnessRoot);
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
-  const runs = await readRuns(harnessRoot, evidence);
+  const traces = await readTraces(harnessRoot);
+  const runs = await readRuns(harnessRoot, evidence, traces);
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
@@ -26,6 +27,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     instances,
     runs,
     evidence,
+    traces,
     recovery,
     evolution,
     latest_run: latestRun
@@ -143,8 +145,9 @@ async function readInstances(harnessRoot) {
   return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
 }
 
-async function readRuns(harnessRoot, evidence = []) {
+async function readRuns(harnessRoot, evidence = [], traces = []) {
   const evidenceByRun = new Map(evidence.map((item) => [item.run_id, item.records]));
+  const tracesByRun = new Map(traces.map((item) => [item.run_id, item.bundles]));
   const runIds = await listDirNames(join(harnessRoot, 'runs'));
   const runs = [];
   for (const runId of runIds) {
@@ -160,6 +163,7 @@ async function readRuns(harnessRoot, evidence = []) {
       blocked_reason: state?.blocked_reason ?? null,
       event_count: state?.event_count ?? 0,
       evidence_count: evidenceByRun.get(runId)?.length ?? 0,
+      trace_count: tracesByRun.get(runId)?.length ?? 0,
       package_hash: run?.package_hash ?? packageLock?.package_hash ?? null,
       package_ref: instance?.package_ref ?? null,
       instance_hash: run?.instance_hash ?? instance?.instance_hash ?? null,
@@ -167,6 +171,59 @@ async function readRuns(harnessRoot, evidence = []) {
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function readTraces(harnessRoot) {
+  const runIds = await listDirNames(join(harnessRoot, 'runs'));
+  const traces = [];
+  for (const runId of runIds) {
+    const bundles = await readJsonFiles(join(harnessRoot, 'runs', runId, 'traces'));
+    if (bundles.length === 0) {
+      continue;
+    }
+    traces.push({
+      run_id: runId,
+      bundles: bundles.map(summarizeTraceBundle)
+    });
+  }
+  return traces.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+function summarizeTraceBundle(bundle) {
+  return {
+    trace_id: bundle.trace_id,
+    provider: bundle.provider,
+    label: bundle.label,
+    source: { kind: bundle.source?.kind ?? 'unknown' },
+    privacy: bundle.privacy,
+    imported_at: bundle.imported_at ?? null,
+    pulled_at: bundle.pulled_at ?? null,
+    stats: bundle.stats ?? {
+      record_count: Array.isArray(bundle.records) ? bundle.records.length : 0,
+      tokens_input: 0,
+      tokens_output: 0,
+      tokens_cache: 0,
+      duration_ms: 0,
+      sessions: [],
+      agents: [],
+      models: []
+    },
+    records: (bundle.records ?? []).map((record) => ({
+      record_id: record.record_id,
+      source_id: record.source_id,
+      session_id: record.session_id,
+      agent: record.agent,
+      protocol: record.protocol,
+      timestamp: record.timestamp,
+      model: record.model,
+      request: record.request,
+      response: record.response,
+      duration_ms: record.duration_ms,
+      tokens: record.tokens,
+      call: record.call,
+      hashes: record.hashes
+    }))
+  };
 }
 
 async function readEvidence(root, harnessRoot) {
