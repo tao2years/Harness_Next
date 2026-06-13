@@ -519,3 +519,57 @@ fail 0
 ```text
 docs/trace/2026-06-13-package-registry.md
 ```
+
+## 16. Package Registry 治理深化
+
+本轮补齐 Package Registry 的首批治理动作。
+
+新增行为：
+
+- `deprecatePackage` Runtime API。
+- `rollbackPackage` Runtime API。
+- `pinPackage` Runtime API。
+- `unpinPackage` Runtime API。
+- `checkPackageCompatibility` Runtime API。
+- CLI `package deprecate`。
+- CLI `package rollback`。
+- CLI `package pin`。
+- CLI `package unpin`。
+- CLI `package check-compatibility`。
+- `package resolve --scope`。
+- `package resolve --allow-deprecated`。
+- `.harness/registry/pins/{scope}/{package-id}.json`。
+
+治理语义：
+
+- deprecated 版本保留历史记录，但默认 resolve 拒绝。
+- rollback 只移动 channel 指针，不改写 version record。
+- rollback 不能指向 deprecated 版本。
+- scope pin 优先于 channel latest。
+- unpin 后回到当前 channel。
+- publish 不能把已存在旧版本暗中重新指到 channel。
+- resolve 会重新读取 PackageLock 并校验 hash、package id、version。
+
+TDD 覆盖：
+
+- deprecated 默认不可解析。
+- rollback 成功和 rollback 到 deprecated 失败。
+- scope pin/unpin。
+- schema compatibility check。
+- publish 暗中回拨 channel 拒绝。
+- PackageLock 漂移拒绝。
+
+验证记录：
+
+```text
+node --test test/package-registry.test.mjs
+tests 8
+pass 8
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-package-registry-governance.md
+```

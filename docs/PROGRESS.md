@@ -7,6 +7,7 @@
 最近关键 checkpoint：
 
 ```text
+feat: govern package registry versions
 feat: add local package registry
 feat: import ccrt trace exports
 feat: execute recovery plans
@@ -21,7 +22,7 @@ b873191 feat: snapshot file artifact evidence
 
 ## 1. 当前阶段判断
 
-Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、本地 Package Registry 首批发布/解析链路、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义、Recovery plan 的首批机器执行闭环，以及 ccrt trace 导出的 hash-only 导入链路。
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计。当前已经落地的是首批可信 Runtime 主链、CodeAgentCLI 真实宿主链路、Spec -> Package Assembler 第一轮产品化实现、本地 Package Registry 发布/解析/治理链路、MOCO 真实 brownfield 项目的多阶段 dogfood run、Package policy 对命令证据链路的运行时阻断、`require_approval` 的结构化审批请求/决定闭环、按 evidence / gate 条件选择阶段转移的 Runtime 语义、Recovery plan 的首批机器执行闭环，以及 ccrt trace 导出的 hash-only 导入链路。
 
 已经跑通的核心链路：
 
@@ -50,7 +51,7 @@ Design / Spec 文件
 
 ```text
 Workbench UI
-Package Registry 签名 / 兼容性 / 回滚深化
+Package Registry 签名 / 依赖兼容 / promote / 多级 scope 深化
 多 Adapter Runtime
 ccrt SQLite / REST Trace 拉取
 Assembler 完整 schema / manifest / registry 化
@@ -80,7 +81,7 @@ Evolution 沉淀与晋升治理
 | MOCO Dogfood | 已完成首批多阶段验证 | 已在 MOCO 副本生成真实 `.harness/`，完成 design evidence、stage advance、`mvn test` command evidence、validation pass 和 run completed。 |
 | Assembler | 已完成首批产品化实现 | 新增 `src/runtime/assembler.mjs`，可将多阶段 Spec 编译为稳定 PackageLock，输出 runtime plan、stage contracts、capability plan、policy bundle、evidence contract、checkpoint/recovery/trace/evolution plan。 |
 | Workbench UI | 未开始 | 还没有产品界面。 |
-| Package Registry | 已完成首批本地链路 | 支持 `package publish`、`package resolve`、`package list`；生成 version record 和 latest channel；同一 package id/version 不允许被不同 package hash 覆盖。签名、deprecate、rollback、compatibility check 尚未完成。 |
+| Package Registry | 已完成首批本地治理链路 | 支持 `package publish`、`package resolve`、`package list`、`package deprecate`、`package rollback`、`package pin/unpin`、`package check-compatibility`；生成 version record、channel record、pin record；同一 package id/version 不允许被不同 package hash 覆盖；deprecated 默认不可解析；publish 不能暗中回拨 channel；resolve 会校验 PackageLock 漂移。签名、依赖兼容、promote、多级 scope 和 registry-owned copy 尚未完成。 |
 | 多 Adapter Runtime | 未开始 | MCP/Git/CI/Human Approval 等 Adapter 尚未实现。 |
 | Evolution Governance | 未开始 | lessons candidate、review、promotion 尚未实现。 |
 
@@ -88,6 +89,7 @@ Evolution 沉淀与晋升治理
 
 - `src/runtime/assembler.mjs`：新增 Spec -> Package Assembler，负责规范化、校验和编译 PackageLock。
 - `src/runtime/kernel.mjs`：新增 `publishPackage`、`resolvePackage`、`listPackages`，形成本地 Package Registry 发布、解析和列表能力。
+- `src/runtime/kernel.mjs`：新增 `deprecatePackage`、`rollbackPackage`、`pinPackage`、`unpinPackage`、`checkPackageCompatibility`，补齐 Registry 首批治理链路。
 - `src/runtime/kernel.mjs`：`compilePackage` 委托 Assembler；`startRun` 从 `runtime_plan.entry_stage` 启动；`validateRunById` 按当前 stage contract 选择 gate，并兼容 `evidence_contract.gates`。
 - `src/runtime/kernel.mjs`：新增 `recordFileArtifactEvidence` 与 `advanceRun`，支持当前 stage gate 通过后推进或完成 run。
 - `src/runtime/kernel.mjs`：新增 transition condition evaluator，按 Package `runtime_plan.transitions[].condition` 选择目标阶段；无匹配条件时写入 `transition.blocked` 和 `run.blocked`。
@@ -97,12 +99,12 @@ Evolution 沉淀与晋升治理
 - `src/runtime/kernel.mjs`：新增 `recordApprovalDecision`，支持 `require_approval` 的结构化审批请求、审批决定和批准后的 command evidence。
 - `src/runtime/validation.mjs`：新增 approval 引用校验，防止 `command.completed` 绑定的审批文件缺失、损坏或状态漂移。
 - `scripts/harness-next.mjs`：新增 `approval decide` CLI。
-- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`；新增 `package publish/resolve/list`、`run advance`、`run recover --execute`、`trace import`、`evidence file-artifact`、`--stdout-file`、`--stderr-file`。
+- `scripts/harness-next.mjs`：`compile --spec-file` 支持 JSON Spec 文件和 UTF-8 BOM；`run start` 支持 `--package-lock` 与 `--instance-lock`；新增 `package publish/resolve/list/deprecate/rollback/pin/unpin/check-compatibility`、`run advance`、`run recover --execute`、`trace import`、`evidence file-artifact`、`--stdout-file`、`--stderr-file`。
 - `test/assembler.test.mjs`：新增 Assembler TDD 覆盖，包含多阶段编译、非法 transition、缺失 capability binding、package path 安全、当前 stage gate、CLI spec 文件和 lock 驱动 run。
 - `test/stage-transition.test.mjs`：新增 stage transition、transition condition、file artifact evidence 和命令日志文件证据测试。
 - `test/kernel.test.mjs`：新增 approval drift validation 和 recovery execution 测试，覆盖审批文件漂移、补证据后恢复验证和恢复事件记录。
 - `test/trace-import.test.mjs`：新增 ccrt JSONL trace import 测试，覆盖 hash-only raw payload 策略、token stats 和 `trace.imported`。
-- `test/package-registry.test.mjs`：新增 Package Registry 测试，覆盖发布、latest 解析、列表和同版本 hash 漂移拒绝。
+- `test/package-registry.test.mjs`：新增 Package Registry 测试，覆盖发布、latest 解析、列表、同版本 hash 漂移拒绝、deprecate 默认拒绝解析、rollback、scope pin/unpin、compatibility check、禁止 publish 暗中回拨 channel、resolve 时 PackageLock 漂移拒绝。
 
 ## 4. 已落地代码入口
 
@@ -139,6 +141,7 @@ CLI：
 - `test/validation.test.mjs`
 - `test/codeagentcli.test.mjs`
 - `test/hash.test.mjs`
+- `test/package-registry.test.mjs`
 
 ## 5. 当前可用命令
 
@@ -148,8 +151,13 @@ Harness_Next 本地 CLI：
 node scripts/harness-next.mjs init --root <repo>
 node scripts/harness-next.mjs compile --root <repo> --spec-file <harness.spec.json>
 node scripts/harness-next.mjs package publish --root <repo> --package-lock <package.lock.json> --channel latest --source workbench
-node scripts/harness-next.mjs package resolve --root <repo> --package-id <package-id> --version latest
+node scripts/harness-next.mjs package resolve --root <repo> --package-id <package-id> --version latest --scope project --allow-deprecated
 node scripts/harness-next.mjs package list --root <repo>
+node scripts/harness-next.mjs package deprecate --root <repo> --package-id <package-id> --version <version> --reason <reason>
+node scripts/harness-next.mjs package rollback --root <repo> --package-id <package-id> --version <version> --channel latest --reason <reason>
+node scripts/harness-next.mjs package pin --root <repo> --package-id <package-id> --version <version> --scope project --reason <reason>
+node scripts/harness-next.mjs package unpin --root <repo> --package-id <package-id> --scope project
+node scripts/harness-next.mjs package check-compatibility --root <repo> --package-id <package-id> --version latest --runtime-schema-version 1
 node scripts/harness-next.mjs instance create --root <repo> --package-lock <package.lock.json> --request <text>
 node scripts/harness-next.mjs run start --root <repo> --request <text> --package-lock <package.lock.json> --instance-lock <instance.lock.json>
 node scripts/harness-next.mjs evidence file-artifact --root <repo> --run-id latest --subject design.md --path <repo>\design.md
@@ -185,8 +193,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 72
-pass 72
+tests 78
+pass 78
 fail 0
 ```
 
@@ -338,6 +346,9 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 19. Package 编译后没有 Registry 发布和解析语义，无法表达可复用、可追溯、不可覆盖的成品 Package。
     处理：新增本地 Package Registry；支持 publish / resolve / list；生成 version record 和 latest channel；拒绝同版本不同 hash 覆盖。
 
+20. Package Registry 缺少治理动作，latest 可以被重新 publish 暗中回拨，resolve 也没有校验 PackageLock 漂移。
+    处理：新增 deprecate / rollback / pin / unpin / compatibility check；deprecated 默认不可解析；rollback 只能显式移动 channel；publish 不能暗中回拨 channel；resolve 会重新校验 PackageLock。
+
 ## 8. 下一批交付优先级
 
 1. CodeAgentCLI + ccrt MOCO Dogfood：让真实宿主和 trace provider 参与 MOCO run。
@@ -346,7 +357,7 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 4. Recovery 深化：从补证据后 rerun validation 扩展到 checkpoint replay、artifact rollback 和审批保护。
 5. ccrt Trace Adapter 深化：从 JSON/JSONL 导入扩展到 SQLite / REST API session 拉取，并接入真实 MOCO dogfood。
 6. Workbench UI：建设 Design Studio、Instance Console、Run Console、Evidence Browser、Recovery Center、Evolution Inbox。
-7. Package Registry 深化：建设签名、deprecate、rollback、pin/unpin 和 compatibility check。
+7. Package Registry 深化：建设签名、依赖兼容、promote、多级 scope 解析、registry-owned PackageLock copy。
 
 ## 9. 阅读顺序
 
@@ -362,13 +373,14 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 8. `docs/trace/2026-06-13-recovery-executor.md`
 9. `docs/trace/2026-06-13-ccrt-trace-import.md`
 10. `docs/trace/2026-06-13-package-registry.md`
-11. `docs/design/harness-next-product-architecture.md`
-12. `docs/implementation/harness-next-delivery-plan.md`
-13. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-14. `docs/context/project-memory.md`
-15. `.harness/runs/dev-20260613/artifacts/validation.md`
-16. `.harness/runs/dev-20260613/reports/validation.json`
-17. `.harness/runs/dev-20260613/events.jsonl`
+11. `docs/trace/2026-06-13-package-registry-governance.md`
+12. `docs/design/harness-next-product-architecture.md`
+13. `docs/implementation/harness-next-delivery-plan.md`
+14. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+15. `docs/context/project-memory.md`
+16. `.harness/runs/dev-20260613/artifacts/validation.md`
+17. `.harness/runs/dev-20260613/reports/validation.json`
+18. `.harness/runs/dev-20260613/events.jsonl`
 
 ## 10. 当前主要风险
 
@@ -378,4 +390,4 @@ file_artifact snapshot: artifacts/ev-c6381c4a735461f1/design.md
 - 当前 recovery 已有补证据后 rerun validation 执行器，但还没有 checkpoint replay / artifact rollback。
 - 当前 trace 已支持 ccrt JSON/JSONL 导入，但尚未直接读取 ccrt SQLite / REST API。
 - 当前 package / instance schema 尚未冻结，Assembler 还缺 manifest、签名、template/rule/policy resolution。
-- 当前没有 Workbench UI；Package Registry 仍缺签名、deprecate、rollback 和兼容性检查。
+- 当前没有 Workbench UI；Package Registry 仍缺签名、依赖兼容、promote、多级 scope 解析和 registry-owned PackageLock copy。

@@ -8,6 +8,11 @@ import {
   publishPackage,
   resolvePackage,
   listPackages,
+  deprecatePackage,
+  rollbackPackage,
+  pinPackage,
+  unpinPackage,
+  checkPackageCompatibility,
   createInstance,
   startRun,
   statusRun,
@@ -91,6 +96,14 @@ export function parseCliArgs(argv) {
     } else if (token === '--source') {
       parsed.source = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--scope') {
+      parsed.scope = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--runtime-schema-version') {
+      parsed.runtimeSchemaVersion = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--allow-deprecated') {
+      parsed.allowDeprecated = true;
     } else if (token === '--instance-lock') {
       parsed.instanceLockPath = requireOptionValue(args, index, token);
       index += 1;
@@ -161,11 +174,56 @@ export async function runCli(argv = process.argv.slice(2)) {
     return resolvePackage({
       root: args.root,
       packageId: args.packageId,
-      version: args.version ?? 'latest'
+      version: args.version ?? 'latest',
+      scope: args.scope ?? null,
+      allowDeprecated: args.allowDeprecated ?? false
     });
   }
   if (command === 'package' && args.subcommand === 'list') {
     return listPackages({ root: args.root });
+  }
+  if (command === 'package' && args.subcommand === 'deprecate') {
+    return deprecatePackage({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version,
+      reason: args.reason ?? ''
+    });
+  }
+  if (command === 'package' && args.subcommand === 'rollback') {
+    return rollbackPackage({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version,
+      channel: args.channel ?? 'latest',
+      reason: args.reason ?? ''
+    });
+  }
+  if (command === 'package' && args.subcommand === 'pin') {
+    return pinPackage({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version,
+      scope: args.scope ?? 'project',
+      reason: args.reason ?? ''
+    });
+  }
+  if (command === 'package' && args.subcommand === 'unpin') {
+    return unpinPackage({
+      root: args.root,
+      packageId: args.packageId,
+      scope: args.scope ?? 'project'
+    });
+  }
+  if (command === 'package' && args.subcommand === 'check-compatibility') {
+    return checkPackageCompatibility({
+      root: args.root,
+      packageId: args.packageId,
+      version: args.version ?? 'latest',
+      runtimeSchemaVersion: args.runtimeSchemaVersion ?? 1,
+      scope: args.scope ?? null,
+      allowDeprecated: args.allowDeprecated ?? false
+    });
   }
   if (command === 'run') {
     const request = args.requestFile
@@ -266,6 +324,14 @@ function parseExitCode(value) {
     throw new Error(`Invalid --exit-code: ${value}`);
   }
   return exitCode;
+}
+
+function parsePositiveInteger(value, label) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid ${label}: ${value}`);
+  }
+  return parsed;
 }
 
 function stripByteOrderMark(text) {

@@ -134,6 +134,7 @@ fail 0
 ## 8. 后续缺口
 
 - signature 仍是 `unsigned`，尚未接入签名。
-- compatibility 只记录 schema version，尚未做能力兼容检查。
-- deprecate / rollback / pin / unpin 尚未实现。
+- 首批 deprecate / rollback / pin / unpin / schema compatibility check 已在 `docs/trace/2026-06-13-package-registry-governance.md` 落地。
+- dependency compatibility、adapter/capability compatibility、promote、多级 scope 解析尚未实现。
+- Registry 仍记录 PackageLock 路径，没有生成 registry-owned PackageLock 副本。
 - Workbench UI 尚未接入 Registry。

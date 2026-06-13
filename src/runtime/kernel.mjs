@@ -1,4 +1,4 @@
-import { access, copyFile, readFile, readdir, stat } from 'node:fs/promises';
+import { access, copyFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
@@ -77,6 +77,12 @@ export async function publishPackage({
       `Package version is immutable: ${packageId}@${version} already has package_hash ${existing.package_hash}`
     );
   }
+  const currentChannel = await readJsonFile(join(channelsDir, `${channelId}.json`), null);
+  if (existing && currentChannel && currentChannel.version !== version) {
+    throw new Error(
+      `Use package rollback to move channel ${channelId} from ${currentChannel.version} to previously published version ${version}`
+    );
+  }
   const record =
     existing ?? {
       schema_version: 1,
@@ -123,30 +129,212 @@ export async function publishPackage({
 export async function resolvePackage({
   root,
   packageId,
-  version = 'latest'
+  version = 'latest',
+  scope = null,
+  allowDeprecated = false
 }) {
   await initWorkspace({ root });
   const safePackageId = safeIdSegment(packageId, 'package id');
   const requested = safeIdSegment(version, 'package version or channel');
+  const pinScope = scope ? safeIdSegment(scope, 'package pin scope') : null;
   const packageDir = join(harnessPath(root), 'registry', 'packages', safePackageId);
   let resolvedVersion = requested;
   let channel = null;
-  const channelRecord = await readJsonFile(join(packageDir, 'channels', `${requested}.json`), null);
-  if (channelRecord) {
-    channel = requested;
-    resolvedVersion = channelRecord.version;
+  let pin = null;
+  if (pinScope && requested === 'latest') {
+    pin = await readJsonFile(packagePinPath(root, pinScope, safePackageId), null);
+    if (pin) {
+      resolvedVersion = pin.version;
+    }
+  }
+  if (!pin) {
+    const channelRecord = await readJsonFile(join(packageDir, 'channels', `${requested}.json`), null);
+    if (channelRecord) {
+      channel = requested;
+      resolvedVersion = channelRecord.version;
+    }
   }
   const recordPath = join(packageDir, 'versions', `${resolvedVersion}.json`);
   const record = await readJsonFile(recordPath, null);
   if (!record) {
     throw new Error(`Package not found in registry: ${safePackageId}@${requested}`);
   }
+  if (record.status === 'deprecated' && !allowDeprecated) {
+    throw new Error(`Package version is deprecated: ${safePackageId}@${resolvedVersion}`);
+  }
+  await assertRegistryPackageLock(record);
   return {
     ...record,
     requested_version: requested,
     resolved_version: resolvedVersion,
     channel,
+    pin_scope: pin ? pinScope : null,
     registry_record_path: recordPath
+  };
+}
+
+export async function deprecatePackage({
+  root,
+  packageId,
+  version,
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const recordInfo = await readPackageVersionRecord({ root, packageId, version });
+  const deprecatedAt = new Date().toISOString();
+  const record = {
+    ...recordInfo.record,
+    status: 'deprecated',
+    deprecation: {
+      reason,
+      deprecated_by: actor,
+      deprecated_at: recordInfo.record.deprecation?.deprecated_at ?? deprecatedAt
+    }
+  };
+  await writeJsonFile(recordInfo.recordPath, record);
+  return {
+    status: 'deprecated',
+    package_id: record.package_id,
+    version: record.version,
+    package_hash: record.package_hash,
+    reason,
+    registry_record_path: recordInfo.recordPath
+  };
+}
+
+export async function rollbackPackage({
+  root,
+  packageId,
+  version,
+  channel = 'latest',
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const safePackageId = safeIdSegment(packageId, 'package id');
+  const channelId = safeIdSegment(channel, 'package channel');
+  const recordInfo = await readPackageVersionRecord({ root, packageId: safePackageId, version });
+  if (recordInfo.record.status === 'deprecated') {
+    throw new Error(`Cannot rollback channel to deprecated package version: ${safePackageId}@${recordInfo.version}`);
+  }
+  const channelPath = packageChannelPath(root, safePackageId, channelId);
+  const currentChannel = await readJsonFile(channelPath, null);
+  if (!currentChannel) {
+    throw new Error(`Package channel not found: ${safePackageId}@${channelId}`);
+  }
+  const channelRecord = {
+    schema_version: 1,
+    package_id: safePackageId,
+    channel: channelId,
+    version: recordInfo.version,
+    package_hash: recordInfo.record.package_hash,
+    package_lock_path: recordInfo.record.package_lock_path,
+    previous_version: currentChannel.version,
+    rolled_back_from: currentChannel.version,
+    rollback_reason: reason,
+    updated_by: actor,
+    updated_at: new Date().toISOString()
+  };
+  await writeJsonFile(channelPath, channelRecord);
+  return {
+    status: 'rolled_back',
+    package_id: safePackageId,
+    channel: channelId,
+    version: recordInfo.version,
+    previous_version: currentChannel.version,
+    package_hash: recordInfo.record.package_hash,
+    registry_record_path: recordInfo.recordPath
+  };
+}
+
+export async function pinPackage({
+  root,
+  packageId,
+  version,
+  scope = 'project',
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const safePackageId = safeIdSegment(packageId, 'package id');
+  const pinScope = safeIdSegment(scope, 'package pin scope');
+  const recordInfo = await readPackageVersionRecord({ root, packageId: safePackageId, version });
+  if (recordInfo.record.status === 'deprecated') {
+    throw new Error(`Cannot pin deprecated package version: ${safePackageId}@${recordInfo.version}`);
+  }
+  const pin = {
+    schema_version: 1,
+    package_id: safePackageId,
+    scope: pinScope,
+    version: recordInfo.version,
+    package_hash: recordInfo.record.package_hash,
+    package_lock_path: recordInfo.record.package_lock_path,
+    reason,
+    pinned_by: actor,
+    pinned_at: new Date().toISOString()
+  };
+  await writeJsonFile(packagePinPath(root, pinScope, safePackageId), pin);
+  return {
+    status: 'pinned',
+    package_id: safePackageId,
+    scope: pinScope,
+    version: recordInfo.version,
+    package_hash: recordInfo.record.package_hash
+  };
+}
+
+export async function unpinPackage({
+  root,
+  packageId,
+  scope = 'project'
+}) {
+  await initWorkspace({ root });
+  const safePackageId = safeIdSegment(packageId, 'package id');
+  const pinScope = safeIdSegment(scope, 'package pin scope');
+  const pinPath = packagePinPath(root, pinScope, safePackageId);
+  const existing = await readJsonFile(pinPath, null);
+  if (existing) {
+    await unlink(pinPath);
+  }
+  return {
+    status: 'unpinned',
+    package_id: safePackageId,
+    scope: pinScope,
+    previous_version: existing?.version ?? null
+  };
+}
+
+export async function checkPackageCompatibility({
+  root,
+  packageId,
+  version = 'latest',
+  runtimeSchemaVersion = 1,
+  scope = null,
+  allowDeprecated = false
+}) {
+  const runtimeVersion = parsePositiveInteger(runtimeSchemaVersion, 'runtime schema version');
+  const resolved = await resolvePackage({
+    root,
+    packageId,
+    version,
+    scope,
+    allowDeprecated
+  });
+  const packageSchemaVersion = resolved.compatibility?.schema_version;
+  if (packageSchemaVersion !== runtimeVersion) {
+    throw new Error(
+      `Package compatibility check failed: package schema ${packageSchemaVersion} is not compatible with runtime schema ${runtimeVersion}`
+    );
+  }
+  return {
+    compatible: true,
+    package_id: resolved.package_id,
+    requested_version: resolved.requested_version,
+    resolved_version: resolved.resolved_version,
+    package_hash: resolved.package_hash,
+    package_schema_version: packageSchemaVersion,
+    runtime_schema_version: runtimeVersion
   };
 }
 
@@ -1329,6 +1517,34 @@ function runPath(root, runId) {
   return join(harnessPath(root), 'runs', safeIdSegment(runId, 'run id'));
 }
 
+function packageVersionPath(root, packageId, version) {
+  return join(harnessPath(root), 'registry', 'packages', packageId, 'versions', `${version}.json`);
+}
+
+function packageChannelPath(root, packageId, channel) {
+  return join(harnessPath(root), 'registry', 'packages', packageId, 'channels', `${channel}.json`);
+}
+
+function packagePinPath(root, scope, packageId) {
+  return join(harnessPath(root), 'registry', 'pins', scope, `${packageId}.json`);
+}
+
+async function readPackageVersionRecord({ root, packageId, version }) {
+  const safePackageId = safeIdSegment(packageId, 'package id');
+  const safeVersion = safeIdSegment(version, 'package version');
+  const recordPath = packageVersionPath(root, safePackageId, safeVersion);
+  const record = await readJsonFile(recordPath, null);
+  if (!record) {
+    throw new Error(`Package not found in registry: ${safePackageId}@${safeVersion}`);
+  }
+  return {
+    packageId: safePackageId,
+    version: safeVersion,
+    recordPath,
+    record
+  };
+}
+
 async function resolveRunId(root, runId) {
   if (runId && runId !== 'latest') {
     return safeIdSegment(runId, 'run id');
@@ -1354,6 +1570,14 @@ function safeIdSegment(value, label) {
     throw new Error(`Invalid ${label}: ${value}`);
   }
   return value;
+}
+
+function parsePositiveInteger(value, label) {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number <= 0) {
+    throw new Error(`Invalid ${label}: ${value}`);
+  }
+  return number;
 }
 
 async function writeState(runDir) {
@@ -1388,6 +1612,20 @@ function assertPackageLockHash(packageLock) {
   const expected = sha256Hex(body);
   if (packageLock.package_hash !== expected) {
     throw new Error('Package lock hash mismatch');
+  }
+}
+
+async function assertRegistryPackageLock(record) {
+  if (typeof record.package_lock_path !== 'string' || record.package_lock_path.trim() === '') {
+    throw new Error(`Registry package lock path is missing for ${record.package_id}@${record.version}`);
+  }
+  const packageLock = await readJsonFile(record.package_lock_path);
+  assertPackageLockHash(packageLock);
+  if (packageLock.package_hash !== record.package_hash) {
+    throw new Error(`Package lock hash mismatch for registry record: ${record.package_id}@${record.version}`);
+  }
+  if (packageLock.package_id !== record.package_id || packageLock.version !== record.version) {
+    throw new Error(`Package lock identity mismatch for registry record: ${record.package_id}@${record.version}`);
   }
 }
 

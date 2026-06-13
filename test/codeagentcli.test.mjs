@@ -149,6 +149,46 @@ test('parseCliArgs dispatches supported harness commands', () => {
     channel: 'latest',
     source: 'workbench'
   });
+  assert.deepEqual(parseCliArgs([
+    'package',
+    'pin',
+    '--root',
+    'D:/repo',
+    '--package-id',
+    'pkg',
+    '--version',
+    '1.0.0',
+    '--scope',
+    'project',
+    '--reason',
+    'freeze delivery'
+  ]), {
+    command: 'package',
+    subcommand: 'pin',
+    root: 'D:/repo',
+    packageId: 'pkg',
+    version: '1.0.0',
+    scope: 'project',
+    reason: 'freeze delivery'
+  });
+  assert.deepEqual(parseCliArgs([
+    'package',
+    'check-compatibility',
+    '--root',
+    'D:/repo',
+    '--package-id',
+    'pkg',
+    '--runtime-schema-version',
+    '1',
+    '--allow-deprecated'
+  ]), {
+    command: 'package',
+    subcommand: 'check-compatibility',
+    root: 'D:/repo',
+    packageId: 'pkg',
+    runtimeSchemaVersion: 1,
+    allowDeprecated: true
+  });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',
     subcommand: 'attach',
