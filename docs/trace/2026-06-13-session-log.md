@@ -1096,3 +1096,49 @@ console_errors: []
 ```text
 docs/trace/2026-06-13-workbench-evolution-inbox.md
 ```
+
+## 28. ccrt Trace Provider Pull
+
+本轮补齐 Trace Plane 对 ccrt / LLM Router provider 的首批直接拉取能力。
+
+新增行为：
+
+- 新增 `src/runtime/trace-provider.mjs`。
+- Runtime 新增 `pullTraceProvider`。
+- CLI 新增 `trace pull`。
+- 支持 `--from sqlite` 从 ccrt `traces.db` 拉取。
+- 支持 `--from rest` 从 ccrt REST API 拉取。
+- 拉取后生成标准 trace bundle。
+- 写入 `trace.pulled` event。
+- 保持 hash-only 隐私策略，不保存 raw request body 或 raw response body。
+
+TDD 覆盖：
+
+- ccrt SQLite schema session 拉取。
+- ccrt REST session list 和 trace detail 拉取。
+- token 统计。
+- source kind 记录。
+- raw body 不落盘。
+- `trace.pulled` event 写入。
+
+RED 记录：
+
+```text
+node --test test\trace-provider.test.mjs
+fail: Unknown argument: --from
+```
+
+GREEN 记录：
+
+```text
+node --test test\trace-provider.test.mjs
+tests 2
+pass 2
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-13-ccrt-trace-provider.md
+```

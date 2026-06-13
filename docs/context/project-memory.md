@@ -78,6 +78,14 @@ Harness 默认只记录：
 
 默认不把 raw prompt、raw response、headers、完整上下文复制进 evidence。ccrt trace link 不能替代 command result、diff、human decision 等 gate evidence。
 
+当前 Harness 支持三类 ccrt 接入：
+
+- `trace import --path <json-or-jsonl>`：导入已导出的 ccrt trace 文件。
+- `trace pull --from sqlite --db-path <traces.db>`：从 ccrt SQLite 数据库拉取。
+- `trace pull --from rest --base-url http://127.0.0.1:3001`：从 ccrt REST API 拉取。
+
+trace pull 生成 `trace.pulled` event。无论来源是 SQLite 还是 REST，Harness bundle 都只保存 raw body hash，不保存 raw prompt 或 raw response。
+
 ## 6. 产品边界
 
 用户配置：

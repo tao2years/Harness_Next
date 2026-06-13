@@ -26,7 +26,8 @@ import {
   advanceRun,
   listEvidence,
   attachTraceRef,
-  importTraceFile
+  importTraceFile,
+  pullTraceProvider
 } from '../src/runtime/kernel.mjs';
 
 export function parseCliArgs(argv) {
@@ -116,6 +117,24 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--provider') {
       parsed.provider = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--from') {
+      parsed.from = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--db-path') {
+      parsed.dbPath = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--base-url') {
+      parsed.baseUrl = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--session-id') {
+      parsed.sessionId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--trace-id') {
+      parsed.traceId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--limit') {
+      parsed.limit = parsePositiveInteger(requireOptionValue(args, index, token), token);
       index += 1;
     } else if (token === '--approval-id') {
       parsed.approvalId = requireOptionValue(args, index, token);
@@ -316,6 +335,20 @@ export async function runCli(argv = process.argv.slice(2)) {
       path: args.path,
       provider: args.provider ?? 'ccrt',
       label: args.label ?? 'trace import'
+    });
+  }
+  if (command === 'trace' && args.subcommand === 'pull') {
+    return pullTraceProvider({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      provider: args.provider ?? 'ccrt',
+      from: args.from,
+      dbPath: args.dbPath ?? null,
+      baseUrl: args.baseUrl ?? null,
+      sessionId: args.sessionId ?? null,
+      traceId: args.traceId ?? null,
+      limit: args.limit ?? 200,
+      label: args.label ?? 'trace pull'
     });
   }
   throw new Error(`Unsupported harness command: ${command}`);

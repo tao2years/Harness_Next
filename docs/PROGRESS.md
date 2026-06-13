@@ -2,7 +2,7 @@
 
 最后更新：2026-06-13
 当前分支：`wt/runtime-kernel-dev`
-当前阶段：核心链路已进入可运行产品系统建设期，`Lessons -> Evolution` 尾链已完成首批 API、Runtime、Workbench、浏览器和全量自动化验证，并已形成最新 checkpoint。
+当前阶段：核心链路已进入可运行产品系统建设期，`Lessons -> Evolution` 尾链已完成首批 API、Runtime、Workbench、浏览器和全量自动化验证；ccrt SQLite / REST Trace Provider Pull 已完成代码、TDD、文档和全量验证。
 
 ## 1. 项目定位
 
@@ -36,12 +36,13 @@ Design Studio / Design / Spec
 -> Conditioned Transition
 -> Trace Ref
 -> Trace Import
+-> Trace Provider Pull
 -> Validation
 -> Recovery Plan
 -> Recovery Execute
 ```
 
-当前新增并已通过局部验证：
+上一轮新增并已通过验证：
 
 ```text
 Run / Validation / Evidence
@@ -55,6 +56,7 @@ Run / Validation / Evidence
 ## 2. 最近已提交 checkpoint
 
 ```text
+feat: pull ccrt trace providers
 feat: add workbench evolution inbox
 aea49d6 feat: add workbench design studio
 d280d49 feat: add workbench recovery center
@@ -70,57 +72,38 @@ edcd287 feat: add workbench snapshot surface
 
 ## 3. 当前工作区状态
 
-最新 checkpoint 主题是 `Workbench Evolution Inbox`。
+最新 checkpoint 主题是 `ccrt Trace Provider Pull`。
 
 涉及文件：
 
 ```text
+src/runtime/trace-provider.mjs
 src/runtime/kernel.mjs
-src/workbench/model.mjs
-src/workbench/server.mjs
-test/workbench.test.mjs
-test/evolution.test.mjs
+scripts/harness-next.mjs
+test/trace-provider.test.mjs
+docs/trace/2026-06-13-ccrt-trace-provider.md
 ```
 
 已经实现的行为：
 
-- Runtime 新增 `extractEvolutionCandidates`、`reviewEvolutionCandidate`、`promoteEvolutionCandidate`。
-- 成功完成或通过验证的 run 可以提取 `pattern` 候选。
-- blocked run 可以提取 `pitfall` 候选，并记录首个 validation failure。
-- 候选写入 `.harness/evo/candidates/{candidate_id}.json`。
-- 审核结果写入 `.harness/evo/reviewed/{candidate_id}.json`。
-- 晋升结果写入 `.harness/evo/promoted/{candidate_id}.json`。
-- 晋升后的沉淀文档写入 `.harness/evo/patterns/{candidate_id}.md` 或 `.harness/evo/pitfalls/{candidate_id}.md`。
-- run event ledger 会记录 `lesson.candidate.created`。
-- Workbench snapshot 已聚合 evolution candidates、reviewed、promoted、patterns、pitfalls。
-- Workbench 新增 Evolution Inbox 面板和三个 API：`/api/evolution/extract`、`/api/evolution/review`、`/api/evolution/promote`。
+- Runtime 新增 `pullTraceProvider`。
+- CLI 新增 `trace pull`。
+- 支持 `--from sqlite` 从 ccrt SQLite `traces.db` 拉取。
+- 支持 `--from rest` 从 ccrt REST API 拉取。
+- 拉取后写入 `.harness/runs/{run-id}/traces/{trace-id}.json`。
+- run event ledger 会记录 `trace.pulled`。
+- trace bundle 继续执行 hash-only 隐私策略，不保存 raw prompt 或 raw response。
 
 当前局部验证：
 
 ```text
-node --test test\evolution.test.mjs
+node --test test\trace-provider.test.mjs
 tests 2
 pass 2
 fail 0
-
-node --test test\workbench.test.mjs
-tests 16
-pass 16
-fail 0
 ```
 
-浏览器验证：
-
-```text
-root: D:\harness_repos\Harness_Next_E2E\workbench-evolution-inbox-20260613-230644
-url: http://127.0.0.1:4794/
-run_id: run-browser-evolution
-candidate_id: lc-9106cf01cc67594b
-promotion_target: patterns
-console_errors: []
-```
-
-这一组变更已经提交。当前工作区保持干净，后续可以从这个 checkpoint 继续推进下一批能力。
+这一组变更已完成全量验证，形成 checkpoint 后可从这里继续推进下一批能力。
 
 ## 4. 模块进度
 
@@ -137,7 +120,7 @@ console_errors: []
 | Stage Transition | 已完成首批条件语义 | 支持 gate、validation、evidence、all/any/not、always 等条件。 |
 | Checkpoint | 已完成首批记录能力 | checkpoint 绑定 event、package、instance、state hash。 |
 | Recovery | 已完成首批执行链路 | 支持 recovery plan、execute、rerun validation、execution 文件和恢复事件。 |
-| Trace | 已完成首批导入链路 | 支持 trace attach 和 ccrt JSON/JSONL hash-only import。 |
+| Trace | 已完成首批 ccrt provider 拉取 | 支持 trace attach、ccrt JSON/JSONL hash-only import、ccrt SQLite provider pull、ccrt REST provider pull，并保持 hash-only raw payload 策略。 |
 | CodeAgentCLI Adapter | 已完成首批真实宿主验证 | manifest、slash command、hook bridge、host event append、state projection 已验证。 |
 | MOCO Dogfood | 已完成首批多阶段验证 | 已在 MOCO 副本完成 design evidence、stage advance、`mvn test` evidence、validation pass、run completed。 |
 | Assembler | 已完成首批产品化实现 | 可将多阶段 Spec 编译为稳定 PackageLock。 |
@@ -162,6 +145,8 @@ node scripts/harness-next.mjs run validate --root <repo> --run-id latest
 node scripts/harness-next.mjs run advance --root <repo> --run-id latest
 node scripts/harness-next.mjs run recover --root <repo> --run-id latest --execute
 node scripts/harness-next.mjs trace import --root <repo> --run-id latest --provider ccrt --path <trace.jsonl> --label <label>
+node scripts/harness-next.mjs trace pull --root <repo> --run-id latest --provider ccrt --from sqlite --db-path <traces.db> --session-id <session-id> --label <label>
+node scripts/harness-next.mjs trace pull --root <repo> --run-id latest --provider ccrt --from rest --base-url http://127.0.0.1:3001 --session-id <session-id> --label <label>
 npm run workbench -- --root <repo> --host 127.0.0.1 --port 4788
 ```
 
@@ -185,8 +170,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 npm test
-tests 98
-pass 98
+tests 100
+pass 100
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -260,10 +245,10 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 继续推进 ccrt SQLite/REST Trace Adapter。
-2. 深化 Package 签名、依赖兼容、promote、多级 scope 解析。
-3. 建设多 Adapter Runtime，包括 MCP、Git、CI、Human Approval。
-4. 深化 Recovery checkpoint replay 与 artifact rollback。
+1. 深化 Package 签名、依赖兼容、promote、多级 scope 解析。
+2. 建设多 Adapter Runtime，包括 MCP、Git、CI、Human Approval。
+3. 深化 Recovery checkpoint replay 与 artifact rollback。
+4. 为 Workbench 增加 Trace Provider Pull 面板和 trace detail 浏览。
 
 ## 9. 阅读顺序
 
@@ -280,12 +265,13 @@ console_errors: []
 9. `docs/trace/2026-06-13-workbench-package-publish.md`
 10. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
 11. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+12. `docs/trace/2026-06-13-ccrt-trace-provider.md`
 
 ## 10. 当前主要风险
 
 - Workbench 已进入可操作阶段，但仍需要更完整的可视化 stage graph、Evidence 详情页和 Recovery replay/rollback 操作。
 - Evolution 已有 candidate/review/promotion 的首批代码，并已完成浏览器验证、全量自动化验证和 checkpoint 提交。
-- Trace 已支持 ccrt JSON/JSONL 导入，但还未直接读取 ccrt SQLite/REST API。
+- Trace 已支持 ccrt JSON/JSONL 导入和 SQLite / REST API 直接拉取；Workbench 还没有 trace provider 操作面板。
 - Package Registry 还缺签名、依赖兼容、promote、多级 scope 解析和 install event ledger。
 - Runtime 当前基于本地文件系统，具备 tamper-evident 事实链，但不是 tamper-proof 存储。
 - 多 Adapter Runtime 还没有开始，后续需要接入 MCP、Git、CI、Human Approval 等能力边界。

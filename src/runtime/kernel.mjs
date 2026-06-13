@@ -14,6 +14,7 @@ import {
 } from './evidence.mjs';
 import { createPolicyDecision } from './policy.mjs';
 import { compileHarnessPackage, defaultSpec } from './assembler.mjs';
+import { pullCcrtTraceRows } from './trace-provider.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -1486,20 +1487,98 @@ export async function importTraceFile({
   if (rows.length === 0) {
     throw new Error('Trace import contains no records');
   }
-  const records = rows.map((row) => normalizeTraceRow(row, provider));
-  const traceId = `trace-${sha256Hex({ run_id: resolvedRunId, provider, source_hash: sourceHash }).slice(0, 16)}`;
-  const bundle = {
-    schema_version: 1,
-    trace_id: traceId,
-    run_id: resolvedRunId,
+  return writeTraceBundle({
+    root,
+    runId: resolvedRunId,
+    runDir,
+    currentStage,
     provider,
     label,
-    imported_at: new Date().toISOString(),
+    rows,
     source: {
       kind: 'file',
       path,
       content_hash: sourceHash
     },
+    sourceHash,
+    eventType: 'trace.imported',
+    status: 'imported',
+    timestampField: 'imported_at'
+  });
+}
+
+export async function pullTraceProvider({
+  root,
+  runId,
+  provider = 'ccrt',
+  from,
+  dbPath = null,
+  baseUrl = null,
+  sessionId = null,
+  traceId = null,
+  limit = 200,
+  label = 'trace pull'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
+  if (provider !== 'ccrt') {
+    throw new Error(`Unsupported trace pull provider: ${provider}`);
+  }
+  const pulled = await pullCcrtTraceRows({
+    from,
+    dbPath,
+    baseUrl,
+    sessionId,
+    traceId,
+    limit
+  });
+  if (pulled.rows.length === 0) {
+    throw new Error('Trace pull returned no records');
+  }
+  const sourceHash = sha256Hex({ source: pulled.source, rows: pulled.rows });
+  return writeTraceBundle({
+    root,
+    runId: resolvedRunId,
+    runDir,
+    currentStage,
+    provider,
+    label,
+    rows: pulled.rows,
+    source: {
+      ...pulled.source,
+      content_hash: sourceHash
+    },
+    sourceHash,
+    eventType: 'trace.pulled',
+    status: 'pulled',
+    timestampField: 'pulled_at'
+  });
+}
+
+async function writeTraceBundle({
+  runId,
+  runDir,
+  currentStage,
+  provider,
+  label,
+  rows,
+  source,
+  sourceHash,
+  eventType,
+  status,
+  timestampField
+}) {
+  const records = rows.map((row) => normalizeTraceRow(row, provider));
+  const traceId = `trace-${sha256Hex({ run_id: runId, provider, source_hash: sourceHash }).slice(0, 16)}`;
+  const bundle = {
+    schema_version: 1,
+    trace_id: traceId,
+    run_id: runId,
+    provider,
+    label,
+    [timestampField]: new Date().toISOString(),
+    source,
     privacy: {
       raw_payload_stored: false,
       raw_payload_policy: 'hash_only'
@@ -1509,13 +1588,13 @@ export async function importTraceFile({
   };
   await writeJsonFile(join(runDir, 'traces', `${traceId}.json`), bundle);
   await appendEvent(join(runDir, 'events.jsonl'), {
-    run_id: resolvedRunId,
-    type: 'trace.imported',
+    run_id: runId,
+    type: eventType,
     stage_id: currentStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     trace_refs: [traceId],
     result: {
-      status: 'imported',
+      status,
       trace_id: traceId,
       provider,
       label,
@@ -1525,13 +1604,14 @@ export async function importTraceFile({
   });
   await writeState(runDir);
   return {
-    status: 'imported',
-    run_id: resolvedRunId,
+    status,
+    run_id: runId,
     trace_id: traceId,
     provider,
     label,
     record_count: records.length,
-    source_hash: sourceHash
+    source_hash: sourceHash,
+    source
   };
 }
 
@@ -1588,6 +1668,7 @@ function normalizeTraceRow(row, provider) {
       numberOrZero(usageValue(parsedResponse, 'cache_read_input_tokens'))
   };
   const rawRecordHash = sha256Hex(row);
+  const inferredCall = inferTraceCall(requestBody);
   return {
     record_id: `tr-${sha256Hex({ provider, source_id: sourceId, raw_record_hash: rawRecordHash }).slice(0, 16)}`,
     source_id: sourceId,
@@ -1606,9 +1687,9 @@ function normalizeTraceRow(row, provider) {
     duration_ms: numberOrZero(row.duration_ms),
     tokens,
     call: {
-      kind: stringOrNull(row.call_kind) ?? 'unknown',
-      label: stringOrNull(row.call_label) ?? 'Unknown',
-      reason: stringOrNull(row.call_reason) ?? ''
+      kind: stringOrNull(row.call_kind) ?? inferredCall.kind,
+      label: stringOrNull(row.call_label) ?? inferredCall.label,
+      reason: stringOrNull(row.call_reason) ?? inferredCall.reason
     },
     hashes: {
       raw_record_hash: rawRecordHash,
@@ -1616,6 +1697,28 @@ function normalizeTraceRow(row, provider) {
       response_body_hash: sha256Hex(normalizeHashInput(responseBody))
     }
   };
+}
+
+function inferTraceCall(requestBody) {
+  const body = parseJsonLike(requestBody);
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  const toolNames = tools
+    .map((tool) => (tool && typeof tool === 'object' ? stringOrNull(tool.name) : null))
+    .filter(Boolean);
+  const toolSet = new Set(toolNames);
+  const systemText = String(body.system ?? '').toLowerCase();
+  const mainTools = ['Agent', 'AskUserQuestion', 'Bash', 'Edit', 'Write', 'Skill', 'TaskCreate', 'Workflow'];
+  const limitedTools = ['Glob', 'Grep', 'Read', 'WebFetch', 'WebSearch', 'web_search'];
+  if (toolNames.length === 0 && systemText.includes('generate a concise') && systemText.includes('title')) {
+    return { kind: 'utility', label: 'Title', reason: 'Claude Code session title generation' };
+  }
+  if (toolNames.length > 0 && toolNames.every((name) => limitedTools.includes(name))) {
+    return { kind: 'subagent', label: 'Subagent', reason: `Limited delegated tool set: ${toolNames.join(', ')}` };
+  }
+  if (mainTools.some((name) => toolSet.has(name))) {
+    return { kind: 'main_agent', label: 'Main', reason: `Main CodeAgent tool set includes ${mainTools.filter((name) => toolSet.has(name)).join(', ')}` };
+  }
+  return { kind: 'unknown', label: 'Unknown', reason: 'No known ccrt call pattern matched' };
 }
 
 function summarizeTraceRecords(records) {
