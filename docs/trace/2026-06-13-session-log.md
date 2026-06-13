@@ -1519,3 +1519,42 @@ fail 0
 ```text
 docs/trace/2026-06-14-mcp-adapter-executor.md
 ```
+
+## 39. MCP Resource 真实执行器
+
+本轮把 MCP resource 读取纳入 Runtime Adapter executor。
+
+新增行为：
+
+- `src/runtime/adapter-executor.mjs` 覆盖 `mcp.read_resource`。
+- CLI `adapter invoke --execute-adapter --input-json <json>` 可以读取 Harness root 内本地资源。
+- 资源读取输出包含 `resource`、`path`、`bytes`、`duration_ms`、`content`。
+- `src/runtime/adapter-result.mjs` 为 `mcp_call` 归一化结果补充 `bytes`。
+- Runtime 继续通过 `adapter_result` evidence 保存归一化后的 `mcp_call`。
+- `adapter_result: mcp resource` gate 可以基于真实资源读取结果通过。
+- 越界路径会生成 failed adapter result evidence，不读取 root 外文件。
+
+TDD 记录：
+
+```text
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI can execute a local mcp read_resource adapter"
+红灯:
+fail: expected valid, got invalid
+
+绿灯:
+tests 28
+pass 28
+fail 0
+
+node --test test\kernel.test.mjs --test-name-pattern "adapter invoke CLI blocks mcp read_resource paths outside the harness root"
+边界验证:
+tests 29
+pass 29
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-mcp-resource-executor.md
+```

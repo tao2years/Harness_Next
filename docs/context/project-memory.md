@@ -478,7 +478,6 @@ args[]
 
 - `ci.fetch_logs`
 - 远端 CI provider 调用
-- `mcp.read_resource`
 - Human Approval Adapter 真实执行器
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 
@@ -517,8 +516,48 @@ args[]
 
 当前仍待深化：
 
-- `mcp.read_resource`
 - MCP server session / transport 生命周期
 - Human Approval Adapter 真实执行器
 - Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
 - MCP 输出与 Trace Center 的 correlation key
+
+## 19. MCP Resource 真实执行器当前边界
+
+当前 Runtime 已能真实执行 `mcp.read_resource`：
+
+- CLI：`adapter invoke --execute-adapter --input-json <json>`。
+- Runtime：`recordAdapterInvocation()` 在 policy / approval 通过后调用 `executeAdapterOperation()`。
+- Executor：`src/runtime/adapter-executor.mjs`。
+- Operation：`mcp.read_resource`。
+
+`mcp.read_resource` 当前输入契约：
+
+```text
+resource
+path
+```
+
+当前行为：
+
+- 读取 Harness root 内本地文件资源。
+- `path` 必须解析在 Harness root 内。
+- 越界路径会失败，不读取 root 外文件。
+- 输出 `resource`、`path`、`bytes`、`duration_ms`、`content`。
+- `content` 进入摘要字段，长内容会截断。
+
+执行结果会进入 `adapter_result`：
+
+- `normalized_result.kind = mcp_call`
+- `normalized_result.refs[]` 包含 `mcp_resource`
+- `normalized_result.metrics.duration_ms` 记录耗时
+- `normalized_result.metrics.bytes` 记录资源字节数
+- `normalized_result.summary` 使用 resource 名称
+- `output_hash` 保存原始执行输出摘要
+
+当前仍待深化：
+
+- MCP server session / transport 生命周期
+- 资源内容敏感信息策略
+- Human Approval Adapter 真实执行器
+- Workbench Adapter invoke 表单接入真实执行开关和输入 JSON
+- MCP resource 与 Trace Center 的 correlation key

@@ -36,30 +36,31 @@
 24. `docs/trace/2026-06-14-git-adapter-executor.md`
 25. `docs/trace/2026-06-14-ci-adapter-executor.md`
 26. `docs/trace/2026-06-14-mcp-adapter-executor.md`
-27. `docs/trace/2026-06-13-package-registry-install.md`
+27. `docs/trace/2026-06-14-mcp-resource-executor.md`
+28. `docs/trace/2026-06-13-package-registry-install.md`
 
 ## Workbench 操作链路
 
-28. `docs/trace/2026-06-13-workbench-first-surface.md`
-29. `docs/trace/2026-06-13-workbench-design-studio.md`
-30. `docs/trace/2026-06-13-workbench-package-publish.md`
-31. `docs/trace/2026-06-13-workbench-package-install.md`
-32. `docs/trace/2026-06-13-workbench-run-start.md`
-33. `docs/trace/2026-06-13-workbench-run-actions.md`
-34. `docs/trace/2026-06-13-workbench-evidence.md`
-35. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
-36. `docs/trace/2026-06-13-workbench-recovery-center.md`
-37. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
+29. `docs/trace/2026-06-13-workbench-first-surface.md`
+30. `docs/trace/2026-06-13-workbench-design-studio.md`
+31. `docs/trace/2026-06-13-workbench-package-publish.md`
+32. `docs/trace/2026-06-13-workbench-package-install.md`
+33. `docs/trace/2026-06-13-workbench-run-start.md`
+34. `docs/trace/2026-06-13-workbench-run-actions.md`
+35. `docs/trace/2026-06-13-workbench-evidence.md`
+36. `docs/trace/2026-06-13-workbench-file-artifact-evidence.md`
+37. `docs/trace/2026-06-13-workbench-recovery-center.md`
+38. `docs/trace/2026-06-13-workbench-evolution-inbox.md`
 
 ## 支撑材料
 
-38. `docs/research/2026-06-13-open-source-harness-research.md`
-39. `docs/research/2026-06-13-local-reference-analysis.md`
-40. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
-41. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+39. `docs/research/2026-06-13-open-source-harness-research.md`
+40. `docs/research/2026-06-13-local-reference-analysis.md`
+41. `docs/review/2026-06-13-complete-system-design-adversarial-review.md`
+42. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 工作区入口
 
-42. `.harness/index.md`
-43. `.harness/specs/design.md`
-44. `.harness/specs/spec.md`
+43. `.harness/index.md`
+44. `.harness/specs/design.md`
+45. `.harness/specs/spec.md`

@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 03:45:00 +08:00
+最后更新：2026-06-14 03:55:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 `mcp.invoke` 本地工具执行器，并生成真实 `mcp_call` evidence。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP Adapter 真实执行器和 Workbench Evidence / Trace 详情关联已形成可运行产品主链；本轮新增 `mcp.read_resource` 本地资源读取执行器，并生成真实 `mcp_call` evidence。
 
 ## 1. 当前结论
 
@@ -51,11 +51,12 @@ Design Studio / Design / Spec
 -> Git Adapter 真实执行器
 -> CI Adapter 真实执行器
 -> MCP Adapter 真实执行器
+-> MCP Resource 真实执行器
 -> Workbench Evidence / Trace 详情关联
 -> Workbench Control Plane
 ```
 
-最重要的进展：Runtime 的 Adapter executor 已覆盖 Git、CI、MCP 三类关键软件工程能力；`mcp.invoke` 现在可以执行本地工具命令，经过 Policy / Adapter invocation / Evidence / Validation 链路生成 `mcp_call` 事实。
+最重要的进展：Runtime 的 Adapter executor 已覆盖 Git、CI、MCP 三类关键软件工程能力；`mcp.read_resource` 现在可以读取 root 内本地资源，经过 Policy / Adapter invocation / Evidence / Validation 链路生成 `mcp_call` 事实，并阻断越界路径。
 
 ## 2. 最近 checkpoint
 
@@ -71,12 +72,13 @@ da363b3 feat: normalize adapter results
 21db6d8 feat: execute git adapter commits
 33b471a feat: correlate workbench evidence and trace details
 7d60008 feat: execute ci adapter checks
+a230bed feat: execute mcp adapter tools
 ```
 
 当前待提交主题：
 
 ```text
-MCP Adapter 真实执行器
+MCP Resource 真实执行器
 ```
 
 涉及文件：
@@ -90,16 +92,17 @@ docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/trace/2026-06-13-session-log.md
-docs/trace/2026-06-14-mcp-adapter-executor.md
+docs/trace/2026-06-14-mcp-resource-executor.md
 ```
 
 ## 3. 本轮新增能力
 
-- `src/runtime/adapter-executor.mjs` 新增 `mcp.invoke` 执行器。
-- MCP executor 使用 `execFile` 执行 `input.command` 和 `input.args`，不经过 shell。
-- MCP executor 输出 `tool`、`exit_code`、`duration_ms`、`stdout`、`stderr`。
-- `src/runtime/adapter-result.mjs` 为 `mcp_call` 归一化结果补充 `duration_ms` 指标。
-- `mcp_call` evidence 能满足 `adapter_result: mcp tool` gate。
+- `src/runtime/adapter-executor.mjs` 新增 `mcp.read_resource` 执行器。
+- MCP resource executor 读取 Harness root 内本地文件资源。
+- MCP resource executor 输出 `resource`、`path`、`bytes`、`duration_ms`、`content`。
+- `src/runtime/adapter-result.mjs` 为 `mcp_call` 归一化结果补充 `bytes` 指标。
+- 越界路径会生成 failed adapter result evidence，不读取 root 外文件。
+- `mcp_call` evidence 能满足 `adapter_result: mcp resource` gate。
 
 ## 4. 模块进度
 
@@ -122,7 +125,7 @@ docs/trace/2026-06-14-mcp-adapter-executor.md
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、pin、unpin、compatibility check、install、签名、依赖和安装事件账本。 |
 | Workbench UI | 已进入可操作阶段 | 支持 Design Studio、Package publish/install、Run actions、Evidence、Evidence Detail、Recovery、Evolution、Trace、Trace Detail、Adapter Registry、Adapter invoke。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
-| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check 和 MCP invoke 执行器，后续接 MCP resource / Human 执行器。 |
+| 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke 和 MCP read_resource 执行器，后续接 Human 执行器。 |
 
 ## 5. 当前可用入口
 
@@ -138,6 +141,7 @@ node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --ada
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id ci --operation run_check --capability ci.run_check --subject "ci check" --execute-adapter --input-json "{`"check`":`"unit`",`"command`":`"node`",`"args`":[`"-e`",`"console.log('ci-ok')`"]}"
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id git --operation commit --capability git.commit --subject "git commit" --execute-adapter --input-json "{`"message`":`"harness managed commit`"}"
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id mcp --operation invoke --capability mcp.invoke --subject "mcp tool" --execute-adapter --input-json "{`"tool`":`"repo.inspect`",`"command`":`"node`",`"args`":[`"-e`",`"console.log('mcp-ok')`"]}"
+node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id mcp --operation read_resource --capability mcp.read_resource --subject "mcp resource" --execute-adapter --input-json "{`"resource`":`"context/design.md`",`"path`":`"context/design.md`"}"
 node scripts/harness-next.mjs evidence command-result --root <repo> --run-id latest --subject "npm test" --exit-code 0
 node scripts/harness-next.mjs evidence file-artifact --root <repo> --run-id latest --subject design.md --path <repo>\design.md
 node scripts/harness-next.mjs run validate --root <repo> --run-id latest
@@ -169,8 +173,8 @@ C:\Program Files\CodeAgentCLI\codeagentcli.exe
 
 ```text
 node --test test\kernel.test.mjs
-tests 27
-pass 27
+tests 29
+pass 29
 fail 0
 
 node --test test\workbench.test.mjs
@@ -188,8 +192,8 @@ fail 0
 
 ```text
 npm test
-tests 112
-pass 112
+tests 114
+pass 114
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -233,11 +237,12 @@ console_errors: []
 19. Workbench 曾只能展示 evidence / trace 摘要，已新增 Evidence Detail 与 Trace Detail 关联查询。
 20. CI result 曾只能手填，已接入本地命令型 `ci.run_check` 执行器。
 21. MCP call 曾只能手填，已接入本地工具型 `mcp.invoke` 执行器。
+22. MCP resource 曾只能停留在 manifest 覆盖，已接入 root 内本地资源读取执行器和越界路径保护。
 
 ## 8. 下一批执行顺序
 
-1. 提交 MCP Adapter 真实执行器 checkpoint。
-2. 接入 `mcp.read_resource` 和 Human Approval 的真实执行器。
+1. 提交 MCP Resource 真实执行器 checkpoint。
+2. 接入 Human Approval 的真实执行器。
 3. 将 Workbench Adapter invoke 表单接入 `--execute-adapter` 等价能力。
 4. 将 Adapter invocation 与 Trace Center 的调用定位关联到 record 级别。
 5. 深化 Package promote、多级 scope 解析和递归依赖图校验。
@@ -261,14 +266,15 @@ console_errors: []
 11. `docs/trace/2026-06-14-git-adapter-executor.md`
 12. `docs/trace/2026-06-14-ci-adapter-executor.md`
 13. `docs/trace/2026-06-14-mcp-adapter-executor.md`
-14. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
-15. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-16. `docs/trace/2026-06-14-workbench-trace-center.md`
-17. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+14. `docs/trace/2026-06-14-mcp-resource-executor.md`
+15. `docs/trace/2026-06-14-workbench-evidence-trace-detail.md`
+16. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+17. `docs/trace/2026-06-14-workbench-trace-center.md`
+18. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
-- Runtime Adapter invocation、结果归一、Git / CI / MCP invoke 真实执行器已经形成统一事实链，但 MCP resource / Human Approval 执行器仍需继续建设。
+- Runtime Adapter invocation、结果归一、Git / CI / MCP invoke / MCP resource 真实执行器已经形成统一事实链，但 Human Approval 执行器仍需继续建设。
 - Workbench 已进入可操作阶段，但 stage graph 和 Recovery replay/rollback 操作仍需补齐。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取和 Workbench 详情关联；后续需要补 record 级调用定位能力。
 - Package Registry 已补签名、直接依赖解析和 install event ledger；仍需 promote、多级 scope 解析、递归依赖图和外部签名锚点。

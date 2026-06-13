@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -33,6 +35,9 @@ async function executeKnownAdapterOperation({ root, adapterId, operation, input 
   }
   if (adapterId === 'mcp' && operation === 'invoke') {
     return executeMcpInvoke({ root, input });
+  }
+  if (adapterId === 'mcp' && operation === 'read_resource') {
+    return executeMcpReadResource({ root, input });
   }
   throw new Error(`Adapter executor is not implemented: ${adapterId}.${operation}`);
 }
@@ -130,4 +135,34 @@ async function executeMcpInvoke({ root, input }) {
       message: error.message
     };
   }
+}
+
+async function executeMcpReadResource({ root, input }) {
+  const resource = stringOrDefault(input.resource, null);
+  const resourcePath = stringOrDefault(input.path, resource);
+  if (!resource) {
+    throw new Error('MCP read_resource requires input.resource');
+  }
+  if (!resourcePath) {
+    throw new Error('MCP read_resource requires input.path');
+  }
+  const absoluteRoot = resolve(root);
+  const absolutePath = resolve(absoluteRoot, resourcePath);
+  const pathFromRoot = relative(absoluteRoot, absolutePath);
+  if (pathFromRoot.startsWith('..') || pathFromRoot === '' || isAbsolutePath(pathFromRoot)) {
+    throw new Error('MCP read_resource path must stay within the harness root');
+  }
+  const started = Date.now();
+  const content = await readFile(absolutePath, 'utf8');
+  return {
+    resource,
+    path: pathFromRoot,
+    bytes: Buffer.byteLength(content),
+    duration_ms: Date.now() - started,
+    content: summarizeText(content)
+  };
+}
+
+function isAbsolutePath(value) {
+  return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') || value.startsWith('/');
 }

@@ -63,7 +63,8 @@ function normalizeKnownAdapterResult(base, output) {
         ...(output.resource ? [{ kind: 'mcp_resource', value: String(output.resource) }] : [])
       ],
       metrics: {
-        ...(Number.isFinite(output.duration_ms) ? { duration_ms: output.duration_ms } : {})
+        ...(Number.isFinite(output.duration_ms) ? { duration_ms: output.duration_ms } : {}),
+        ...(Number.isFinite(output.bytes) ? { bytes: output.bytes } : {})
       }
     };
   }

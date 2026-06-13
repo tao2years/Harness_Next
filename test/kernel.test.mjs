@@ -592,6 +592,173 @@ test('adapter invoke CLI can execute a local mcp invoke adapter', async () => {
   assert.equal(report.status, 'pass');
 });
 
+test('adapter invoke CLI can execute a local mcp read_resource adapter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-mcp-resource-exec-'));
+  await mkdir(join(root, 'context'), { recursive: true });
+  await writeFile(join(root, 'context', 'design.md'), '# Design\n\nHarness resource facts.\n', 'utf8');
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'mcp-resource-execute-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['mcp-resource'],
+          capabilities: ['mcp.read_resource']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'mcp-resource',
+          required_evidence: [{ kind: 'adapter_result', subject: 'mcp resource' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'mcp.read_resource',
+          adapter_id: 'mcp',
+          operation: 'read_resource',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'mcp.read_resource',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'mcp resource execution validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'mcp resource execution validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'mcp',
+    '--operation',
+    'read_resource',
+    '--capability',
+    'mcp.read_resource',
+    '--subject',
+    'mcp resource',
+    '--execute-adapter',
+    '--input-json',
+    '{"resource":"context/design.md","path":"context/design.md"}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'valid');
+  assert.equal(result.record.payload.normalized_result.kind, 'mcp_call');
+  assert.equal(result.record.payload.normalized_result.summary, 'context/design.md');
+  assert.equal(result.record.payload.normalized_result.refs[0].kind, 'mcp_resource');
+  assert.equal(result.record.payload.normalized_result.refs[0].value, 'context/design.md');
+  assert.equal(result.record.payload.normalized_result.metrics.bytes > 0, true);
+  assert.equal(result.record.payload.output_hash.length, 64);
+  assert.equal(report.status, 'pass');
+});
+
+test('adapter invoke CLI blocks mcp read_resource paths outside the harness root', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-mcp-resource-escape-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'mcp-resource-escape-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['mcp-resource'],
+          capabilities: ['mcp.read_resource']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'mcp-resource',
+          required_evidence: [{ kind: 'adapter_result', subject: 'mcp resource' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'mcp.read_resource',
+          adapter_id: 'mcp',
+          operation: 'read_resource',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'mcp.read_resource',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'mcp resource escape validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'mcp resource escape validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'mcp',
+    '--operation',
+    'read_resource',
+    '--capability',
+    'mcp.read_resource',
+    '--subject',
+    'mcp resource',
+    '--execute-adapter',
+    '--input-json',
+    '{"resource":"outside","path":"../outside.md"}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'invalid');
+  assert.equal(result.record.payload.status, 'failed');
+  assert.equal(result.record.payload.normalized_result.kind, 'mcp_call');
+  assert.match(result.record.payload.error.message, /path must stay within the harness root/);
+  assert.equal(report.status, 'fail');
+});
+
 test('adapter invoke CLI can execute a real git commit adapter', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-git-adapter-exec-'));
   await execFileAsync('git', ['init'], { cwd: root });
