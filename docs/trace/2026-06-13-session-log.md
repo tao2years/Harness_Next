@@ -57,3 +57,53 @@ ccrt --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
 ## 6. 文档状态
 
 旧阶段化文档已从主阅读路径移出。当前主设计直接定义成品系统。
+
+## 7. CodeAgentCLI 真实宿主验证
+
+已完成本机 `codeagentcli` 真实宿主首批 E2E 验证。
+
+关键修复：
+
+- CodeAgentCLI manifest 不接受 Harness 内部 `capabilities` 字段，已移入 `adapters/codeagentcli.manifest.json`。
+- hook command 兼容 `${CODEAGENT3_PLUGIN_ROOT}`、`${CLAUDE_PLUGIN_ROOT}` 和两类环境变量回退。
+- slash command 入口兼容新旧插件根变量，避免 Git Bash 将空插件根解析到安装目录。
+- hook bridge append host event 后同步刷新 `state.json`。
+
+验证记录：
+
+```text
+npm test
+tests 42
+pass 42
+fail 0
+```
+
+```text
+codeagentcli plugin validate D:\harness_repos\Harness_Next
+Validation passed
+```
+
+真实外部目录：
+
+```text
+D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933
+```
+
+真实外部 E2E 结果：
+
+```json
+{
+  "status": "fail",
+  "event_chain": "pass",
+  "gates": "fail",
+  "projection": "pass"
+}
+```
+
+说明：该 fail 是预期结果，因为外部空项目尚未提供 `npm test` command evidence。
+
+详细记录：
+
+```text
+docs/trace/2026-06-13-codeagentcli-e2e.md
+```

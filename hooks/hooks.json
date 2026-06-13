@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
+            "command": "$codeMarker='$'+'{CODEAGENT3_PLUGIN_ROOT}'; $claudeMarker='$'+'{CLAUDE_PLUGIN_ROOT}'; $root='${CODEAGENT3_PLUGIN_ROOT}'; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $codeMarker) { $root='${CLAUDE_PLUGIN_ROOT}' }; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $claudeMarker) { $root=$env:CODEAGENT3_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { $root=$env:CLAUDE_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { Write-Error 'Harness plugin root missing'; exit 1 }; $env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $root 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
+            "command": "$codeMarker='$'+'{CODEAGENT3_PLUGIN_ROOT}'; $claudeMarker='$'+'{CLAUDE_PLUGIN_ROOT}'; $root='${CODEAGENT3_PLUGIN_ROOT}'; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $codeMarker) { $root='${CLAUDE_PLUGIN_ROOT}' }; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $claudeMarker) { $root=$env:CODEAGENT3_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { $root=$env:CLAUDE_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { Write-Error 'Harness plugin root missing'; exit 1 }; $env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $root 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
+            "command": "$codeMarker='$'+'{CODEAGENT3_PLUGIN_ROOT}'; $claudeMarker='$'+'{CLAUDE_PLUGIN_ROOT}'; $root='${CODEAGENT3_PLUGIN_ROOT}'; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $codeMarker) { $root='${CLAUDE_PLUGIN_ROOT}' }; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $claudeMarker) { $root=$env:CODEAGENT3_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { $root=$env:CLAUDE_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { Write-Error 'Harness plugin root missing'; exit 1 }; $env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $root 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
+            "command": "$codeMarker='$'+'{CODEAGENT3_PLUGIN_ROOT}'; $claudeMarker='$'+'{CLAUDE_PLUGIN_ROOT}'; $root='${CODEAGENT3_PLUGIN_ROOT}'; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $codeMarker) { $root='${CLAUDE_PLUGIN_ROOT}' }; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $claudeMarker) { $root=$env:CODEAGENT3_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { $root=$env:CLAUDE_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { Write-Error 'Harness plugin root missing'; exit 1 }; $env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $root 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
+            "command": "$codeMarker='$'+'{CODEAGENT3_PLUGIN_ROOT}'; $claudeMarker='$'+'{CLAUDE_PLUGIN_ROOT}'; $root='${CODEAGENT3_PLUGIN_ROOT}'; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $codeMarker) { $root='${CLAUDE_PLUGIN_ROOT}' }; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $claudeMarker) { $root=$env:CODEAGENT3_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { $root=$env:CLAUDE_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { Write-Error 'Harness plugin root missing'; exit 1 }; $env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $root 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $env:CODEAGENT3_PLUGIN_ROOT 'scripts/hook-bridge.mjs')",
+            "command": "$codeMarker='$'+'{CODEAGENT3_PLUGIN_ROOT}'; $claudeMarker='$'+'{CLAUDE_PLUGIN_ROOT}'; $root='${CODEAGENT3_PLUGIN_ROOT}'; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $codeMarker) { $root='${CLAUDE_PLUGIN_ROOT}' }; if ([string]::IsNullOrWhiteSpace($root) -or $root -eq $claudeMarker) { $root=$env:CODEAGENT3_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { $root=$env:CLAUDE_PLUGIN_ROOT }; if ([string]::IsNullOrWhiteSpace($root)) { Write-Error 'Harness plugin root missing'; exit 1 }; $env:HARNESS_ROOT=(Get-Location).Path; node (Join-Path $root 'scripts/hook-bridge.mjs')",
             "shell": "powershell"
           }
         ]

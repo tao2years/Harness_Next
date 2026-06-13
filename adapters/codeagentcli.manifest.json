@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "adapter_id": "codeagentcli",
+  "kind": "runtime_host",
+  "capabilities": [
+    {
+      "operation": "bash_command",
+      "enforceability": "policy_gate",
+      "evidence_producer": "command_result"
+    },
+    {
+      "operation": "file_edit",
+      "enforceability": "policy_gate",
+      "evidence_producer": "event_ledger"
+    },
+    {
+      "operation": "mcp_call",
+      "enforceability": "policy_gate",
+      "evidence_producer": "event_ledger"
+    }
+  ],
+  "events_produced": [
+    "host.session_started",
+    "host.prompt_submitted",
+    "action.requested",
+    "tool.completed",
+    "tool.failed",
+    "host.session_stopped"
+  ],
+  "policy_surface": "host_hooks_and_runtime_commands",
+  "evidence_surface": "command_result_and_event_ledger",
+  "trust_level": "local_runtime_host"
+}

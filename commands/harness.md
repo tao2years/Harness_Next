@@ -18,5 +18,5 @@ allowed-tools: Bash
 - `trace attach --root <path> --run-id latest --uri <trace-uri>`
 
 ```bash
-! node "${CODEAGENT3_PLUGIN_ROOT}/scripts/harness-next.mjs" $ARGUMENTS
+! code_marker='$''{CODEAGENT3_PLUGIN_ROOT}'; claude_marker='$''{CLAUDE_PLUGIN_ROOT}'; root='${CODEAGENT3_PLUGIN_ROOT}'; if [ -z "$root" ] || [ "$root" = "$code_marker" ]; then root='${CLAUDE_PLUGIN_ROOT}'; fi; if [ -z "$root" ] || [ "$root" = "$claude_marker" ]; then root="${CODEAGENT3_PLUGIN_ROOT:-}"; fi; if [ -z "$root" ]; then root="${CLAUDE_PLUGIN_ROOT:-}"; fi; if [ -z "$root" ]; then echo "Harness plugin root missing" >&2; exit 1; fi; node "$root/scripts/harness-next.mjs" $ARGUMENTS
 ```

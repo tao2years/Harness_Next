@@ -2,9 +2,10 @@
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeHostEvent, resolvePluginRoot } from '../src/adapter/codeagentcli.mjs';
-import { readJsonFile } from '../src/core/fs.mjs';
-import { appendEvent } from '../src/runtime/events.mjs';
+import { readJsonFile, writeJsonFile } from '../src/core/fs.mjs';
+import { appendEvent, readEvents } from '../src/runtime/events.mjs';
 import { createPolicyDecision } from '../src/runtime/policy.mjs';
+import { projectRunState, stateHash } from '../src/runtime/state.mjs';
 
 async function readStdin() {
   if (process.stdin.isTTY) {
@@ -69,7 +70,17 @@ async function appendToLatestRun(normalized, env) {
     trace_refs: [],
     raw: normalized.raw
   });
+  await writeState(runDir);
   return { appended: true, event_hash: event.event_hash };
+}
+
+async function writeState(runDir) {
+  const events = await readEvents(join(runDir, 'events.jsonl'));
+  const projection = projectRunState(events);
+  await writeJsonFile(join(runDir, 'state.json'), {
+    ...projection,
+    projection_hash: stateHash(projection)
+  });
 }
 
 function capabilityForHostEvent(hostHook) {

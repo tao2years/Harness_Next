@@ -1,93 +1,121 @@
-# Harness_Next 项目进度
+# Harness_Next 项目进度总览
 
 最后更新：2026-06-13
 
-## 1. 当前状态
+当前分支：`wt/runtime-kernel-dev`
 
-当前开发分支：`wt/runtime-kernel-dev`
-
-最新提交：
+最近提交：
 
 ```text
+42855a1 docs: add project progress dashboard
 14a6047 docs: refresh CodeAgentCLI command memory
 78c7e92 feat: harden runtime validation control loop
-7b8a427 docs: add Harness_Next product architecture
 ```
 
-当前项目处于“成品架构已定义，首批可信 Runtime 主链已落地”的阶段。
+## 1. 当前阶段判断
 
-已经完成的主线是：
+Harness_Next 的目标系统已经按“成品系统”思路完成中文架构设计，不再按 P0/MVP 叙事组织。当前已经落地的是首批可信 Runtime 主链，并完成了本机 `codeagentcli` 真实宿主加载、slash command 执行、hook bridge 事件回写、状态投影刷新和外部项目目录 E2E 验证。
+
+已经跑通的核心链路：
 
 ```text
 Design / Spec 文档
 -> Package / Instance 文件锁
 -> Runtime Run
+-> CodeAgentCLI Host Adapter
+-> Hook Gateway
 -> Event Ledger
 -> Policy
 -> Evidence
 -> Checkpoint
--> Trace
+-> Trace Ref
 -> Validation
+-> 基础 Recovery Plan
 ```
 
-尚未进入完整产品阶段的是 Workbench UI、Assembler 产品化、Package Registry、多 Adapter、Recovery/Evolution/Governance 完整闭环。
+尚未完成的成品化能力：
 
-## 2. 总体完成度
+```text
+Workbench UI
+Assembler 产品化
+Package Registry
+多 Adapter Runtime
+真实 ccrt Trace 导入
+MOCO brownfield dogfood
+Recovery 回放/回滚执行器
+Evolution 沉淀与晋升治理
+组织级 Policy 引擎
+```
+
+## 2. 模块完成度
 
 | 模块 | 状态 | 当前结论 |
 |---|---|---|
-| 成品系统架构 | 已完成 | 中文主设计已定义完整目标系统，不再以 MVP/P0 叙事组织。 |
+| 成品系统架构 | 已完成 | `docs/design/harness-next-product-architecture.md` 是当前主设计文档。 |
 | 阅读路径与项目记忆 | 已完成 | `docs/INDEX.md`、`docs/READING_ORDER.md`、`docs/context/project-memory.md` 已维护。 |
-| 开源与本地参考分析 | 已完成 | 已分析 OpenSpec、旧 Harness、CodeAgentCLI、ccrt、MOCO。 |
-| 对抗审视 | 已完成 | 已形成成品系统设计对抗审视结论。 |
-| Runtime Kernel 首批主链 | 已完成 | 可创建 run、写事件链、生成 checkpoint/evidence/trace、执行 validation。 |
-| Event Ledger | 已完成 | `events.jsonl` 支持 `seq + prev_event_hash + event_hash`，并发追加已有锁保护。 |
-| Evidence Gate | 已完成 | 失败命令不能满足 gate，agent summary 不能单独满足 required gate。 |
-| Policy 链路 | 已完成 | 受控命令和 CodeAgentCLI hook 事件会写入并引用 `policy_decision_id`。 |
-| Checkpoint / Recovery | 部分完成 | 已有 checkpoint record 和基础 recovery plan；还不是完整回放/回滚系统。 |
-| Trace | 部分完成 | 已支持 trace ref attach；尚未接入真实 ccrt trace 数据闭环。 |
-| CodeAgentCLI Adapter | 部分完成 | 插件文件、命令、hook bridge、本地契约测试已完成；真实 `codeagentcli` 端到端 dogfood 待跑。 |
-| MOCO Dogfood | 未完成 | 真实 brownfield 项目验证尚未执行。 |
-| Assembler | 未完成 | 当前 `compilePackage` 是最小工程实现，还不是完整 Spec -> Package 编译器。 |
+| 开源与本地参考分析 | 已完成 | 已分析 OpenSpec、旧 Harness、CodeAgentCLI、ccrt、MOCO 等参考材料。 |
+| 对抗审视 | 已完成 | 已形成完整系统设计审视文档，主要风险已沉淀到设计和交付计划。 |
+| Runtime Kernel 主链 | 已完成首批可用版本 | 可创建 run、写入 hash-chained event ledger、生成 checkpoint/evidence/trace、执行 validation。 |
+| Event Ledger | 已完成并持续加固 | 支持 `seq`、`prev_event_hash`、`event_hash`；并发追加已有文件锁保护，Windows 锁竞争已加固。 |
+| Evidence Gate | 已完成首批规则 | required command gate 只能由成功命令 evidence 满足，失败命令和 agent summary 不能绕过。 |
+| Policy 链路 | 已完成首批规则 | 受控命令和 CodeAgentCLI hook event 会记录 `policy_decision_id`。 |
+| Checkpoint | 已完成首批记录能力 | checkpoint 绑定 event、package、instance、state hash。 |
+| Recovery | 部分完成 | 当前能生成基础 recovery plan，还没有 replay / rollback 执行器。 |
+| Trace | 部分完成 | 当前能 attach trace ref，还没有导入真实 ccrt trace 数据。 |
+| CodeAgentCLI Adapter | 已完成首批真实宿主验证 | 插件 manifest、slash command、hook bridge、host event append、state projection、外部目录 E2E 已验证。 |
+| MOCO Dogfood | 未完成 | 尚未在 `tao2years/MOCO` 上跑完整 Harness run。 |
+| Assembler | 未完成 | 当前 `compilePackage` 仍是工程化最小实现，不是完整 Spec -> Package 编译器。 |
 | Workbench UI | 未开始 | 还没有产品界面。 |
-| Package Registry | 未开始 | 还没有版本、签名、发布、回滚、兼容性管理。 |
+| Package Registry | 未开始 | 还没有版本、签名、发布、兼容性、回滚机制。 |
 | 多 Adapter Runtime | 未开始 | MCP/Git/CI/Human Approval 等 Adapter 尚未实现。 |
-| Evolution Governance | 未开始 | lessons candidate、review、promotion 还未实现。 |
+| Evolution Governance | 未开始 | lessons candidate、review、promotion 尚未实现。 |
 
-## 3. 已落地代码能力
+## 3. 本轮未提交改动范围
 
-代码入口：
+- `.cac-plugin/plugin.json`：移除 CodeAgentCLI manifest 不接受的 `capabilities` 字段，补充插件作者信息。
+- `adapters/codeagentcli.manifest.json`：新增 Harness 自己维护的 CodeAgentCLI Adapter 能力清单。
+- `commands/harness.md`：slash command 入口兼容 `${CODEAGENT3_PLUGIN_ROOT}`、`${CLAUDE_PLUGIN_ROOT}` 和环境变量回退。
+- `hooks/hooks.json`：hook command 入口兼容新旧插件根变量。
+- `scripts/hook-bridge.mjs`：hook append 后同步刷新 `state.json` 投影。
+- `src/runtime/events.mjs`：增强 Windows 下事件链并发追加锁，兼容临界时刻的 `EPERM`。
+- `test/codeagentcli.test.mjs`：新增 manifest、slash command、hook command、state projection 的真实行为回归测试。
 
+## 4. 已落地代码入口
+
+Runtime：
+
+- `src/runtime/kernel.mjs`
 - `src/runtime/events.mjs`
 - `src/runtime/evidence.mjs`
 - `src/runtime/checkpoint.mjs`
 - `src/runtime/policy.mjs`
+- `src/runtime/state.mjs`
 - `src/runtime/validation.mjs`
-- `src/runtime/kernel.mjs`
+
+Adapter 与宿主集成：
+
 - `src/adapter/codeagentcli.mjs`
-- `scripts/harness-next.mjs`
+- `adapters/codeagentcli.manifest.json`
+- `.cac-plugin/plugin.json`
+- `commands/harness.md`
+- `hooks/hooks.json`
 - `scripts/hook-bridge.mjs`
 
-已实现能力：
+CLI：
 
-- 初始化 `.harness/` 工作区。
-- 编译基础 package lock。
-- 创建 instance lock。
-- 启动 run 并生成 `run.json`、`config.yaml`、`package.lock.json`、`instance.lock.json`。
-- 生成 hash-chained `events.jsonl`。
-- 从事件投影 `state.json`。
-- 创建 checkpoint。
-- 记录 command result evidence。
-- 执行 gate validation。
-- 生成基础 recovery plan。
-- 绑定 trace ref。
-- 通过 CodeAgentCLI hook bridge 记录 host event。
-- 校验 package / instance lock drift。
-- 校验 evidence payload hash 和 producer event。
-- 防止 run id 路径穿透。
-- 防止 `initWorkspace` 覆盖已有 `.harness/index.md`。
+- `scripts/harness-next.mjs`
 
-CLI 已支持：
+测试：
+
+- `test/kernel.test.mjs`
+- `test/events.test.mjs`
+- `test/validation.test.mjs`
+- `test/codeagentcli.test.mjs`
+- `test/hash.test.mjs`
+
+## 5. 当前可用命令
+
+Harness_Next 本地 CLI：
 
 ```powershell
 node scripts/harness-next.mjs init --root <repo>
@@ -102,28 +130,79 @@ node scripts/harness-next.mjs evidence list --root <repo> --run-id latest
 node scripts/harness-next.mjs trace attach --root <repo> --run-id latest --uri <trace-uri>
 ```
 
-本机 CodeAgentCLI 入口：
+本机 CodeAgentCLI：
 
 ```powershell
 codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
 ```
 
-已确认路径：
+已确认本机路径：
 
 ```text
 C:\Program Files\CodeAgentCLI\codeagentcli.exe
 ```
 
-## 4. 当前验证记录
+注意：本机命令使用 `codeagentcli`，不是 `cac`。
 
-最近一次自动化测试记录：
+## 6. 当前验证结果
+
+自动化测试：
 
 ```text
 npm test
-tests 36
-pass 36
+tests 42
+pass 42
 fail 0
 ```
+
+CodeAgentCLI 插件 manifest 校验：
+
+```text
+codeagentcli plugin validate D:\harness_repos\Harness_Next
+Validation passed
+```
+
+真实外部目录 E2E：
+
+```text
+root: D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933
+command: codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next -p "/harness-next:harness run start --root . --request 'external isolated codeagentcli verification'"
+exit: 0
+cost: 0.051502 USD
+run_id: run-2026-06-13T11-09-43-300Z
+```
+
+外部 E2E 文件事实：
+
+```text
+D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\.harness\latest-run.json
+D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\.harness\runs\run-2026-06-13T11-09-43-300Z\events.jsonl
+D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\debug.log
+D:\harness_repos\Harness_Next_E2E\codeagentcli-e2e-20260613-190933\codeagentcli-output.json
+```
+
+外部 E2E validation：
+
+```json
+{
+  "status": "fail",
+  "event_chain": "pass",
+  "gates": "fail",
+  "projection": "pass",
+  "failures": [
+    {
+      "gate_id": "tests",
+      "reason": "missing_required_evidence",
+      "required": {
+        "kind": "command_result",
+        "subject": "npm test"
+      }
+    }
+  ]
+}
+```
+
+这个 validation fail 是预期结果：外部空项目只启动 run，没有提供 `npm test` command evidence；关键链路 `event_chain` 和 `projection` 均为 pass。
 
 开发 run：
 
@@ -143,109 +222,51 @@ fail 0
 }
 ```
 
-开发 run 状态：
+## 7. 已关闭的真实问题
 
-```json
-{
-  "run_id": "dev-20260613",
-  "status": "validated",
-  "current_stage": "implementation",
-  "event_count": 11
-}
-```
+1. CodeAgentCLI manifest 不接受 Harness 内部 `capabilities` 字段。
+   处理：移入 `adapters/codeagentcli.manifest.json`。
 
-## 5. 重要文档入口
+2. hook command 在真实宿主中找不到插件根目录。
+   处理：兼容 `${CODEAGENT3_PLUGIN_ROOT}`、`${CLAUDE_PLUGIN_ROOT}`、`$env:CODEAGENT3_PLUGIN_ROOT`、`$env:CLAUDE_PLUGIN_ROOT`。
 
-优先阅读：
+3. slash command 中 `${CODEAGENT3_PLUGIN_ROOT}` 在本机 build 中没有稳定替换。
+   处理：`commands/harness.md` 改为双变量解析和环境回退。
+
+4. hook append 后 `state.json` 未刷新，导致 validation 出现 `state_projection_hash_mismatch`。
+   处理：`scripts/hook-bridge.mjs` 在 append host event 后同步刷新状态投影。
+
+## 8. 下一批交付优先级
+
+1. MOCO Dogfood：在 `tao2years/MOCO` 上生成真实 `.harness/`，记录 run、events、evidence、checkpoint、validation。
+2. 协议产品化：冻结 Spec、PackageLock、InstanceLock、Event、Evidence、Adapter Manifest schema。
+3. Assembler：把 `compilePackage` 升级为真正的 Spec -> Package 编译器。
+4. Recovery 执行器：从只生成 plan 升级为可 replay / rollback 的恢复机制。
+5. ccrt Trace Adapter：把 trace ref 升级为真实 trace 导入和关联。
+6. Workbench UI：建设 Design Studio、Instance Console、Run Console、Evidence Browser、Recovery Center、Evolution Inbox。
+7. Package Registry：建设 package 版本、签名、发布、回滚和兼容性管理。
+
+## 9. 阅读顺序
+
+当前建议按这个顺序阅读：
 
 1. `docs/PROGRESS.md`
-2. `docs/design/harness-next-product-architecture.md`
-3. `docs/implementation/harness-next-delivery-plan.md`
-4. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
-5. `docs/context/project-memory.md`
+2. `docs/trace/2026-06-13-codeagentcli-e2e.md`
+3. `docs/design/harness-next-product-architecture.md`
+4. `docs/implementation/harness-next-delivery-plan.md`
+5. `docs/implementation/codeagentcli-first-runtime-slice-contract.md`
+6. `docs/context/project-memory.md`
+7. `.harness/runs/dev-20260613/artifacts/validation.md`
+8. `.harness/runs/dev-20260613/reports/validation.json`
+9. `.harness/runs/dev-20260613/events.jsonl`
 
-运行事实入口：
+## 10. 当前主要风险
 
-1. `.harness/runs/dev-20260613/events.jsonl`
-2. `.harness/runs/dev-20260613/state.json`
-3. `.harness/runs/dev-20260613/reports/validation.json`
-4. `.harness/runs/dev-20260613/artifacts/validation.md`
+- 尚未在 MOCO 真实 brownfield 项目上完成 dogfood。
+- 当前 Runtime 是本地文件系统实现，属于 tamper-evident，不是 tamper-proof。
+- 当前 policy 仍是基础 allow / unsupported decision，不是完整组织级策略引擎。
+- 当前 recovery 只有 plan，没有 replay / rollback 执行器。
+- 当前 trace 只有 ref，没有 ccrt trace adapter。
+- 当前 package / instance schema 尚未冻结。
+- 当前没有 Workbench UI 和 Package Registry。
 
-## 6. 下一步优先级
-
-### 6.1 真实 CodeAgentCLI 端到端验证
-
-目标：用本机 `codeagentcli` 真正加载当前插件，并在测试项目中执行 `/harness` 命令。
-
-建议命令：
-
-```powershell
-codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
-```
-
-验证点：
-
-- 插件能被 CodeAgentCLI 加载。
-- `/harness` 命令可用。
-- hook bridge 能在真实 host event 中写入目标项目 `.harness/runs/{run-id}/events.jsonl`。
-- 失败 evidence 不能让 validation pass。
-
-### 6.2 MOCO Dogfood
-
-目标：在 MOCO 真实项目上跑一条可信 run。
-
-验证点：
-
-- 生成完整 `.harness/` 目录。
-- 记录真实 request、run、events、evidence、checkpoint、validation。
-- 区分 `mvn compile`、测试、agent summary、trace ref。
-- 缺 evidence 时阻断完成。
-
-### 6.3 协议产品化
-
-目标：把当前工程实现整理成稳定协议。
-
-工作项：
-
-- 明确 JSON/YAML 文件协议选择。
-- 固化 Spec schema。
-- 固化 PackageLock schema。
-- 固化 InstanceLock schema。
-- 固化 Evidence schema。
-- 固化 Event schema。
-- 固化 Adapter capability manifest schema。
-
-### 6.4 Assembler
-
-目标：把当前 `compilePackage` 从固定默认 spec 升级为真实 Spec -> Package 编译器。
-
-工作项：
-
-- 读取 spec/rules/template。
-- 校验 stage graph。
-- 合并 policy/evidence/checkpoint/recovery plan。
-- 输出可复现 package lock。
-
-### 6.5 Workbench 与 Registry
-
-目标：进入成品产品形态。
-
-工作项：
-
-- Workbench Design Studio。
-- Package Registry。
-- Instance Console。
-- Run Console。
-- Evidence Browser。
-- Recovery Center。
-- Evolution Inbox。
-
-## 7. 当前风险
-
-- 真实 `codeagentcli` 端到端尚未跑通并记录证据。
-- 当前 Runtime 是文件系统本地实现，属于 tamper-evident，不是 tamper-proof。
-- 当前 policy 还是基础 allow decision，还不是完整组织策略引擎。
-- 当前 recovery 只生成 plan，还没有 replay / rollback 执行器。
-- 当前 trace 只挂 ref，还没有 ccrt trace adapter 完整导入。
-- 当前 package / instance 协议是工程实现版本，尚未冻结成产品 schema。
-- 当前没有 UI，Workbench 还停留在架构设计阶段。

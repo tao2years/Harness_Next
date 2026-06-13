@@ -2,28 +2,14 @@
   "name": "harness-next",
   "version": "0.1.0",
   "description": "Harness_Next Agentic Runtime control plane adapter for CodeAgentCLI.",
+  "author": {
+    "name": "Harness_Next"
+  },
   "keywords": [
     "harness",
     "runtime",
     "evidence",
     "checkpoint",
     "agentic-software-engineering"
-  ],
-  "capabilities": [
-    {
-      "operation": "bash_command",
-      "enforceability": "policy_gate",
-      "evidence_producer": "command_result"
-    },
-    {
-      "operation": "file_edit",
-      "enforceability": "policy_gate",
-      "evidence_producer": "event_ledger"
-    },
-    {
-      "operation": "mcp_call",
-      "enforceability": "policy_gate",
-      "evidence_producer": "event_ledger"
-    }
   ]
 }

@@ -15,6 +15,40 @@ import { runHookBridge } from '../scripts/hook-bridge.mjs';
 import { initWorkspace, startRun } from '../src/runtime/kernel.mjs';
 import { readEvents } from '../src/runtime/events.mjs';
 
+function substituteCodeAgentPluginRoots(command, { codeagentRoot, claudeRoot }) {
+  let substituted = command;
+  if (codeagentRoot !== undefined) {
+    substituted = substituted.replace(/\$\{CODEAGENT3_PLUGIN_ROOT\}/g, () => codeagentRoot);
+  }
+  if (claudeRoot !== undefined) {
+    substituted = substituted.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, () => claudeRoot);
+  }
+  return substituted;
+}
+
+function extractBangCommand(markdown) {
+  const line = markdown
+    .split(/\r?\n/)
+    .find((candidate) => candidate.trimStart().startsWith('! '));
+  if (!line) {
+    throw new Error('Bang command is missing');
+  }
+  return line.trimStart().slice(2);
+}
+
+function gitBashExecutable() {
+  for (const candidate of [
+    'D:\\git\\Git\\bin\\bash.exe',
+    'C:\\Program Files\\Git\\bin\\bash.exe',
+    'bash'
+  ]) {
+    if (candidate === 'bash' || existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return 'bash';
+}
+
 test('normalizeHostEvent maps CodeAgentCLI hook names to Harness events', () => {
   assert.equal(
     normalizeHostEvent({ hook_event_name: 'SessionStart', source: 'startup' }).type,
@@ -149,11 +183,15 @@ test('plugin manifest, command file and hook file reference existing runtime scr
   assert.equal(existsSync('scripts/hook-bridge.mjs'), true);
 
   const manifest = JSON.parse(await readFile('.cac-plugin/plugin.json', 'utf8'));
+  const adapterManifest = JSON.parse(await readFile('adapters/codeagentcli.manifest.json', 'utf8'));
   const hooks = JSON.parse(await readFile('hooks/hooks.json', 'utf8'));
   const command = await readFile('commands/harness.md', 'utf8');
   assert.equal(manifest.name, 'harness-next');
+  assert.equal(manifest.author.name, 'Harness_Next');
+  assert.equal('capabilities' in manifest, false);
+  assert.equal(adapterManifest.adapter_id, 'codeagentcli');
   assert.deepEqual(
-    manifest.capabilities.map((capability) => capability.operation),
+    adapterManifest.capabilities.map((capability) => capability.operation),
     ['bash_command', 'file_edit', 'mcp_call']
   );
   assert.match(command, /\$ARGUMENTS/);
@@ -162,10 +200,73 @@ test('plugin manifest, command file and hook file reference existing runtime scr
   assert.match(command, /trace attach/);
   assert.equal(typeof hooks.description, 'string');
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /hook-bridge\.mjs/);
+  assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$\{CODEAGENT3_PLUGIN_ROOT\}/);
+  assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}/);
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$env:CODEAGENT3_PLUGIN_ROOT/);
+  assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$env:CLAUDE_PLUGIN_ROOT/);
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$env:HARNESS_ROOT/);
-  assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /Join-Path/);
   assert.equal(hooks.hooks.PreToolUse[0].hooks[0].shell, 'powershell');
+});
+
+test('CodeAgentCLI accepts the plugin manifest schema', (t) => {
+  const child = spawnSync('codeagentcli', ['plugin', 'validate', process.cwd()], {
+    cwd: process.cwd(),
+    encoding: 'utf8'
+  });
+  if (child.error?.code === 'ENOENT') {
+    t.skip('codeagentcli executable is not available');
+    return;
+  }
+
+  assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
+  assert.match(child.stdout, /Validation successful|validated successfully|valid/i);
+});
+
+async function assertSlashCommandCreatesRunWith(command, substitution) {
+  const root = await mkdtemp(join(tmpdir(), 'harness-slash-command-'));
+  const script = substituteCodeAgentPluginRoots(command, substitution)
+    .replace(/\$ARGUMENTS/g, "run start --root . --request 'slash command substitution validation'");
+  const child = spawnSync(gitBashExecutable(), ['-lc', script], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      CODEAGENT3_PLUGIN_ROOT: '',
+      CLAUDE_PLUGIN_ROOT: ''
+    }
+  });
+
+  if (child.error?.code === 'ENOENT') {
+    return { skipped: true };
+  }
+
+  assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
+  assert.equal(existsSync(join(root, '.harness', 'latest-run.json')), true);
+  return { skipped: false };
+}
+
+test('slash command shell entry works after current CodeAgentCLI substitutes CODEAGENT3 plugin root literal', async (t) => {
+  const commandMarkdown = await readFile('commands/harness.md', 'utf8');
+  const command = extractBangCommand(commandMarkdown);
+
+  const result = await assertSlashCommandCreatesRunWith(command, {
+    codeagentRoot: process.cwd().replace(/\\/g, '/')
+  });
+  if (result.skipped) {
+    t.skip('bash executable is not available');
+  }
+});
+
+test('slash command shell entry works after legacy CodeAgentCLI substitutes CLAUDE plugin root literal', async (t) => {
+  const commandMarkdown = await readFile('commands/harness.md', 'utf8');
+  const command = extractBangCommand(commandMarkdown);
+
+  const result = await assertSlashCommandCreatesRunWith(command, {
+    claudeRoot: process.cwd().replace(/\\/g, '/')
+  });
+  if (result.skipped) {
+    t.skip('bash executable is not available');
+  }
 });
 
 test('runHookBridge appends host event to latest Harness run when HARNESS_ROOT is set', async () => {
@@ -188,6 +289,25 @@ test('runHookBridge appends host event to latest Harness run when HARNESS_ROOT i
   assert.equal(events.at(-1).actor.actor_id, 'codeagentcli');
   assert.equal(events.at(-2).type, 'policy.evaluated');
   assert.equal(events.at(-1).result.policy_decision_id, events.at(-2).result.policy_decision_id);
+});
+
+test('runHookBridge refreshes state projection after appending host event', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-hook-state-'));
+  await initWorkspace({ root });
+  const run = await startRun({ root, runId: 'run-hook-state', request: 'hook state validation' });
+
+  await runHookBridge({
+    stdin: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash' }),
+    env: {
+      CODEAGENT3_PLUGIN_ROOT: 'D:/plugin',
+      HARNESS_ROOT: root
+    }
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const state = JSON.parse(await readFile(join(run.runDir, 'state.json'), 'utf8'));
+
+  assert.equal(state.event_count, events.length);
+  assert.equal(state.last_event_hash, events.at(-1).event_hash);
 });
 
 test('runHookBridge accepts stdin JSON with a byte order mark', async () => {
@@ -231,4 +351,54 @@ test('hook-bridge script entry appends host event when run by node on Windows pa
   assert.equal(output.appended, true);
   assert.equal(events.at(-1).type, 'action.requested');
   assert.equal(events.at(-2).type, 'policy.evaluated');
+});
+
+async function assertHookCommandAppendsEvent(command) {
+  const root = await mkdtemp(join(tmpdir(), 'harness-hook-substitution-'));
+  await initWorkspace({ root });
+  const run = await startRun({
+    root,
+    runId: 'run-hook-substitution',
+    request: 'hook substitution validation'
+  });
+  const child = spawnSync('powershell', ['-NoProfile', '-Command', command], {
+    cwd: root,
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      CODEAGENT3_PLUGIN_ROOT: '',
+      CLAUDE_PLUGIN_ROOT: ''
+    }
+  });
+  assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
+  const output = JSON.parse(child.stdout);
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(output.ok, true);
+  assert.equal(output.appended, true);
+  assert.equal(events.at(-1).type, 'action.requested');
+  assert.equal(events.at(-2).type, 'policy.evaluated');
+}
+
+test('hook command works after current CodeAgentCLI substitutes CODEAGENT3 plugin root literal', async () => {
+  const hooks = JSON.parse(await readFile('hooks/hooks.json', 'utf8'));
+  const command = hooks.hooks.PreToolUse[0].hooks[0].command;
+  const substituted = substituteCodeAgentPluginRoots(command, { codeagentRoot: process.cwd() });
+
+  assert.notEqual(substituted, command);
+  assert.doesNotMatch(substituted, /\$\{CODEAGENT3_PLUGIN_ROOT\}/);
+
+  await assertHookCommandAppendsEvent(substituted);
+});
+
+test('hook command works after legacy CodeAgentCLI substitutes CLAUDE plugin root literal', async () => {
+  const hooks = JSON.parse(await readFile('hooks/hooks.json', 'utf8'));
+  const command = hooks.hooks.PreToolUse[0].hooks[0].command;
+  const substituted = substituteCodeAgentPluginRoots(command, { claudeRoot: process.cwd() });
+
+  assert.notEqual(substituted, command);
+  assert.doesNotMatch(substituted, /\$\{CLAUDE_PLUGIN_ROOT\}/);
+
+  await assertHookCommandAppendsEvent(substituted);
 });

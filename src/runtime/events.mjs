@@ -88,7 +88,7 @@ async function acquireLock(lockDir) {
       await mkdir(lockDir);
       return;
     } catch (error) {
-      if (error.code !== 'EEXIST') {
+      if (!['EEXIST', 'EPERM'].includes(error.code)) {
         throw error;
       }
       await sleep(5);
