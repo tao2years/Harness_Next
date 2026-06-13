@@ -425,6 +425,89 @@ test('adapter invoke CLI records adapter result evidence', async () => {
   assert.equal(report.status, 'pass');
 });
 
+test('adapter invoke CLI can execute a local ci run_check adapter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-ci-adapter-exec-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'ci-adapter-execute-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'ci adapter execution validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'ci adapter execution validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'ci',
+    '--operation',
+    'run_check',
+    '--capability',
+    'ci.run_check',
+    '--subject',
+    'ci check',
+    '--execute-adapter',
+    '--input-json',
+    '{"check":"unit","command":"node","args":["-e","console.log(\\\"ci-ok\\\")"]}'
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'valid');
+  assert.equal(result.record.payload.normalized_result.kind, 'ci_check');
+  assert.equal(result.record.payload.normalized_result.summary, 'unit');
+  assert.equal(result.record.payload.normalized_result.refs[0].value, 'success');
+  assert.equal(Number.isFinite(result.record.payload.normalized_result.metrics.duration_ms), true);
+  assert.equal(result.record.payload.output_hash.length, 64);
+  assert.equal(report.status, 'pass');
+});
+
 test('adapter invoke CLI can execute a real git commit adapter', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-git-adapter-exec-'));
   await execFileAsync('git', ['init'], { cwd: root });
