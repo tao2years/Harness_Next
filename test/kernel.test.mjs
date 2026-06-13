@@ -264,12 +264,17 @@ test('recordAdapterInvocation records governed adapter result evidence', async (
   assert.equal(evidence.record.validation_status, 'valid');
   assert.equal(evidence.record.payload.adapter_id, 'git');
   assert.equal(evidence.record.payload.operation, 'commit');
+  assert.match(evidence.record.payload.correlation.correlation_id, /^corr-[a-f0-9]{16}$/);
+  assert.equal(evidence.record.payload.correlation.adapter_id, 'git');
+  assert.equal(evidence.record.payload.correlation.operation, 'commit');
   assert.equal(evidence.record.payload.normalized_result.kind, 'git_commit');
   assert.equal(evidence.record.payload.normalized_result.refs[0].kind, 'commit_sha');
   assert.equal(evidence.record.payload.normalized_result.refs[0].value, 'abc123');
   assert.match(evidence.record.payload.output_hash, /^[a-f0-9]{64}$/);
   assert.equal('output' in evidence.record.payload, false);
   assert.equal(evidence.record.gate_refs[0], 'git-commit');
+  assert.equal(requested.result.correlation.correlation_id, evidence.record.payload.correlation.correlation_id);
+  assert.equal(completed.result.correlation.correlation_id, evidence.record.payload.correlation.correlation_id);
   assert.equal(requested.result.policy_decision_id, completed.result.policy_decision_id);
   assert.equal(completed.result.invocation_id, evidence.invocation.invocation_id);
   assert.equal(report.status, 'pass');

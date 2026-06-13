@@ -1276,6 +1276,166 @@ test('workbench adapter registry can execute adapters with input json', async ()
   }
 });
 
+test('workbench correlates adapter evidence with trace records by correlation id', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-adapter-trace-correlation-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-adapter-trace-correlation',
+      version: '1.0.0',
+      trace: { provider: 'ccrt', required: true },
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'unit check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-adapter-trace-correlation',
+    '--version',
+    'latest',
+    '--request',
+    'install adapter trace correlation package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-adapter-trace-correlation',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'adapter trace correlation flow'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const invokeResponse = await fetch(`http://127.0.0.1:${port}/api/adapters/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-adapter-trace-correlation',
+        adapter_id: 'ci',
+        operation: 'run_check',
+        capability: 'ci.run_check',
+        subject: 'unit check',
+        execute_adapter: true,
+        input: {
+          check: 'unit',
+          command: 'node',
+          args: ['-e', 'console.log("adapter-trace-ok")']
+        }
+      })
+    });
+    const invoked = await invokeResponse.json();
+    const correlationId = invoked.record.payload.correlation.correlation_id;
+    const tracePath = join(root, 'adapter-trace.jsonl');
+    await writeFile(
+      tracePath,
+      `${JSON.stringify({
+        id: 'adapter-trace-record-1',
+        session_id: 'session-adapter-correlation',
+        agent: 'codeagentcli',
+        protocol: 'anthropic',
+        timestamp: 1781315070000,
+        request_method: 'POST',
+        request_path: '/v1/messages',
+        request_body: JSON.stringify({ model: 'claude-sonnet-4', tools: [{ name: 'Bash' }], correlation_id: correlationId }),
+        response_status: 200,
+        response_body: JSON.stringify({ model: 'claude-sonnet-4', usage: { input_tokens: 7, output_tokens: 3 } }),
+        duration_ms: 88,
+        model: 'claude-sonnet-4',
+        tokens_input: 7,
+        tokens_output: 3,
+        call_kind: 'main_agent',
+        call_label: 'Main',
+        correlation_id: correlationId,
+        adapter_id: 'ci',
+        operation: 'run_check',
+        capability: 'ci.run_check',
+        subject: 'unit check'
+      })}\n`,
+      'utf8'
+    );
+    const imported = await runCli([
+      'trace',
+      'import',
+      '--root',
+      root,
+      '--run-id',
+      'run-adapter-trace-correlation',
+      '--provider',
+      'ccrt',
+      '--path',
+      tracePath,
+      '--label',
+      'Adapter trace correlation'
+    ]);
+    const evidenceDetail = await (
+      await fetch(
+        `http://127.0.0.1:${port}/api/evidence/detail?run_id=run-adapter-trace-correlation&evidence_id=${encodeURIComponent(invoked.record.evidence_id)}`
+      )
+    ).json();
+    const traceDetail = await (
+      await fetch(
+        `http://127.0.0.1:${port}/api/traces/detail?run_id=run-adapter-trace-correlation&trace_id=${encodeURIComponent(imported.trace_id)}`
+      )
+    ).json();
+
+    assert.equal(invokeResponse.status, 201);
+    assert.match(correlationId, /^corr-[a-f0-9]{16}$/);
+    assert.equal(invoked.record.payload.correlation.adapter_id, 'ci');
+    assert.equal(evidenceDetail.related_trace_records[0].trace_id, imported.trace_id);
+    assert.equal(evidenceDetail.related_trace_records[0].record.source_id, 'adapter-trace-record-1');
+    assert.equal(evidenceDetail.related_trace_records[0].record.correlation.correlation_id, correlationId);
+    assert.equal(traceDetail.related_evidence[0].evidence_id, invoked.record.evidence_id);
+    assert.equal(traceDetail.related_evidence[0].payload.correlation.correlation_id, correlationId);
+    assert.equal(
+      traceDetail.related_events.some((event) => event.type === 'adapter.invocation.completed'),
+      true
+    );
+    assert.equal(JSON.stringify(traceDetail).includes('adapter-trace-ok'), false);
+  } finally {
+    await close(server);
+  }
+});
+
 test('package scripts expose the workbench server command', async () => {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 

@@ -1668,3 +1668,37 @@ fail 0
 ```text
 docs/trace/2026-06-14-workbench-adapter-execute-input.md
 ```
+
+## 43. Adapter 与 Trace Record 级关联
+
+本轮把 Adapter invocation、`adapter_result` evidence 和 ccrt trace record 接入稳定 correlation 链路。
+
+新增行为：
+
+- Runtime 为 Adapter invocation 生成 `correlation_id`。
+- `adapter.invocation.requested` 写入 `result.correlation`。
+- `adapter.invocation.completed` 写入 `result.correlation`。
+- `adapter_result` evidence 写入 `payload.correlation`。
+- Trace import / pull 会提取 trace row 顶层、`metadata`、request body 或 response body 中的 correlation 字段。
+- Workbench Evidence Detail 返回 `related_trace_records[]`。
+- Workbench Trace Detail 返回 `related_evidence[]`。
+- Workbench Trace Detail 会按 `correlation_id` 关联 Adapter invocation events。
+
+TDD 记录：
+
+```text
+node --test test\workbench.test.mjs --test-name-pattern "workbench correlates adapter evidence with trace records by correlation id"
+红灯:
+TypeError: Cannot read properties of undefined (reading 'correlation_id')
+
+绿灯:
+tests 21
+pass 21
+fail 0
+```
+
+完整记录：
+
+```text
+docs/trace/2026-06-14-adapter-trace-correlation.md
+```

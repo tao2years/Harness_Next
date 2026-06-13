@@ -57,7 +57,8 @@ export async function buildEvidenceDetail({ root, runId, evidenceId }) {
     created_event: summarizeEvent(
       events.find((event) => event.type === 'evidence.created' && (event.evidence_refs ?? []).includes(record.evidence_id))
     ),
-    related_traces: traces.map(summarizeTraceBundle)
+    related_traces: traces.map(summarizeTraceBundle),
+    related_trace_records: findRelatedTraceRecordsForEvidence(traces, record)
   };
 }
 
@@ -69,12 +70,17 @@ export async function buildTraceDetail({ root, runId, traceId }) {
     throw new Error(`Trace bundle not found: ${traceId}`);
   }
   const events = await readRunEvents(runDir);
+  const records = await listEvidence({ root, runId });
+  const traceCorrelationIds = correlationIdsForTraceBundle(bundle);
   return {
     run_id: runId,
     trace: summarizeTraceBundle(bundle),
     related_events: events
-      .filter((event) => (event.trace_refs ?? []).includes(traceId))
-      .map(summarizeEvent)
+      .filter((event) => (event.trace_refs ?? []).includes(traceId) || eventMatchesCorrelation(event, traceCorrelationIds))
+      .map(summarizeEvent),
+    related_evidence: records
+      .filter((record) => evidenceMatchesTraceBundle(record, bundle))
+      .map(summarizeEvidenceRecord)
   };
 }
 
@@ -326,22 +332,72 @@ function summarizeTraceBundle(bundle) {
       agents: [],
       models: []
     },
-    records: (bundle.records ?? []).map((record) => ({
-      record_id: record.record_id,
-      source_id: record.source_id,
-      session_id: record.session_id,
-      agent: record.agent,
-      protocol: record.protocol,
-      timestamp: record.timestamp,
-      model: record.model,
-      request: record.request,
-      response: record.response,
-      duration_ms: record.duration_ms,
-      tokens: record.tokens,
-      call: record.call,
-      hashes: record.hashes
-    }))
+    records: (bundle.records ?? []).map(summarizeTraceRecord)
   };
+}
+
+function summarizeTraceRecord(record) {
+  return {
+    record_id: record.record_id,
+    source_id: record.source_id,
+    session_id: record.session_id,
+    agent: record.agent,
+    protocol: record.protocol,
+    timestamp: record.timestamp,
+    model: record.model,
+    request: record.request,
+    response: record.response,
+    duration_ms: record.duration_ms,
+    tokens: record.tokens,
+    call: record.call,
+    correlation: record.correlation ?? null,
+    hashes: record.hashes
+  };
+}
+
+function findRelatedTraceRecordsForEvidence(traces, evidenceRecord) {
+  const evidenceCorrelationId = evidenceRecord.payload?.correlation?.correlation_id;
+  if (!evidenceCorrelationId) {
+    return [];
+  }
+  const matches = [];
+  for (const bundle of traces) {
+    for (const record of bundle.records ?? []) {
+      if (record.correlation?.correlation_id === evidenceCorrelationId) {
+        matches.push({
+          trace_id: bundle.trace_id,
+          provider: bundle.provider,
+          label: bundle.label,
+          record: summarizeTraceRecord(record)
+        });
+      }
+    }
+  }
+  return matches;
+}
+
+function correlationIdsForTraceBundle(bundle) {
+  return new Set(
+    (bundle.records ?? [])
+      .map((record) => record.correlation?.correlation_id)
+      .filter(Boolean)
+  );
+}
+
+function eventMatchesCorrelation(event, correlationIds) {
+  if (correlationIds.size === 0) {
+    return false;
+  }
+  const eventCorrelationId = event.result?.correlation?.correlation_id ?? event.result?.correlation_id;
+  return eventCorrelationId ? correlationIds.has(eventCorrelationId) : false;
+}
+
+function evidenceMatchesTraceBundle(record, bundle) {
+  const evidenceCorrelationId = record.payload?.correlation?.correlation_id;
+  if (!evidenceCorrelationId) {
+    return false;
+  }
+  return (bundle.records ?? []).some((traceRecord) => traceRecord.correlation?.correlation_id === evidenceCorrelationId);
 }
 
 async function readEvidence(root, harnessRoot) {

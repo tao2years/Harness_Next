@@ -435,7 +435,6 @@ related_events[]
 当前仍待深化：
 
 - evidence 与 trace record 的语义级匹配。
-- Adapter invocation 与 trace record 的 correlation key。
 - Workbench 页面内点击 evidence / trace 后自动加载详情。
 
 ## 17. CI Adapter 真实执行器当前边界
@@ -662,5 +661,29 @@ status
 当前仍待深化：
 
 - 页面根据 Adapter manifest 自动生成输入字段。
-- Adapter invocation 与 Trace Center 的 record 级 correlation key。
 - Workbench 页面内点击 evidence / trace 后自动加载详情。
+
+## 23. Adapter 与 Trace Record 级关联当前边界
+
+当前 Adapter invocation 已具备 record 级 trace correlation：
+
+- Runtime 为 Adapter invocation 生成稳定 `correlation_id`。
+- `adapter.invocation.requested` 事件写入 `result.correlation`。
+- `adapter.invocation.completed` 事件写入 `result.correlation`。
+- `adapter_result` evidence 写入 `payload.correlation`。
+- Trace import / pull 会从 trace row 顶层、`metadata`、request body 或 response body 提取 correlation 字段。
+- Trace record 摘要保留 `correlation`，仍不保存 raw prompt 或 raw response。
+- Evidence Detail 返回 `related_trace_records[]`。
+- Trace Detail 返回 `related_evidence[]`。
+- Trace Detail 的 `related_events[]` 会包含同一 `correlation_id` 的 Adapter invocation events。
+
+当前匹配主键：
+
+```text
+correlation_id
+```
+
+当前仍待深化：
+
+- evidence 与 trace record 的语义级匹配。
+- 页面内点击 evidence / trace 后自动加载详情。

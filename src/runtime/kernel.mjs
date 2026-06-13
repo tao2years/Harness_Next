@@ -976,6 +976,14 @@ export async function recordAdapterInvocation({
     finalOutput = executed.output;
     finalError = executed.error;
   }
+  const correlation = createAdapterCorrelation({
+    runId: resolvedRunId,
+    stageId: currentStage,
+    adapterId,
+    operation,
+    capability,
+    subject
+  });
 
   const invocation = createAdapterInvocationRecord({
     runId: resolvedRunId,
@@ -986,7 +994,8 @@ export async function recordAdapterInvocation({
     subject,
     status: finalStatus,
     output: finalOutput,
-    error: finalError
+    error: finalError,
+    correlation
   });
   const requested = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
@@ -1001,6 +1010,7 @@ export async function recordAdapterInvocation({
       operation,
       capability,
       subject,
+      correlation,
       policy_decision_id: policy.policy_decision_id
     }
   });
@@ -1017,6 +1027,7 @@ export async function recordAdapterInvocation({
       operation,
       capability,
       subject,
+      correlation,
       requested_event_hash: requested.event_hash,
       policy_decision_id: policy.policy_decision_id,
       ...(approval?.status === 'approved' ? { approval_id: approval.approval_id } : {}),
@@ -1041,6 +1052,7 @@ export async function recordAdapterInvocation({
       operation,
       capability,
       status: finalStatus,
+      correlation,
       normalized_result: normalizedResult,
       output_hash: adapterOutputHash(finalOutput),
       ...(finalError ? { error: finalError } : {})
@@ -1429,7 +1441,8 @@ function createAdapterInvocationRecord({
   subject,
   status,
   output,
-  error
+  error,
+  correlation
 }) {
   if (!['success', 'failed'].includes(status)) {
     throw new Error(`Invalid adapter invocation status: ${status}`);
@@ -1443,11 +1456,37 @@ function createAdapterInvocationRecord({
     subject,
     status,
     output,
-    error: error ?? null
+    error: error ?? null,
+    correlation
   };
   return {
     invocation_id: `ai-${sha256Hex(seed).slice(0, 16)}`,
     ...seed
+  };
+}
+
+function createAdapterCorrelation({
+  runId,
+  stageId,
+  adapterId,
+  operation,
+  capability,
+  subject
+}) {
+  const seed = {
+    run_id: runId,
+    stage_id: stageId,
+    adapter_id: adapterId,
+    operation,
+    capability,
+    subject
+  };
+  return {
+    correlation_id: `corr-${sha256Hex(seed).slice(0, 16)}`,
+    adapter_id: adapterId,
+    operation,
+    capability,
+    subject
   };
 }
 
@@ -2025,12 +2064,56 @@ function normalizeTraceRow(row, provider) {
       label: stringOrNull(row.call_label) ?? inferredCall.label,
       reason: stringOrNull(row.call_reason) ?? inferredCall.reason
     },
+    correlation: normalizeTraceCorrelation(row, parsedRequest, parsedResponse),
     hashes: {
       raw_record_hash: rawRecordHash,
       request_body_hash: sha256Hex(normalizeHashInput(requestBody)),
       response_body_hash: sha256Hex(normalizeHashInput(responseBody))
     }
   };
+}
+
+function normalizeTraceCorrelation(row, parsedRequest, parsedResponse) {
+  const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+  const candidate = {
+    correlation_id:
+      stringOrNull(row.correlation_id) ??
+      stringOrNull(metadata.correlation_id) ??
+      stringOrNull(parsedRequest.correlation_id) ??
+      stringOrNull(parsedResponse.correlation_id),
+    invocation_id:
+      stringOrNull(row.invocation_id) ??
+      stringOrNull(metadata.invocation_id) ??
+      stringOrNull(parsedRequest.invocation_id) ??
+      stringOrNull(parsedResponse.invocation_id),
+    evidence_id:
+      stringOrNull(row.evidence_id) ??
+      stringOrNull(metadata.evidence_id) ??
+      stringOrNull(parsedRequest.evidence_id) ??
+      stringOrNull(parsedResponse.evidence_id),
+    adapter_id:
+      stringOrNull(row.adapter_id) ??
+      stringOrNull(metadata.adapter_id) ??
+      stringOrNull(parsedRequest.adapter_id) ??
+      stringOrNull(parsedResponse.adapter_id),
+    operation:
+      stringOrNull(row.operation) ??
+      stringOrNull(metadata.operation) ??
+      stringOrNull(parsedRequest.operation) ??
+      stringOrNull(parsedResponse.operation),
+    capability:
+      stringOrNull(row.capability) ??
+      stringOrNull(metadata.capability) ??
+      stringOrNull(parsedRequest.capability) ??
+      stringOrNull(parsedResponse.capability),
+    subject:
+      stringOrNull(row.subject) ??
+      stringOrNull(metadata.subject) ??
+      stringOrNull(parsedRequest.subject) ??
+      stringOrNull(parsedResponse.subject)
+  };
+  const entries = Object.entries(candidate).filter(([, value]) => value != null);
+  return entries.length === 0 ? null : Object.fromEntries(entries);
 }
 
 function inferTraceCall(requestBody) {
