@@ -1,0 +1,15 @@
+{
+  "run_id": "adversarial-20260613",
+  "status": "complete",
+  "current_round": 5,
+  "rounds_total": 5,
+  "started_at": "2026-06-13T12:15:24+08:00",
+  "completed_at": "2026-06-13T12:35:31+08:00",
+  "agents": {
+    "red_team": "019ebf30-4424-7aa3-8ecf-b1bc1ae9f518",
+    "blue_team": "019ebf30-8fb7-7950-afac-33a15eecf41b"
+  },
+  "outputs": [
+    "docs/review/2026-06-13-adversarial-design-review.md"
+  ]
+}

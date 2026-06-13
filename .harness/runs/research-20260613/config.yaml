@@ -1,0 +1,8 @@
+schema_version: 1
+run_id: research-20260613
+mode: full
+purpose: deep-research-and-system-design
+trace_provider:
+  ccrt: optional
+  status: not_used_for_this_design_run
+

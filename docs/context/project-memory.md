@@ -1,0 +1,126 @@
+# Harness_Next 项目记忆
+
+更新时间：2026-06-13
+
+## 1. 核心定位
+
+Harness_Next 是面向软件工程生命周期的 Agentic Runtime 控制平面。
+
+用户表达工程流程意图：workflow、stage、transition、capability binding、产物、实例参数和策略选择。平台补齐治理能力：Context、Policy、Hook Gateway、Checkpoint、Evidence、Recovery、Trace、Approval、Evolution。
+
+规范链路：
+
+```text
+Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution
+```
+
+主设计入口：
+
+`docs/design/harness-next-product-architecture.md`
+
+## 2. 本地参考材料
+
+- 原始需求材料：`C:\Users\taos\.codex\attachments\cd98324c-487e-46d1-834f-ab5ba95ab9ef\pasted-text.txt`
+- 旧 Harness plugin：`D:\harness_repos\Harness_Next\ref_material\harness`
+- CodeAgentCLI 参考源码：`D:\harness_repos\Harness_Next\ref_material\CodeAgent`
+- LLM Router / ccrt：`D:\harness_repos\Harness_Next\ref_material\llm_router`
+- MOCO dogfood 项目：`D:\harness_repos\Harness_Next\ref_material\MOCO`
+- 原始 Harness worktree：`C:\Users\taos\.codex\worktrees\0aff\harness`
+- 原始参考目录 `C:\Users\taos\.codex\worktrees\0aff\harness\ref` 已检查，当前不存在。
+
+## 3. Runtime 测试命令
+
+CodeAgentCLI inline plugin：
+
+```powershell
+cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
+```
+
+ccrt 透传 CodeAgentCLI：
+
+```powershell
+$env:CCRT_TARGET = "codeagentcli"
+ccrt --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
+```
+
+MOCO dogfood：
+
+```powershell
+cd D:\harness_repos\Harness_Next\ref_material\MOCO
+Set-Content -Path .harness\request.txt -Value "重构本项目" -Encoding UTF8
+cac --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next -p "/harness run --request-file .harness\request.txt"
+```
+
+## 4. CodeAgentCLI 约束
+
+- `--plugin-dir` 加载 session-only inline plugin。
+- inline plugin source 会变成 `{plugin.name}@inline`。
+- inline plugin 可覆盖同名 marketplace plugin，除非被 managed settings 锁定。
+- `.cac-plugin/plugin.json` 是主 manifest。
+- `.claude-plugin/plugin.json` 只做兼容。
+- 不要把 `.harness/` 当 plugin metadata。
+- hook/script 优先解析 `CODEAGENT3_PLUGIN_ROOT`，并兼容 `CLAUDE_PLUGIN_ROOT`。
+- CodeAgent native hook key 是 adapter event。
+- Harness internal hook slot，例如 `before_stage`、`before_task`、`before_tool`，只属于 Runtime Kernel，不能注册成 CodeAgent 顶级 hook key。
+
+## 5. ccrt 角色
+
+ccrt 不是 Harness Runtime Kernel 的一部分。它只是 trace provider 和调试适配器。
+
+Harness 默认只记录：
+
+- session id
+- trace/query id
+- API/Web URL
+- DB hint
+- summary path
+
+默认不把 raw prompt、raw response、headers、完整上下文复制进 evidence。ccrt trace link 不能替代 command result、diff、human decision 等 gate evidence。
+
+## 6. 产品边界
+
+用户配置：
+
+- stage graph 和 transition
+- stage goal、input、output、acceptance criteria
+- capability binding：agent、skill、tool、MCP、human approval
+- instance 参数：repo、branch、request、target path、owner、approver、environment
+- strategy choice：auto-advance、approval、rollback/retry limit
+
+平台提供：
+
+- Context governance
+- Policy / permission bundle
+- Hook Gateway
+- Checkpoint strategy
+- Evidence requirement
+- Recovery routing
+- Guidance / rules injection
+- Trace、validation、evolution
+
+## 7. 首批 Runtime 集成边界
+
+首批 Runtime 集成用于验证完整目标架构中的可信运行主链。
+
+集成契约：
+
+- 本地 Windows-friendly CodeAgentCLI 插件。
+- 一个 repo、一个 agent、一次 Run 的可信控制闭环。
+- 沿用完整目标链路：Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution。
+- 本地运行是 tamper-evident，不是 tamper-proof。
+- hook-mediated enforcement + post-fact validation，不等同于 OS-level sandbox。
+- `events.jsonl` 是权威，`state.json` 是 projection。
+- event 必须带 `seq`、`prev_event_hash`、`event_hash`。
+- policy decision 标注 `enforced`、`observed`、`unsupported`。
+- checkpoint 是 recovery anchor，不等同于 automatic rollback。
+- MOCO dogfood 成功标准是可信 Run，而不是伪造完成。
+- 非 ASCII request 优先使用 `--request-file`。
+
+不承诺：
+
+- 完整控制 shell 内部副作用。
+- 保证拦截所有 MCP mutation。
+- ccrt 必然可用。
+- raw trace 是 evidence truth。
+- automatic delivery。
+- lossless legacy Harness migration。

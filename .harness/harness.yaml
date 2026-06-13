@@ -1,0 +1,7 @@
+schema_version: 1
+project: Harness_Next
+purpose: design-and-build-harness-runtime-control-plane
+primary_adapter: codeagentcli
+trace_adapter: ccrt
+status: design
+

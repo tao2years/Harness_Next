@@ -1,0 +1,13 @@
+run_id: adversarial-20260613
+kind: adversarial_design_review
+created_at: 2026-06-13T12:15:24+08:00
+workspace: D:\harness_repos\Harness_Next
+rounds: 5
+agents:
+  red_team: 019ebf30-4424-7aa3-8ecf-b1bc1ae9f518
+  blue_team: 019ebf30-8fb7-7950-afac-33a15eecf41b
+outputs:
+  review: docs/review/2026-06-13-adversarial-design-review.md
+  final_design: docs/design/2026-06-13-harness-next-system-design.md
+  roadmap: docs/design/2026-06-13-mvp-roadmap.md
+

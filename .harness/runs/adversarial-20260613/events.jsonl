@@ -1,0 +1,14 @@
+{"ts":"2026-06-13T12:15:24+08:00","event":"run_started","run_id":"adversarial-20260613","summary":"Started two-agent adversarial design review for Harness Next."}
+{"ts":"2026-06-13T12:15:24+08:00","event":"agent_spawned","role":"red_team","agent_id":"019ebf30-4424-7aa3-8ecf-b1bc1ae9f518","mission":"Critique concept, architecture, MVP scope, evidence trust, and compatibility risks."}
+{"ts":"2026-06-13T12:15:24+08:00","event":"agent_spawned","role":"blue_team","agent_id":"019ebf30-8fb7-7950-afac-33a15eecf41b","mission":"Refine implementable Harness Next architecture, contracts, commands, and dogfood acceptance."}
+{"ts":"2026-06-13T12:15:24+08:00","event":"round_started","round":1,"focus":"Independent baseline critique and design."}
+{"ts":"2026-06-13T12:22:00+08:00","event":"round_completed","round":1,"summary":"Red team and blue team baselines recorded in docs/review/2026-06-13-adversarial-design-review.md."}
+{"ts":"2026-06-13T12:22:00+08:00","event":"round_started","round":2,"focus":"Boundary and MVP pressure test."}
+{"ts":"2026-06-13T12:26:00+08:00","event":"round_completed","round":2,"summary":"Adopted two-layer P0 contract: real Spec/Package/Instance/Run files, short user command happy path, scaffold-only templates/evo/legacy, honest policy modes."}
+{"ts":"2026-06-13T12:26:00+08:00","event":"round_started","round":3,"focus":"Runtime trust, evidence, checkpoint, and validation pressure test."}
+{"ts":"2026-06-13T12:30:00+08:00","event":"round_completed","round":3,"summary":"Adopted tamper-evident audit trail, event hash chain, runtime-produced evidence, metadata-only checkpoints, and deterministic complete-ready validation."}
+{"ts":"2026-06-13T12:30:00+08:00","event":"round_started","round":4,"focus":"CodeAgentCLI, ccrt, and legacy Harness compatibility."}
+{"ts":"2026-06-13T12:33:00+08:00","event":"round_completed","round":4,"summary":"Adopted Windows-friendly Node adapter, .cac-plugin authority, native CodeAgent hook mapping, optional ccrt trace-only model, request-file safety, and legacy Harness as template/reference."}
+{"ts":"2026-06-13T12:33:00+08:00","event":"round_started","round":5,"focus":"Final convergence, acceptance gates, and documentation patch list."}
+{"ts":"2026-06-13T12:35:31+08:00","event":"round_completed","round":5,"summary":"Converged on P0 kernel spike, non-commitments, 12-item acceptance checklist, and implementation risk order."}
+{"ts":"2026-06-13T12:35:31+08:00","event":"run_completed","run_id":"adversarial-20260613","summary":"Updated P0 Kernel Contract, system design, MVP roadmap, project memory, .harness specs, and rules."}

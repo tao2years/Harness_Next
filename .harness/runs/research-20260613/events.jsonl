@@ -1,0 +1,7 @@
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"requirements_read","evidence_path":"C:/Users/taos/.codex/attachments/cd98324c-487e-46d1-834f-ab5ba95ab9ef/pasted-text.txt"}
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"local_reference_analyzed","evidence_path":"docs/research/2026-06-13-local-reference-analysis.md"}
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"external_research_recorded","evidence_path":"docs/research/2026-06-13-open-source-harness-research.md"}
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"architecture_risk_review_recorded","evidence_path":"docs/review/2026-06-13-architecture-risk-review.md"}
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"system_design_recorded","evidence_path":"docs/design/2026-06-13-harness-next-system-design.md"}
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"validation_passed","evidence_path":".harness/runs/research-20260613/artifacts/validation.md"}
+{"schema_version":1,"ts":"2026-06-13T00:00:00Z","event":"research_run_completed","evidence_path":".harness/runs/research-20260613/latest.json"}
