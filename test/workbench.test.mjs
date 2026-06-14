@@ -41,7 +41,16 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
     '--runtime-schema-version',
     '1',
     '--request',
-    'design workbench flow'
+    'design workbench flow',
+    '--instance-config-json',
+    JSON.stringify({
+      repo_set: [{ repo_id: 'primary', root: '.', branch: 'main', role: 'primary' }],
+      target_paths: ['.'],
+      permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+      adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local', operations: ['execute'] }],
+      secret_profile: { profile_id: 'none', required: false },
+      delivery_settings: { mode: 'manual', auto_advance: false }
+    })
   ]);
   await runCli([
     'run',
@@ -65,9 +74,17 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
   assert.equal(snapshot.instances[0].instance_id, installed.instanceId);
   assert.equal(snapshot.instances[0].package_ref.package_id, 'workbench-flow');
   assert.equal(snapshot.instances[0].registry_ref.resolved_version, '1.0.0');
+  assert.equal(snapshot.instances[0].repo_set[0].repo_id, 'primary');
+  assert.equal(snapshot.instances[0].repo_set[0].branch, 'main');
+  assert.deepEqual(snapshot.instances[0].target_paths, ['.']);
+  assert.equal(snapshot.instances[0].permissions[0].capability, 'bash_command');
+  assert.equal(snapshot.instances[0].adapter_bindings[0].adapter_id, 'codeagentcli');
+  assert.equal(snapshot.instances[0].delivery_settings.mode, 'manual');
   assert.equal(snapshot.runs[0].run_id, 'run-workbench');
   assert.equal(snapshot.runs[0].status, 'running');
   assert.equal(snapshot.runs[0].current_stage, 'design');
+  assert.equal(snapshot.runs[0].repo_set[0].repo_id, 'primary');
+  assert.equal(snapshot.runs[0].adapter_bindings[0].operations[0], 'execute');
   assert.equal(snapshot.runs[0].stage_graph.entry_stage, 'design');
   assert.equal(snapshot.runs[0].stage_graph.stages.length, 2);
   assert.equal(snapshot.runs[0].stage_graph.stages[0].status, 'current');

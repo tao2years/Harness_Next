@@ -34,7 +34,7 @@ Evolution 是经审查的经验提升机制
 |---|---|---|
 | 产品定位与对象模型 | 已满足 | `docs/design/harness-next-product-architecture.md` |
 | 中文文档入口 | 已满足 | `docs/INDEX.md`、`docs/READING_ORDER.md`、`docs/PROGRESS.md` |
-| Spec / Package / Instance 文件协议 | 已满足首批 | package compile、publish、install、run start 测试 |
+| Spec / Package / Instance 文件协议 | 已满足首批 | package compile、publish、install、Instance 结构化配置、run start 测试 |
 | Assembler | 已满足首批 | 多阶段 spec 编译、transition 校验、adapter binding 校验 |
 | Runtime Kernel 主链 | 已满足首批 | run、validate、advance、recover、evidence、trace、evolution 测试 |
 | Event Ledger | 已满足首批 | hash chain、tamper detection、concurrent append 测试 |
@@ -46,6 +46,7 @@ Evolution 是经审查的经验提升机制
 | Trace | 已满足首批 | ccrt import/pull、Workbench Trace Center、Evidence Detail、Trace Detail、Event Detail、record 级 correlation、Trace 图谱、节点联动、recovery execution、recovery action 节点、节点筛选、边关系折叠、节点摘要展开、缩放和同名 trace record 身份保护已有 |
 | Workbench | 已满足首批 | 中文主文案、Design Studio、Contract Editor、Run、Stage Graph、Evidence、Evidence / Trace 点击详情、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace Center、Trace 图谱节点联动和 Trace 图谱视图控制已有；跨 run 对比、审计查询和更多治理视图仍需增强 |
 | Package Registry | 已满足首批 | publish/install/rollback/promote/pin/multi-scope/compatibility/signature/dependency graph/policy validation/audit anchor 已有 |
+| Instance 冻结范围 | 已满足首批 | repo set、branch、workspace、target path、permission、adapter binding、secret profile、policy override 和 delivery setting 已进入 `instance_hash` |
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
 | Context Lifecycle | 部分满足 | `context_plan`、context.loaded、context.injected、context.frozen 和 frozen context hash 已进入运行事实；distill、unload、promote API 与 Workbench 展示仍需深化 |
@@ -64,15 +65,16 @@ Evolution 是经审查的经验提升机制
 | Human Approval Adapter 仍需审批生命周期深化 | request / decision 已有，expiry 和责任链还需加强 | 增加 decision source、expiry、scope validation |
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
+| Policy 与 Instance 边界联动仍需深化 | Instance 已冻结 permission、target path、adapter binding 和 secret profile，但运行时 mutation 判定还需读取这些实例边界 | 增加 Instance-aware policy validation 和 violation evidence |
 | Tamper-proof 远端存储缺失 | 当前本地 hash chain 和 audit anchor 可验篡改，但不是不可篡改存储 | 增加远端 append-only store adapter |
 
 ## 4. 下一步优先级
 
 优先级按“推动完整控制平面”排序：
 
-1. Instance 冻结范围深化：覆盖 repo set、workspace、权限、审批、adapter、secret 和 policy overrides。
-2. Governance / Audit：展示 registry audit anchor、package promote/install、策略快照和审计报告。
-3. Context Lifecycle：补齐 distill、unload、promote API、drift validation 和 Workbench Context 面板。
+1. Governance / Audit：展示 registry audit anchor、package promote/install、Instance 冻结边界、策略快照和审计报告。
+2. Context Lifecycle：补齐 distill、unload、promote API、drift validation 和 Workbench Context 面板。
+3. Policy 与 Instance 边界联动：把 permission、target path、adapter binding 和 secret profile 纳入运行时校验。
 4. Workbench Contract Editor 深化：流程图编辑、policy editor 和 PackageLock diff preview。
 5. 远端 provider：remote audit anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。
 
@@ -81,31 +83,32 @@ Evolution 是经审查的经验提升机制
 当前已推进完成：
 
 ```text
-Context Lifecycle 运行事实
+Instance 冻结范围深化
 ```
 
 原因：
 
-- Context 是 Runtime 构建 scoped context、Policy、Evidence、Trace、Recovery 和 Evolution 的共同输入。
-- `context_plan` 进入 PackageLock 后，用户流程意图中的上下文边界不再停留在设计文档。
-- Run 启动时记录 context.loaded、context.injected 和 context.frozen，让上下文成为可追溯运行事实。
-- frozen context hash 给后续 drift validation、Recovery 和 Evolution promotion 提供锚点。
+- Instance 是 Package 进入 Runtime 之前的运行边界锁，必须明确“在哪些 repo、workspace、target、权限、adapter、secret 和交付策略下运行”。
+- 冻结边界进入 `instance_hash` 后，Run、Evidence、Recovery、Trace 和 Audit 都能回指同一份实例契约。
+- CLI 支持结构化 Instance 配置，便于 Workbench、自动化脚本和后续 package install 共用同一入口。
+- Workbench 展示 Instance 摘要，让控制面可直接审视实例范围。
 
 已落地点：
 
 ```text
-context_plan package lock output
-context plan runtime materialization
-context.loaded event
-context.injected event
-context.frozen event
-frozen context hash
+repo_set / branch / workspace / target_paths
+permissions / adapter_bindings / secret_profile
+policy_overrides / delivery_settings
+instance-config-json / instance-config-file CLI
+workspace and target path boundary validation
+workbench instance scope summary
 ```
 
 验收命令：
 
 ```powershell
-node --test test\assembler.test.mjs --test-name-pattern "context lifecycle"
+node --test test\kernel.test.mjs --test-name-pattern "Instance|instance|startRun writes"
+node --test test\workbench.test.mjs --test-name-pattern "snapshot summarizes"
 npm test
 codeagentcli plugin validate D:\harness_repos\Harness_Next
 ```

@@ -1401,7 +1401,11 @@ function renderInstances(instances) {
   }
   target.innerHTML = instances.map((instance) => {
     const registry = instance.registry_ref ? instance.registry_ref.package_id + '@' + instance.registry_ref.resolved_version : '直接 Package Lock';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? '兼容' : '未检查') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div></article>';
+    const repos = (instance.repo_set ?? []).map((repo) => repo.repo_id + ':' + repo.role).join(', ') || '无 repo';
+    const targets = (instance.target_paths ?? []).join(', ') || '.';
+    const permissions = (instance.permissions ?? []).map((permission) => permission.capability + ':' + permission.effect).join(', ') || '无权限声明';
+    const adapters = (instance.adapter_bindings ?? []).map((binding) => binding.adapter_id + ':' + binding.kind).join(', ') || '无 Adapter';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? '兼容' : '未检查') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div><div class="muted">Repo：' + escapeHtml(repos) + ' · Branch：' + escapeHtml(instance.branch ?? 'current') + ' · Target：' + escapeHtml(targets) + '</div><div class="muted">Permission：' + escapeHtml(permissions) + '</div><div class="muted">Adapter：' + escapeHtml(adapters) + ' · Secret：' + escapeHtml(instance.secret_profile?.profile_id ?? 'none') + '</div></article>';
   }).join('');
 }
 

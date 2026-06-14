@@ -139,6 +139,12 @@ export function parseCliArgs(argv) {
     } else if (token === '--instance-lock') {
       parsed.instanceLockPath = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--instance-config-json') {
+      parsed.instanceConfigJson = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--instance-config-file') {
+      parsed.instanceConfigFile = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--spec-file') {
       parsed.specFile = requireOptionValue(args, index, token);
       index += 1;
@@ -214,7 +220,8 @@ export async function runCli(argv = process.argv.slice(2)) {
     return createInstance({
       root: args.root,
       packageLockPath: compiled.packageLockPath,
-      request: args.request ?? 'Harness instance'
+      request: args.request ?? 'Harness instance',
+      instanceConfig: await readInstanceConfig(args)
     });
   }
   if (command === 'package' && args.subcommand === 'publish') {
@@ -305,7 +312,8 @@ export async function runCli(argv = process.argv.slice(2)) {
       version: args.version ?? 'latest',
       scope: args.scope ?? null,
       runtimeSchemaVersion: args.runtimeSchemaVersion ?? 1,
-      request: args.request ?? 'Harness instance'
+      request: args.request ?? 'Harness instance',
+      instanceConfig: await readInstanceConfig(args)
     });
   }
   if (command === 'run') {
@@ -444,6 +452,19 @@ function parsePositiveInteger(value, label) {
     throw new Error(`Invalid ${label}: ${value}`);
   }
   return parsed;
+}
+
+async function readInstanceConfig(args) {
+  if (args.instanceConfigJson && args.instanceConfigFile) {
+    throw new Error('Use only one of --instance-config-json or --instance-config-file');
+  }
+  if (args.instanceConfigJson) {
+    return JSON.parse(args.instanceConfigJson);
+  }
+  if (args.instanceConfigFile) {
+    return JSON.parse(stripByteOrderMark(await readFile(args.instanceConfigFile, 'utf8')));
+  }
+  return null;
 }
 
 function stripByteOrderMark(text) {

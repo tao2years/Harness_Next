@@ -100,7 +100,7 @@ Workbench 已接入 Trace Center：
 - stage graph 和 transition
 - stage goal、input、output、acceptance criteria
 - capability binding：agent、skill、tool、MCP、human approval
-- instance 参数：repo、branch、request、target path、owner、approver、environment
+- instance 参数：repo set、branch、workspace、target path、owner、approver、environment、permission、adapter binding、secret profile、policy override、delivery setting
 - strategy choice：auto-advance、approval、rollback/retry limit
 
 平台提供：
@@ -165,6 +165,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
 - Trace 图谱：展示 event、Evidence、Trace bundle、Trace record、recovery execution、recovery action 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail，event 节点联动 Event Detail；支持节点类型筛选、边关系折叠、节点摘要展开和缩放；`trace_record` 节点身份包含 `trace_id`，避免同名 record ref 合并。
 - Context Lifecycle：Assembler 输出 `context_plan`；Run 启动写入 `context/plan.json`，记录 `context.loaded`、`context.injected`、`context.frozen`，并写入 `context/frozen/{context_id}.json`。
+- Instance：Workbench snapshot 暴露 `repo_set`、`workspace`、`target_paths`、`permissions`、`adapter_bindings`、`secret_profile`、`policy_overrides` 和 `delivery_settings`；Instances 面板展示 Repo、Branch、Target、Permission、Adapter 和 Secret 摘要。
 
 Design Studio 的首批默认生命周期是：
 
@@ -250,9 +251,9 @@ mcp_call: observed
 
 当前仍待深化：
 
-- Git / CI / MCP 真实执行器
-- Adapter invocation 与 trace detail 的关联
-- Workbench Evidence 详情展开归一化结果
+- 远端 provider adapter。
+- 长期 session lifecycle。
+- provider policy。
 
 ## 12. Workbench Adapter Registry 当前边界
 
@@ -739,3 +740,30 @@ correlation_id
 
 - 图谱缩放、筛选、展开折叠和跨 Run 对比。
 - evidence 与 trace record 的语义级匹配。
+
+## 26. Instance 冻结范围当前边界
+
+当前 InstanceLock 已冻结运行边界：
+
+- `repo_set[]`：repo id、root、branch、role。
+- `branch`：实例级目标分支。
+- `workspace`：root 和 mode；root 必须留在 Harness root 内。
+- `target_paths[]`：本次运行允许触达的目标路径；路径必须留在 Harness root 内。
+- `environment`、`actors[]`、`approvers[]`：运行环境、执行者和审批责任方。
+- `permissions[]`：capability、resource scope、effect、enforceability。
+- `adapter_bindings[]`：adapter id、kind、trust level、operations。
+- `secret_profile`：profile id、required、refs。
+- `policy_overrides`：实例级策略覆盖。
+- `delivery_settings`：交付模式与自动推进开关。
+
+当前入口：
+
+```powershell
+node scripts/harness-next.mjs instance create --root <repo> --package-lock <package.lock.json> --instance-config-file <instance.config.json>
+node scripts/harness-next.mjs package install --root <repo> --package-id <package-id> --version latest --instance-config-json "<json>"
+```
+
+当前仍待深化：
+
+- Policy validation 读取 Instance 权限、target path、adapter binding 和 secret profile 后再判定受控 mutation。
+- Governance / Audit 视图展示 Instance 冻结边界与运行事实之间的对应关系。

@@ -258,9 +258,18 @@ async function readInstances(harnessRoot) {
       registry_ref: lock.registry_ref ?? null,
       compatibility: lock.compatibility ?? null,
       request: lock.request,
+      repo_set: lock.repo_set ?? [],
+      branch: lock.branch ?? null,
+      workspace: lock.workspace ?? null,
+      target_paths: lock.target_paths ?? [],
       environment: lock.environment,
       actors: lock.actors ?? [],
-      approvers: lock.approvers ?? []
+      approvers: lock.approvers ?? [],
+      permissions: lock.permissions ?? [],
+      adapter_bindings: lock.adapter_bindings ?? [],
+      secret_profile: lock.secret_profile ?? null,
+      policy_overrides: lock.policy_overrides ?? null,
+      delivery_settings: lock.delivery_settings ?? null
     });
   }
   return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
@@ -289,6 +298,11 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       package_ref: instance?.package_ref ?? null,
       instance_hash: run?.instance_hash ?? instance?.instance_hash ?? null,
       registry_ref: instance?.registry_ref ?? null,
+      repo_set: instance?.repo_set ?? [],
+      workspace: instance?.workspace ?? null,
+      target_paths: instance?.target_paths ?? [],
+      permissions: instance?.permissions ?? [],
+      adapter_bindings: instance?.adapter_bindings ?? [],
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
   }

@@ -432,7 +432,8 @@ export async function installPackage({
   request = 'Harness instance',
   environment = 'local',
   actor = 'agent',
-  approver = 'human'
+  approver = 'human',
+  instanceConfig = null
 }) {
   const runtimeVersion = parsePositiveInteger(runtimeSchemaVersion, 'runtime schema version');
   const resolved = await resolvePackage({
@@ -483,6 +484,7 @@ export async function installPackage({
     environment,
     actor,
     approver,
+    instanceConfig,
     registryRef,
     compatibility
   });
@@ -629,11 +631,37 @@ export async function createInstance({
   environment = 'local',
   actor = 'agent',
   approver = 'human',
+  instanceConfig = null,
+  repoSet = null,
+  branch = null,
+  workspaceRoot = null,
+  targetPaths = null,
+  permissions = null,
+  adapterBindings = null,
+  secretProfile = null,
+  policyOverrides = null,
+  deliverySettings = null,
   registryRef = null,
   compatibility = null
 }) {
   await initWorkspace({ root });
   const packageLock = await readJsonFile(packageLockPath);
+  const binding = normalizeInstanceBinding({
+    root,
+    environment,
+    actor,
+    approver,
+    instanceConfig,
+    repoSet,
+    branch,
+    workspaceRoot,
+    targetPaths,
+    permissions,
+    adapterBindings,
+    secretProfile,
+    policyOverrides,
+    deliverySettings
+  });
   const body = {
     schema_version: 1,
     package_hash: packageLock.package_hash,
@@ -645,10 +673,18 @@ export async function createInstance({
     ...(registryRef ? { registry_ref: registryRef } : {}),
     ...(compatibility ? { compatibility } : {}),
     request,
-    environment,
-    actors: [{ actor_id: actor, actor_type: 'agent' }],
-    approvers: [{ actor_id: approver, actor_type: 'human' }],
-    adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host' }]
+    repo_set: binding.repo_set,
+    branch: binding.branch,
+    workspace: binding.workspace,
+    target_paths: binding.target_paths,
+    environment: binding.environment,
+    actors: binding.actors,
+    approvers: binding.approvers,
+    permissions: binding.permissions,
+    adapter_bindings: binding.adapter_bindings,
+    secret_profile: binding.secret_profile,
+    policy_overrides: binding.policy_overrides,
+    delivery_settings: binding.delivery_settings
   };
   const instanceHash = sha256Hex(body);
   const instanceId = `inst-${instanceHash.slice(0, 12)}`;
@@ -661,6 +697,153 @@ export async function createInstance({
   const instanceLockPath = join(instanceDir, 'instance.lock.json');
   await writeJsonFile(instanceLockPath, lock);
   return { instanceId, instanceHash, instanceLockPath, lock };
+}
+
+function normalizeInstanceBinding({
+  root,
+  environment,
+  actor,
+  approver,
+  instanceConfig,
+  repoSet,
+  branch,
+  workspaceRoot,
+  targetPaths,
+  permissions,
+  adapterBindings,
+  secretProfile,
+  policyOverrides,
+  deliverySettings
+}) {
+  const config = instanceConfig && typeof instanceConfig === 'object' ? instanceConfig : {};
+  const normalizedWorkspaceRoot = config.workspace_root ?? config.workspace?.root ?? workspaceRoot ?? root;
+  return {
+    repo_set: normalizeRepoSet(config.repo_set ?? repoSet, root),
+    branch: stringOrDefault(config.branch ?? branch, 'current'),
+    workspace: {
+      root: resolveWorkspacePath(root, normalizedWorkspaceRoot),
+      mode: stringOrDefault(config.workspace?.mode, 'local')
+    },
+    target_paths: normalizeTargetPaths(root, config.target_paths ?? targetPaths),
+    environment: stringOrDefault(config.environment ?? environment, 'local'),
+    actors: normalizeActors(config.actors, actor),
+    approvers: normalizeApprovers(config.approvers, approver),
+    permissions: normalizePermissions(config.permissions ?? permissions),
+    adapter_bindings: normalizeInstanceAdapterBindings(config.adapter_bindings ?? adapterBindings),
+    secret_profile: normalizeSecretProfile(config.secret_profile ?? secretProfile),
+    policy_overrides: normalizePolicyOverrides(config.policy_overrides ?? policyOverrides),
+    delivery_settings: normalizeDeliverySettings(config.delivery_settings ?? deliverySettings)
+  };
+}
+
+function normalizeRepoSet(repoSet, root) {
+  const repos = Array.isArray(repoSet) && repoSet.length > 0
+    ? repoSet
+    : [{ repo_id: 'primary', root, role: 'primary' }];
+  return repos.map((repo, index) => ({
+    repo_id: safeIdSegment(repo.repo_id ?? (index === 0 ? 'primary' : `repo-${index + 1}`), 'repo id'),
+    root: resolveWorkspacePath(root, repo.root ?? root),
+    branch: repo.branch ?? null,
+    role: repo.role ?? (index === 0 ? 'primary' : 'dependency')
+  }));
+}
+
+function normalizeTargetPaths(root, targetPaths) {
+  const paths = Array.isArray(targetPaths) && targetPaths.length > 0 ? targetPaths : ['.'];
+  return paths.map((targetPath) => normalizeRelativeWorkspacePath(root, targetPath, 'target path'));
+}
+
+function normalizeActors(actors, fallbackActor) {
+  const entries = Array.isArray(actors) && actors.length > 0
+    ? actors
+    : [{ actor_id: fallbackActor, actor_type: 'agent' }];
+  return entries.map((actor) => ({
+    actor_id: String(actor.actor_id ?? 'agent'),
+    actor_type: String(actor.actor_type ?? 'agent'),
+    role: actor.role ?? null
+  }));
+}
+
+function normalizeApprovers(approvers, fallbackApprover) {
+  const entries = Array.isArray(approvers) && approvers.length > 0
+    ? approvers
+    : [{ actor_id: fallbackApprover, actor_type: 'human', role: 'approver' }];
+  return entries.map((approver) => ({
+    actor_id: String(approver.actor_id ?? 'human'),
+    actor_type: String(approver.actor_type ?? 'human'),
+    role: approver.role ?? 'approver'
+  }));
+}
+
+function normalizePermissions(permissions) {
+  const entries = Array.isArray(permissions) && permissions.length > 0
+    ? permissions
+    : [{ capability: '*', resource_scope: 'repo', effect: 'allow', enforceability: 'observed' }];
+  return entries.map((permission) => ({
+    capability: String(permission.capability ?? '*'),
+    resource_scope: String(permission.resource_scope ?? 'repo'),
+    effect: String(permission.effect ?? 'allow'),
+    enforceability: String(permission.enforceability ?? 'observed')
+  }));
+}
+
+function normalizeInstanceAdapterBindings(adapterBindings) {
+  const entries = Array.isArray(adapterBindings) && adapterBindings.length > 0
+    ? adapterBindings
+    : [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local' }];
+  return entries.map((binding) => ({
+    adapter_id: safeIdSegment(binding.adapter_id ?? 'codeagentcli', 'adapter id'),
+    kind: String(binding.kind ?? 'runtime_host'),
+    trust_level: String(binding.trust_level ?? 'local'),
+    operations: Array.isArray(binding.operations) ? binding.operations.map(String) : []
+  }));
+}
+
+function normalizeSecretProfile(secretProfile) {
+  if (!secretProfile) {
+    return { profile_id: 'none', required: false, refs: [] };
+  }
+  return {
+    profile_id: safeIdSegment(secretProfile.profile_id ?? 'default', 'secret profile id'),
+    required: Boolean(secretProfile.required ?? false),
+    refs: Array.isArray(secretProfile.refs) ? secretProfile.refs.map(String).sort() : []
+  };
+}
+
+function normalizePolicyOverrides(policyOverrides) {
+  return policyOverrides && typeof policyOverrides === 'object'
+    ? structuredClone(policyOverrides)
+    : { rules: [] };
+}
+
+function normalizeDeliverySettings(deliverySettings) {
+  return deliverySettings && typeof deliverySettings === 'object'
+    ? structuredClone(deliverySettings)
+    : { mode: 'manual', auto_advance: false };
+}
+
+function resolveWorkspacePath(root, candidatePath) {
+  const base = resolve(root);
+  const target = resolve(base, candidatePath ?? '.');
+  const relativePath = relative(base, target);
+  if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+    throw new Error('Instance workspace path must stay within the harness root');
+  }
+  return target;
+}
+
+function normalizeRelativeWorkspacePath(root, candidatePath, label) {
+  const base = resolve(root);
+  const target = resolve(base, candidatePath ?? '.');
+  const relativePath = relative(base, target);
+  if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+    throw new Error(`Instance ${label} must stay within the harness root`);
+  }
+  return relativePath === '' ? '.' : relativePath.replaceAll('\\', '/');
+}
+
+function stringOrDefault(value, fallback) {
+  return typeof value === 'string' && value.trim() !== '' ? value : fallback;
 }
 
 export async function startRun({

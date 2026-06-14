@@ -47,6 +47,7 @@ test('initWorkspace preserves existing Harness index document', async () => {
 test('compilePackage and createInstance write hash locked control files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-locks-'));
   await initWorkspace({ root });
+  await mkdir(join(root, 'services', 'api'), { recursive: true });
 
   const compiled = await compilePackage({
     root,
@@ -60,13 +61,117 @@ test('compilePackage and createInstance write hash locked control files', async 
     root,
     packageLockPath: compiled.packageLockPath,
     request: 'refactor this project',
-    environment: 'local'
+    environment: 'staging',
+    instanceConfig: {
+      repo_set: [{ repo_id: 'primary', root: '.', branch: 'feature/harness', role: 'primary' }],
+      workspace: { root: '.', mode: 'worktree' },
+      target_paths: ['services/api'],
+      actors: [{ actor_id: 'codeagentcli', actor_type: 'agent', role: 'builder' }],
+      approvers: [{ actor_id: 'architect', actor_type: 'human', role: 'owner' }],
+      permissions: [{ capability: 'git.commit', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+      adapter_bindings: [{ adapter_id: 'git', kind: 'scm', trust_level: 'local', operations: ['commit'] }],
+      secret_profile: { profile_id: 'ci-secrets', required: true, refs: ['GITHUB_TOKEN'] },
+      policy_overrides: { rules: [{ capability: 'git.commit', effect: 'allow' }] },
+      delivery_settings: { mode: 'review_branch', auto_advance: true }
+    }
   });
+  const instanceLock = JSON.parse(await readFile(instance.instanceLockPath, 'utf8'));
 
   assert.match(compiled.packageHash, /^[a-f0-9]{64}$/);
   assert.match(instance.instanceHash, /^[a-f0-9]{64}$/);
   assert.equal(existsSync(compiled.packageLockPath), true);
   assert.equal(existsSync(instance.instanceLockPath), true);
+  assert.equal(instanceLock.environment, 'staging');
+  assert.equal(instanceLock.repo_set[0].repo_id, 'primary');
+  assert.equal(instanceLock.repo_set[0].branch, 'feature/harness');
+  assert.deepEqual(instanceLock.target_paths, ['services/api']);
+  assert.equal(instanceLock.permissions[0].capability, 'git.commit');
+  assert.equal(instanceLock.adapter_bindings[0].adapter_id, 'git');
+  assert.equal(instanceLock.secret_profile.profile_id, 'ci-secrets');
+  assert.equal(instanceLock.delivery_settings.mode, 'review_branch');
+  assert.equal(instanceLock.instance_hash, instance.instanceHash);
+});
+
+test('createInstance rejects workspace and target paths outside the harness root', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-instance-paths-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'instance-paths',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+
+  await assert.rejects(
+    () =>
+      createInstance({
+        root,
+        packageLockPath: compiled.packageLockPath,
+        request: 'bad workspace',
+        instanceConfig: { workspace: { root: '..' } }
+      }),
+    /Instance workspace path must stay within the harness root/
+  );
+  await assert.rejects(
+    () =>
+      createInstance({
+        root,
+        packageLockPath: compiled.packageLockPath,
+        request: 'bad target',
+        instanceConfig: { target_paths: ['../outside'] }
+      }),
+    /Instance target path must stay within the harness root/
+  );
+});
+
+test('instance create CLI accepts structured instance config files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-instance-config-cli-'));
+  await mkdir(join(root, 'src'), { recursive: true });
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'instance-config-cli',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  const configPath = join(root, 'instance.config.json');
+  await writeFile(
+    configPath,
+    `${JSON.stringify(
+      {
+        repo_set: [{ repo_id: 'primary', root: '.', branch: 'main', role: 'primary' }],
+        target_paths: ['src'],
+        permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+        adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local', operations: ['execute'] }],
+        secret_profile: { profile_id: 'none', required: false },
+        delivery_settings: { mode: 'manual', auto_advance: false }
+      },
+      null,
+      2
+    )}\n`,
+    'utf8'
+  );
+
+  const created = await runCli([
+    'instance',
+    'create',
+    '--root',
+    root,
+    '--package-lock',
+    compiled.packageLockPath,
+    '--request',
+    'configured instance',
+    '--instance-config-file',
+    configPath
+  ]);
+  const lock = JSON.parse(await readFile(created.instanceLockPath, 'utf8'));
+
+  assert.equal(lock.request, 'configured instance');
+  assert.deepEqual(lock.target_paths, ['src']);
+  assert.equal(lock.permissions[0].enforceability, 'enforced');
+  assert.equal(lock.adapter_bindings[0].operations[0], 'execute');
 });
 
 test('startRun writes events, checkpoint and readable status projection', async () => {

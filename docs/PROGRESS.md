@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 15:02:00 +08:00
+最后更新：2026-06-14 15:12:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联、Workbench Evidence / Trace 详情关联、页面内点击加载详情、Trace 图谱、Trace 图谱节点联动、Event Detail、Recovery action 图谱节点、Trace 图谱视图控制、trace_record 节点身份去重、Package Registry audit anchor、Context Lifecycle 运行事实、adapter result 归一化详情展示、Recovery artifact restore 审批保护、Workbench 审批决策入口和 Contract Editor 已形成可运行产品主链；最近完成 Workbench 中文主文案、Recovery approval 联动、Evidence / Trace 点击详情交互、首批 Trace graph view、结构化契约编辑、Trace graph node detail、Event detail、Recovery action graph、Trace 图谱视图控制、Package Registry 审计锚点和 Context Lifecycle loaded/injected/frozen 事件，下一步推进 Instance 冻结范围深化和 Governance / Audit 视图。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联、Workbench Evidence / Trace 详情关联、页面内点击加载详情、Trace 图谱、Trace 图谱节点联动、Event Detail、Recovery action 图谱节点、Trace 图谱视图控制、trace_record 节点身份去重、Package Registry audit anchor、Context Lifecycle 运行事实、Instance 冻结范围深化、adapter result 归一化详情展示、Recovery artifact restore 审批保护、Workbench 审批决策入口和 Contract Editor 已形成可运行产品主链；最近完成 Package Registry 审计锚点、Context Lifecycle loaded/injected/frozen 事件和 InstanceLock repo/workspace/target/permission/adapter/secret/delivery 冻结，下一步推进 Governance / Audit 视图和 Context Lifecycle 后续动作产品化。
 
 ## 1. 当前结论
 
@@ -31,6 +31,7 @@ Design Studio / Design / Spec
 -> Package Dependency Graph
 -> Dependency Graph Policy Validation
 -> Package / Instance 文件锁
+-> Instance Scope Freeze
 -> Runtime Run
 -> CodeAgentCLI Host Adapter
 -> Hook Gateway
@@ -70,7 +71,7 @@ Design Studio / Design / Spec
 -> Workbench Control Plane
 ```
 
-最重要的进展：Workbench Trace Explorer 已具备图谱详情联动和视图控制；Package Registry 新增本地文件型 audit anchor；Context Lifecycle 已进入 PackageLock 和 Run 事件事实链。
+最重要的进展：Workbench Trace Explorer 已具备图谱详情联动和视图控制；Package Registry 新增本地文件型 audit anchor；Context Lifecycle 已进入 PackageLock 和 Run 事件事实链；InstanceLock 已把 repo set、workspace、target path、permission、adapter binding、secret profile 和 delivery setting 纳入运行边界冻结。
 
 ## 2. 最近 checkpoint
 
@@ -108,31 +109,30 @@ d5fddb2 feat: deepen workbench trace and recovery controls
 2740a74 feat: link workbench events and recovery graph details
 94dfd16 feat: add trace graph view controls
 97c4535 feat: anchor package registry audit log
+f7710e7 feat: materialize context lifecycle facts
 ```
 
 本轮 checkpoint 主题：
 
 ```text
-Context Lifecycle 运行事实
+Instance 冻结范围深化
 ```
 
 涉及文件：
 
 ```text
-src/workbench/server.mjs
+src/runtime/kernel.mjs
+scripts/harness-next.mjs
 src/workbench/model.mjs
+src/workbench/server.mjs
+test/kernel.test.mjs
 test/workbench.test.mjs
 docs/PROGRESS.md
 docs/INDEX.md
 docs/READING_ORDER.md
 docs/context/project-memory.md
 docs/review/2026-06-14-product-completion-gap-matrix.md
-docs/trace/2026-06-14-workbench-contract-editor.md
-docs/trace/2026-06-14-workbench-trace-graph-node-detail.md
-docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md
-docs/trace/2026-06-14-workbench-trace-graph-view-controls.md
-docs/trace/2026-06-14-package-registry-audit-anchor.md
-docs/trace/2026-06-14-context-lifecycle-runtime-facts.md
+docs/trace/2026-06-14-instance-scope-freeze.md
 ```
 
 ## 3. 本轮新增能力
@@ -173,6 +173,11 @@ docs/trace/2026-06-14-context-lifecycle-runtime-facts.md
 - Runtime `startRun` 物化 `.harness/runs/{run-id}/context/plan.json`。
 - Runtime `startRun` 根据 context lifecycle 记录 `context.loaded`、`context.injected` 和 `context.frozen` 事件。
 - Context freeze 写入 `.harness/runs/{run-id}/context/frozen/{context-id}.json`，并保存 source path 与内容 hash。
+- InstanceLock 新增 `repo_set`、`branch`、`workspace`、`target_paths`、`permissions`、`adapter_bindings`、`secret_profile`、`policy_overrides` 和 `delivery_settings`。
+- Instance hash 覆盖扩展后的运行边界，Run 启动时复制同一份冻结契约。
+- CLI `instance create` 与 `package install` 新增 `--instance-config-json` 和 `--instance-config-file`。
+- Instance workspace 与 target path 必须解析在 Harness root 内，越界路径会被拒绝。
+- Workbench snapshot 暴露 Instance 冻结字段，Instances 面板展示 Repo、Branch、Target、Permission、Adapter 和 Secret 摘要。
 
 ## 4. 模块进度
 
@@ -193,6 +198,7 @@ docs/trace/2026-06-14-context-lifecycle-runtime-facts.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation、安装事件账本和 audit anchor。 |
+| Instance Lock | 已深化冻结范围 | InstanceLock 已冻结 repo set、branch、workspace、target path、environment、actor、approver、permission、adapter binding、secret profile、policy override 和 delivery setting，并纳入 `instance_hash`。 |
 | Workbench UI | 已进入可操作阶段 | 支持中文主文案、Design Studio、Contract Editor、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace、Trace Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
@@ -206,7 +212,8 @@ CLI：
 node scripts/harness-next.mjs init --root <repo>
 node scripts/harness-next.mjs compile --root <repo> --spec-file <harness.spec.json>
 node scripts/harness-next.mjs package publish --root <repo> --package-lock <package.lock.json> --channel latest --source workbench
-node scripts/harness-next.mjs package install --root <repo> --package-id <package-id> --version latest --scope project --runtime-schema-version 1 --request <text>
+node scripts/harness-next.mjs instance create --root <repo> --package-lock <package.lock.json> --request <text> --instance-config-file <instance.config.json>
+node scripts/harness-next.mjs package install --root <repo> --package-id <package-id> --version latest --scope project --runtime-schema-version 1 --request <text> --instance-config-json "<json>"
 node scripts/harness-next.mjs run start --root <repo> --request <text> --instance-lock <instance.lock.json>
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id ci --operation run_check --capability ci.run_check --subject "ci check" --status success --output-json "{}"
 node scripts/harness-next.mjs adapter invoke --root <repo> --run-id latest --adapter-id ci --operation run_check --capability ci.run_check --subject "ci check" --execute-adapter --input-json "{`"check`":`"unit`",`"command`":`"node`",`"args`":[`"-e`",`"console.log('ci-ok')`"]}"
@@ -310,6 +317,30 @@ context lifecycle runtime facts
 context_plan: package lock
 events: context.loaded/context.injected/context.frozen
 frozen context hash: sha256
+
+instance scope freeze
+node --test test\kernel.test.mjs --test-name-pattern "Instance|instance|startRun writes"
+tests 35
+pass 35
+fail 0
+
+node --test test\workbench.test.mjs --test-name-pattern "snapshot summarizes"
+tests 27
+pass 27
+fail 0
+
+npm test
+tests 137
+pass 137
+fail 0
+
+codeagentcli plugin validate D:\harness_repos\Harness_Next
+Validation passed
+
+Workbench browser verification
+title: Harness_Next Workbench
+Instance summary: Repo / Branch / Target / Permission / Adapter / Secret rendered
+console_errors: []
 ```
 
 ## 7. 已关闭的关键问题
@@ -357,12 +388,13 @@ frozen context hash: sha256
 41. Workbench Trace record 图谱节点曾可能按 record ref 合并，已改为按 `trace_id + record ref` 形成节点身份。
 42. Package Registry 曾只有本地签名和 registry event ledger，已新增 audit anchor 文件和连续锚点链。
 43. Context Lifecycle 曾停留在设计层，已进入 PackageLock 和 Run event ledger，并生成 frozen context hash。
+44. InstanceLock 曾只冻结 request、environment、actor、approver 和 adapter 摘要，已扩展为 repo/workspace/target/permission/adapter/secret/policy/delivery 的完整运行边界。
 
 ## 8. 下一批执行顺序
 
-1. 深化 Instance 冻结范围，覆盖 repo set、workspace、权限、审批、adapter、secret 和 policy overrides。
-2. 深化 Governance / Audit 视图，把 registry audit anchor、package promote/install 和策略快照产品化展示。
-3. 深化 Context Lifecycle 的 distill、unload、promote API 与 Workbench 展示。
+1. 深化 Governance / Audit 视图，把 registry audit anchor、package promote/install、Instance 冻结边界和策略快照产品化展示。
+2. 深化 Context Lifecycle 的 distill、unload、promote API 与 Workbench 展示。
+3. 深化 Policy validation 对 Instance 权限、target path、adapter binding 和 secret profile 的执行时校验。
 
 ## 9. 阅读顺序
 
@@ -397,18 +429,19 @@ frozen context hash: sha256
 27. `docs/trace/2026-06-14-workbench-trace-graph-view-controls.md`
 28. `docs/trace/2026-06-14-package-registry-audit-anchor.md`
 29. `docs/trace/2026-06-14-context-lifecycle-runtime-facts.md`
-30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-31. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
-32. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
-33. `docs/trace/2026-06-14-package-registry-promote-scope.md`
-34. `docs/trace/2026-06-14-workbench-trace-center.md`
-35. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
-36. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+30. `docs/trace/2026-06-14-instance-scope-freeze.md`
+31. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+32. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
+33. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
+34. `docs/trace/2026-06-14-package-registry-promote-scope.md`
+35. `docs/trace/2026-06-14-workbench-trace-center.md`
+36. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
+37. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
 - Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器、Workbench 真实执行输入和 record 级 trace correlation 已形成统一事实链。
-- Workbench 已进入可操作阶段，Contract Editor、Stage Graph、Recovery replay/rollback 动作详情、Recovery approval、Evidence / Trace 页面内点击加载详情、Event Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、adapter result normalized detail 和中文主文案已接入；后续重点是 Instance 冻结范围、Governance / Audit 视图和 Context Lifecycle 展示。
+- Workbench 已进入可操作阶段，Contract Editor、Stage Graph、Recovery replay/rollback 动作详情、Recovery approval、Evidence / Trace 页面内点击加载详情、Event Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Instance 冻结摘要、adapter result normalized detail 和中文主文案已接入；后续重点是 Governance / Audit 视图和 Context Lifecycle 展示。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取、Workbench 详情关联和 record 级调用定位。
 - Package Registry 已补签名、直接依赖解析、递归依赖图、循环依赖检测、dependency graph policy validation、promote、多级 scope resolution、install event ledger 和 audit anchor；仍需远端 append-only provider 与 Governance / Audit 视图。
 - 当前本地文件事实链具备 tamper-evident 能力，不等同于 tamper-proof 存储。
