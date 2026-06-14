@@ -1061,10 +1061,218 @@ function resolveContextSourcePath(root, candidatePath) {
   return target;
 }
 
+async function readContextPlanItem(runDir, contextId) {
+  const plan = await readJsonFile(join(runDir, 'context', 'plan.json'), null);
+  const item = (plan?.items ?? []).find((entry) => entry.context_id === contextId);
+  if (!item) {
+    throw new Error(`Context item not found: ${contextId}`);
+  }
+  return item;
+}
+
+async function readContextSourceForDistill({ root, runDir, item }) {
+  const frozen = await readJsonFile(join(runDir, 'context', 'frozen', `${item.context_id}.json`), null);
+  if (item.path) {
+    const sourcePath = resolveContextSourcePath(root, item.path);
+    try {
+      const content = await readFile(sourcePath, 'utf8');
+      return {
+        source: item.source ?? 'repo_file',
+        source_path: sourcePath,
+        source_hash: sha256BytesHex(Buffer.from(content, 'utf8')),
+        text: content
+      };
+    } catch (error) {
+      if (error.code !== 'ENOENT' || item.required) {
+        throw error;
+      }
+    }
+  }
+  return {
+    source: item.source ?? frozen?.source ?? 'repo_file',
+    source_path: frozen?.source_path ?? null,
+    source_hash: frozen?.context_hash ?? sha256Hex(item),
+    text: JSON.stringify(item, null, 2)
+  };
+}
+
+function normalizeContextSummary(summary) {
+  if (typeof summary !== 'string' || summary.trim() === '') {
+    return null;
+  }
+  return summary.trim();
+}
+
+function createContextDistillationSummary(text, item) {
+  const normalized = String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+  if (normalized) {
+    return normalized.slice(0, 1600);
+  }
+  return `Context ${item.context_id} has no readable source content.`;
+}
+
+function resolveContextPromotionTarget(root, target, contextId) {
+  const defaultPath = join(harnessPath(root), 'specs', 'references', `${contextId}.md`);
+  if (typeof target !== 'string' || target.trim() === '') {
+    return defaultPath;
+  }
+  const base = resolve(root);
+  const resolvedTarget = resolve(base, target);
+  const relativePath = relative(base, resolvedTarget);
+  if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+    throw new Error('Context promotion target must stay within the harness root');
+  }
+  return resolvedTarget;
+}
+
+function renderPromotedContextMarkdown(promotion) {
+  return [
+    `# Promoted Context: ${promotion.context_id}`,
+    '',
+    `Run: ${promotion.run_id}`,
+    `Source Hash: ${promotion.source_hash}`,
+    `Promoted At: ${promotion.promoted_at}`,
+    '',
+    '## Summary',
+    '',
+    promotion.summary,
+    ''
+  ].join('\n');
+}
+
 export async function statusRun({ root, runId }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
   return readJsonFile(join(runDir, 'state.json'));
+}
+
+export async function distillContext({ root, runId, contextId, summary = null, actor = 'runtime' }) {
+  await initWorkspace({ root });
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const safeContextId = safeIdSegment(contextId, 'context id');
+  const item = await readContextPlanItem(runDir, safeContextId);
+  const source = await readContextSourceForDistill({ root, runDir, item });
+  const distilledSummary = normalizeContextSummary(summary) ?? createContextDistillationSummary(source.text, item);
+  const distilled = {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    context_id: safeContextId,
+    source: item.source ?? source.source ?? 'repo_file',
+    source_path: source.source_path,
+    source_hash: source.source_hash,
+    status: 'distilled',
+    summary: distilledSummary,
+    distilled_at: new Date().toISOString()
+  };
+  const distilledPath = join(runDir, 'context', 'distilled', `${safeContextId}.json`);
+  await writeJsonFile(distilledPath, distilled);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const event = await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'context.distilled',
+    stage_id: currentStage,
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'distilled',
+      context_id: safeContextId,
+      source_hash: source.source_hash,
+      distilled_path: distilledPath
+    }
+  });
+  await writeState(runDir);
+  return {
+    ...distilled,
+    distilled_path: distilledPath,
+    event_hash: event.event_hash
+  };
+}
+
+export async function unloadContext({ root, runId, contextId, reason = '', actor = 'runtime' }) {
+  await initWorkspace({ root });
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const safeContextId = safeIdSegment(contextId, 'context id');
+  await readContextPlanItem(runDir, safeContextId);
+  const unloaded = {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    context_id: safeContextId,
+    status: 'unloaded',
+    reason: String(reason ?? ''),
+    unloaded_at: new Date().toISOString()
+  };
+  const unloadedPath = join(runDir, 'context', 'unloaded', `${safeContextId}.json`);
+  await writeJsonFile(unloadedPath, unloaded);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const event = await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'context.unloaded',
+    stage_id: currentStage,
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'unloaded',
+      context_id: safeContextId,
+      reason: unloaded.reason,
+      unloaded_path: unloadedPath
+    }
+  });
+  await writeState(runDir);
+  return {
+    ...unloaded,
+    unloaded_path: unloadedPath,
+    event_hash: event.event_hash
+  };
+}
+
+export async function promoteContext({ root, runId, contextId, target = null, summary = null, actor = 'runtime' }) {
+  await initWorkspace({ root });
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const safeContextId = safeIdSegment(contextId, 'context id');
+  await readContextPlanItem(runDir, safeContextId);
+  let distilled = await readJsonFile(join(runDir, 'context', 'distilled', `${safeContextId}.json`), null);
+  if (!distilled) {
+    distilled = await distillContext({ root, runId: resolvedRunId, contextId: safeContextId, summary, actor });
+  }
+  const targetPath = resolveContextPromotionTarget(root, target, safeContextId);
+  const promotion = {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    context_id: safeContextId,
+    status: 'promoted',
+    target_path: targetPath,
+    source_hash: distilled.source_hash,
+    summary: normalizeContextSummary(summary) ?? distilled.summary,
+    promoted_at: new Date().toISOString()
+  };
+  await writeTextFile(targetPath, renderPromotedContextMarkdown(promotion));
+  const promotionPath = join(runDir, 'context', 'promoted', `${safeContextId}.json`);
+  await writeJsonFile(promotionPath, promotion);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const event = await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'context.promoted',
+    stage_id: currentStage,
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'promoted',
+      context_id: safeContextId,
+      target_path: targetPath,
+      promotion_path: promotionPath,
+      source_hash: promotion.source_hash
+    }
+  });
+  await writeState(runDir);
+  return {
+    ...promotion,
+    promotion_path: promotionPath,
+    event_hash: event.event_hash
+  };
 }
 
 export async function validateRunById({ root, runId }) {

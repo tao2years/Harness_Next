@@ -1,5 +1,21 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Context 生命周期动作
+
+更新时间：2026-06-14
+
+Context Lifecycle 已从观察面板推进到运行控制动作：
+
+- Runtime 提供 `distillContext()`、`unloadContext()`、`promoteContext()`。
+- CLI 提供 `context distill`、`context unload`、`context promote`。
+- Workbench 提供 `/api/contexts/distill`、`/api/contexts/unload`、`/api/contexts/promote`。
+- Workbench Context 面板提供动作表单。
+- Runtime 写入 `context.distilled`、`context.unloaded`、`context.promoted` 事件。
+- Runtime 持久化 `context/distilled`、`context/unloaded`、`context/promoted` JSON。
+- promote 将摘要写入 `.harness/specs/references/{context_id}.md`。
+
+当前仍待深化：Context drift validation、Context 与 Governance / Audit report 联动、promoted context 进入规则库和团队偏好库的治理流程。
+
 ## 最新记忆：Contract Editor 契约治理与差异预览
 
 更新时间：2026-06-14
@@ -42,7 +58,7 @@ Workbench 已接入 Context Lifecycle 视图：
 - `context/frozen/{context_id}.json` 进入控制面，展示 frozen status、context hash、source path、frozen time 和 reason。
 - Workbench 页面新增“Context 生命周期”面板。
 
-当前仍待深化：context distill / unload / promote API、context drift validation、Context 与 Governance / Audit 联动、context hash 与 Evidence / Trace / Recovery 详情联动。
+当前仍待深化：context drift validation、Context 与 Governance / Audit 联动、context hash 与 Evidence / Trace / Recovery 详情联动。
 
 ## 最新记忆：Governance / Audit 控制面
 

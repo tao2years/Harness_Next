@@ -7,11 +7,13 @@ import { buildEventDetail, buildEvidenceDetail, buildTraceDetail, buildWorkbench
 import {
   advanceRun,
   compilePackage,
+  distillContext,
   executeRecovery,
   extractEvolutionCandidates,
   installPackage,
   initWorkspace,
   promoteEvolutionCandidate,
+  promoteContext,
   publishPackage,
   pullTraceProvider,
   recordAdapterInvocation,
@@ -21,6 +23,7 @@ import {
   recoverRun,
   reviewEvolutionCandidate,
   startRun,
+  unloadContext,
   validateRunById
 } from '../runtime/kernel.mjs';
 
@@ -193,6 +196,64 @@ export function createWorkbenchServer({ root }) {
             decision: body.decision,
             approver: body.approver ?? 'reviewer',
             reason: body.reason ?? ''
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/contexts/distill') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await distillContext({
+            root,
+            runId: body.run_id ?? 'latest',
+            contextId: body.context_id,
+            summary: body.summary ?? null,
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/contexts/unload') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await unloadContext({
+            root,
+            runId: body.run_id ?? 'latest',
+            contextId: body.context_id,
+            reason: body.reason ?? '',
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/contexts/promote') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await promoteContext({
+            root,
+            runId: body.run_id ?? 'latest',
+            contextId: body.context_id,
+            target: body.target ?? null,
+            summary: body.summary ?? null,
+            actor: body.actor ?? 'workbench'
           })
         );
         return;
@@ -570,6 +631,16 @@ tests|command_result|npm test</textarea></label>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Context 生命周期</h2></div>
+        <form id="context-action-form" class="form-grid compact">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Context ID<input name="context_id" autocomplete="off" required></label>
+          <label>动作<input name="action" value="distill" autocomplete="off" required></label>
+          <label>目标<input name="target" value=".harness/specs/references/context.md" autocomplete="off"></label>
+          <label class="full">摘要<textarea name="summary" rows="3" spellcheck="false"></textarea></label>
+          <label class="full">原因<input name="reason" value="context lifecycle action" autocomplete="off"></label>
+          <button class="primary-button" type="submit">执行 Context 动作</button>
+          <p id="context-action-status" class="muted full" role="status"></p>
+        </form>
         <div id="context-lifecycle" class="stack"></div>
       </div>
       <div class="panel wide">
@@ -1585,16 +1656,18 @@ function renderContextLifecycle(contexts) {
     const items = (group.items ?? []).map((item) => {
       const lifecycle = (item.lifecycle ?? []).join(', ') || 'none';
       const stages = (item.stage_refs ?? []).join(', ') || 'all';
-      const events = ['loaded', 'injected', 'frozen'].map((name) => {
+      const events = ['loaded', 'injected', 'frozen', 'distilled', 'unloaded', 'promoted'].map((name) => {
         const event = item.events?.[name];
         return '<span class="badge ' + className(event ? 'published' : 'unknown') + '">' + name + (event ? ' #' + escapeHtml(event.seq) : '') + '</span>';
       }).join(' ');
       const hash = item.context_hash ? item.context_hash.slice(0, 12) : 'none';
       const path = item.path ?? item.source_path ?? 'no source path';
       const reason = item.reason ? ' 路 ' + escapeHtml(item.reason) : '';
-      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div><div>' + events + '</div></div>';
+      const targetLine = item.target_path ? '<div class="muted">promoted target ' + escapeHtml(item.target_path) + '</div>' : '';
+      const summaryLine = item.summary ? '<div class="muted">summary ' + escapeHtml(item.summary.slice(0, 160)) + '</div>' : '';
+      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div>' + summaryLine + targetLine + '<div>' + events + '</div></div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + ' 路 distilled ' + escapeHtml(group.distilled_count ?? 0) + ' 路 unloaded ' + escapeHtml(group.unloaded_count ?? 0) + ' 路 promoted ' + escapeHtml(group.promoted_count ?? 0) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
   }).join('');
 }
 
@@ -2234,6 +2307,42 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
     return;
   }
   status.textContent = '已记录 ' + result.record.evidence_id;
+  await load();
+});
+document.getElementById('context-action-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('context-action-status');
+  const data = new FormData(event.currentTarget);
+  const action = data.get('action') || 'distill';
+  const endpoints = {
+    distill: '/api/contexts/distill',
+    unload: '/api/contexts/unload',
+    promote: '/api/contexts/promote'
+  };
+  const endpoint = endpoints[action];
+  if (!endpoint) {
+    status.textContent = '未知 Context 动作：' + action;
+    return;
+  }
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    context_id: data.get('context_id'),
+    summary: data.get('summary') || undefined,
+    reason: data.get('reason') || '',
+    target: data.get('target') || undefined
+  };
+  status.textContent = '执行中';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Context 动作失败';
+    return;
+  }
+  status.textContent = '已执行 ' + action + '：' + result.context_id;
   await load();
 });
 document.getElementById('trace-pull-form').addEventListener('submit', async (event) => {

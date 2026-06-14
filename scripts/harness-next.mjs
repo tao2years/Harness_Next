@@ -22,6 +22,9 @@ import {
   validateRunById,
   recoverRun,
   executeRecovery,
+  distillContext,
+  unloadContext,
+  promoteContext,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
@@ -47,7 +50,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package'].includes(command)) {
+  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -195,6 +198,15 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--label') {
       parsed.label = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--context-id') {
+      parsed.contextId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--summary') {
+      parsed.summary = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--target') {
+      parsed.target = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--execute') {
       parsed.execute = true;
@@ -348,6 +360,34 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (command === 'advance') {
     return advanceRun({ root: args.root, runId: args.runId ?? 'latest' });
+  }
+  if (command === 'context' && args.subcommand === 'distill') {
+    return distillContext({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      contextId: args.contextId,
+      summary: args.summary ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'context' && args.subcommand === 'unload') {
+    return unloadContext({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      contextId: args.contextId,
+      reason: args.reason ?? '',
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'context' && args.subcommand === 'promote') {
+    return promoteContext({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      contextId: args.contextId,
+      target: args.target ?? null,
+      summary: args.summary ?? null,
+      actor: args.actor ?? 'cli'
+    });
   }
   if (command === 'evidence' && args.subcommand === 'command-result') {
     const stdout = args.stdoutFile

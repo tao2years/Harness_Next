@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Context 生命周期动作产品化
+
+更新时间：2026-06-14 16:26:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Context Lifecycle 从可观察事实推进到可操作控制能力，补齐 distill、unload、promote 三类动作。
+
+已完成：
+
+- Runtime 新增 `distillContext()`、`unloadContext()`、`promoteContext()`。
+- CLI 新增 `context distill`、`context unload`、`context promote`。
+- Workbench API 新增 `/api/contexts/distill`、`/api/contexts/unload`、`/api/contexts/promote`。
+- Workbench Context 面板新增动作表单。
+- Runtime 写入 `context.distilled`、`context.unloaded`、`context.promoted` 事件。
+- Runtime 写入 `.harness/runs/{run_id}/context/distilled|unloaded|promoted/{context_id}.json`。
+- Context promote 写入 `.harness/specs/references/{context_id}.md`。
+- Workbench snapshot 暴露 distilled / unloaded / promoted 计数、summary、target path 和事件引用。
+- 测试覆盖 Runtime action、Workbench API、snapshot 和 app shell。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-context-lifecycle-actions.md
+```
+
+下一步优先级：
+
+1. Context drift validation：对 source hash、frozen hash、distilled source hash 和 promoted target 做漂移校验。
+2. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery / Context。
+3. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新增量：Workbench 契约治理与 PackageLock 差异预览
 
 更新时间：2026-06-14 17:00:00 +08:00
@@ -28,7 +60,7 @@ docs/trace/2026-06-14-workbench-contract-policy-diff.md
 下一步优先级：
 
 1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
-2. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
+2. Context drift validation：校验 source、frozen、distilled 和 promoted target 漂移。
 3. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 

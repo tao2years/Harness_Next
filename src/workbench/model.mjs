@@ -614,8 +614,11 @@ async function readContexts(harnessRoot) {
     const events = await readRunEvents(runDir);
     const contextEvents = events.filter((event) => event.type?.startsWith('context.'));
     const frozenFiles = await readJsonFiles(join(runDir, 'context', 'frozen'));
-    const items = summarizeContextItems(plan, contextEvents, frozenFiles);
-    if (!plan && contextEvents.length === 0 && frozenFiles.length === 0) {
+    const distilledFiles = await readJsonFiles(join(runDir, 'context', 'distilled'));
+    const unloadedFiles = await readJsonFiles(join(runDir, 'context', 'unloaded'));
+    const promotedFiles = await readJsonFiles(join(runDir, 'context', 'promoted'));
+    const items = summarizeContextItems(plan, contextEvents, { frozenFiles, distilledFiles, unloadedFiles, promotedFiles });
+    if (!plan && contextEvents.length === 0 && frozenFiles.length === 0 && distilledFiles.length === 0 && unloadedFiles.length === 0 && promotedFiles.length === 0) {
       continue;
     }
     contexts.push({
@@ -625,6 +628,9 @@ async function readContexts(harnessRoot) {
       loaded_count: contextEvents.filter((event) => event.type === 'context.loaded').length,
       injected_count: contextEvents.filter((event) => event.type === 'context.injected').length,
       frozen_count: contextEvents.filter((event) => event.type === 'context.frozen').length,
+      distilled_count: contextEvents.filter((event) => event.type === 'context.distilled').length,
+      unloaded_count: contextEvents.filter((event) => event.type === 'context.unloaded').length,
+      promoted_count: contextEvents.filter((event) => event.type === 'context.promoted').length,
       missing_count: items.filter((item) => item.status === 'missing_optional_source').length,
       items
     });
@@ -632,7 +638,7 @@ async function readContexts(harnessRoot) {
   return contexts.sort((a, b) => a.run_id.localeCompare(b.run_id));
 }
 
-function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
+function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], distilledFiles = [], unloadedFiles = [], promotedFiles = [] } = {}) {
   const byId = new Map();
   for (const item of plan?.items ?? []) {
     byId.set(item.context_id, {
@@ -647,12 +653,16 @@ function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
       source_path: null,
       frozen_path: null,
       frozen_at: null,
+      distilled_path: null,
+      distilled_at: null,
+      summary: null,
+      unloaded_path: null,
+      unloaded_at: null,
+      promoted_path: null,
+      promoted_at: null,
+      target_path: null,
       reason: null,
-      events: {
-        loaded: null,
-        injected: null,
-        frozen: null
-      }
+      events: emptyContextEvents()
     });
   }
   for (const event of contextEvents) {
@@ -673,12 +683,16 @@ function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
         source_path: null,
         frozen_path: null,
         frozen_at: null,
+        distilled_path: null,
+        distilled_at: null,
+        summary: null,
+        unloaded_path: null,
+        unloaded_at: null,
+        promoted_path: null,
+        promoted_at: null,
+        target_path: null,
         reason: null,
-        events: {
-          loaded: null,
-          injected: null,
-          frozen: null
-        }
+        events: emptyContextEvents()
       });
     }
     const summary = byId.get(contextId);
@@ -702,6 +716,25 @@ function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
       summary.reason = event.result?.reason ?? summary.reason;
       summary.events.frozen = summarizeContextEvent(event);
     }
+    if (event.type === 'context.distilled') {
+      summary.status = 'distilled';
+      summary.context_hash = event.result?.source_hash ?? summary.context_hash;
+      summary.distilled_path = event.result?.distilled_path ?? summary.distilled_path;
+      summary.events.distilled = summarizeContextEvent(event);
+    }
+    if (event.type === 'context.unloaded') {
+      summary.status = 'unloaded';
+      summary.reason = event.result?.reason ?? summary.reason;
+      summary.unloaded_path = event.result?.unloaded_path ?? summary.unloaded_path;
+      summary.events.unloaded = summarizeContextEvent(event);
+    }
+    if (event.type === 'context.promoted') {
+      summary.status = 'promoted';
+      summary.context_hash = event.result?.source_hash ?? summary.context_hash;
+      summary.target_path = event.result?.target_path ?? summary.target_path;
+      summary.promoted_path = event.result?.promotion_path ?? summary.promoted_path;
+      summary.events.promoted = summarizeContextEvent(event);
+    }
   }
   for (const frozen of frozenFiles) {
     if (!frozen.context_id) {
@@ -719,12 +752,16 @@ function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
       source_path: null,
       frozen_path: null,
       frozen_at: null,
+      distilled_path: null,
+      distilled_at: null,
+      summary: null,
+      unloaded_path: null,
+      unloaded_at: null,
+      promoted_path: null,
+      promoted_at: null,
+      target_path: null,
       reason: null,
-      events: {
-        loaded: null,
-        injected: null,
-        frozen: null
-      }
+      events: emptyContextEvents()
     };
     summary.source = frozen.source ?? summary.source;
     summary.status = frozen.status ?? summary.status;
@@ -734,7 +771,80 @@ function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
     summary.reason = frozen.reason ?? summary.reason;
     byId.set(frozen.context_id, summary);
   }
+  for (const distilled of distilledFiles) {
+    if (!distilled.context_id) {
+      continue;
+    }
+    const summary = ensureContextSummary(byId, distilled.context_id);
+    summary.status = summary.status === 'promoted' || summary.status === 'unloaded' ? summary.status : 'distilled';
+    summary.context_hash = distilled.source_hash ?? summary.context_hash;
+    summary.distilled_path = distilled.distilled_path ?? summary.distilled_path;
+    summary.distilled_at = distilled.distilled_at ?? summary.distilled_at;
+    summary.summary = distilled.summary ?? summary.summary;
+  }
+  for (const unloaded of unloadedFiles) {
+    if (!unloaded.context_id) {
+      continue;
+    }
+    const summary = ensureContextSummary(byId, unloaded.context_id);
+    summary.status = summary.status === 'promoted' ? summary.status : 'unloaded';
+    summary.unloaded_path = unloaded.unloaded_path ?? summary.unloaded_path;
+    summary.unloaded_at = unloaded.unloaded_at ?? summary.unloaded_at;
+    summary.reason = unloaded.reason ?? summary.reason;
+  }
+  for (const promoted of promotedFiles) {
+    if (!promoted.context_id) {
+      continue;
+    }
+    const summary = ensureContextSummary(byId, promoted.context_id);
+    summary.status = 'promoted';
+    summary.context_hash = promoted.source_hash ?? summary.context_hash;
+    summary.promoted_path = promoted.promotion_path ?? summary.promoted_path;
+    summary.promoted_at = promoted.promoted_at ?? summary.promoted_at;
+    summary.target_path = promoted.target_path ?? summary.target_path;
+    summary.summary = promoted.summary ?? summary.summary;
+  }
   return Array.from(byId.values()).sort((a, b) => a.context_id.localeCompare(b.context_id));
+}
+
+function ensureContextSummary(byId, contextId) {
+  if (!byId.has(contextId)) {
+    byId.set(contextId, {
+      context_id: contextId,
+      source: 'unknown',
+      path: null,
+      required: false,
+      lifecycle: [],
+      stage_refs: [],
+      status: 'observed',
+      context_hash: null,
+      source_path: null,
+      frozen_path: null,
+      frozen_at: null,
+      distilled_path: null,
+      distilled_at: null,
+      summary: null,
+      unloaded_path: null,
+      unloaded_at: null,
+      promoted_path: null,
+      promoted_at: null,
+      target_path: null,
+      reason: null,
+      events: emptyContextEvents()
+    });
+  }
+  return byId.get(contextId);
+}
+
+function emptyContextEvents() {
+  return {
+    loaded: null,
+    injected: null,
+    frozen: null,
+    distilled: null,
+    unloaded: null,
+    promoted: null
+  };
 }
 
 function summarizeContextEvent(event) {

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import {
   compilePackage,
   createInstance,
+  distillContext,
   startRun,
   statusRun,
   validateRunById
@@ -275,6 +276,85 @@ test('startRun materializes context lifecycle plan as runtime facts', async () =
   assert.equal(events.some((event) => event.type === 'context.frozen' && event.result.context_hash === frozen.context_hash), true);
   assert.equal(frozen.status, 'frozen');
   assert.match(frozen.context_hash, /^[a-f0-9]{64}$/);
+});
+
+test('context lifecycle actions distill unload and promote context facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-context-actions-'));
+  await mkdir(join(root, 'docs'), { recursive: true });
+  await writeFile(join(root, 'docs', 'design.md'), '# Design\n\nContext facts for promotion.\n', 'utf8');
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      ...SPEC,
+      package_id: 'context-actions',
+      context: {
+        items: [
+          {
+            context_id: 'design-doc',
+            source: 'repo_file',
+            path: 'docs/design.md',
+            required: true,
+            lifecycle: ['load', 'inject', 'distill', 'unload', 'freeze', 'promote'],
+            stage_refs: ['design']
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'context lifecycle actions'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-context-actions',
+    request: 'context lifecycle actions',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const distilled = await distillContext({
+    root,
+    runId: 'run-context-actions',
+    contextId: 'design-doc',
+    summary: 'Promoted design context summary.'
+  });
+  const unloaded = await runCli([
+    'context',
+    'unload',
+    '--root',
+    root,
+    '--run-id',
+    'run-context-actions',
+    '--context-id',
+    'design-doc',
+    '--reason',
+    'stage context budget closed'
+  ]);
+  const promoted = await runCli([
+    'context',
+    'promote',
+    '--root',
+    root,
+    '--run-id',
+    'run-context-actions',
+    '--context-id',
+    'design-doc',
+    '--target',
+    '.harness/specs/references/design-doc.md'
+  ]);
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-doc.md'), 'utf8');
+
+  assert.equal(distilled.status, 'distilled');
+  assert.match(distilled.source_hash, /^[a-f0-9]{64}$/);
+  assert.equal(unloaded.status, 'unloaded');
+  assert.equal(promoted.status, 'promoted');
+  assert.match(promotedMarkdown, /Promoted design context summary/);
+  assert.equal(events.some((event) => event.type === 'context.distilled' && event.result.context_id === 'design-doc'), true);
+  assert.equal(events.some((event) => event.type === 'context.unloaded' && event.result.reason === 'stage context budget closed'), true);
+  assert.equal(events.some((event) => event.type === 'context.promoted' && event.result.target_path.endsWith('design-doc.md')), true);
 });
 
 test('validateRunById uses evidence_contract gates when top-level gates are absent', async () => {

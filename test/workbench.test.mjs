@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { compilePackage } from '../src/runtime/kernel.mjs';
+import { compilePackage, startRun } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 import { buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
 import { createWorkbenchServer } from '../src/workbench/server.mjs';
@@ -181,6 +181,10 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
     assert.match(app, /id="context-lifecycle"/);
+    assert.match(app, /id="context-action-form"/);
+    assert.match(appScript, /api\/contexts\/distill/);
+    assert.match(appScript, /api\/contexts\/unload/);
+    assert.match(appScript, /api\/contexts\/promote/);
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /Instance Policy Violations/);
@@ -213,6 +217,112 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.deepEqual(snapshot.changes, []);
     assert.deepEqual(snapshot.evolution.candidates, []);
     assert.deepEqual(snapshot.traces, []);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench context lifecycle actions distill unload and promote run context', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-context-actions-'));
+  await mkdir(join(root, 'docs'), { recursive: true });
+  await writeFile(join(root, 'docs', 'design.md'), '# Design\n\nWorkbench context action source.\n', 'utf8');
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-context-actions',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [{ stage_id: 'design', title: '设计', gates: [], capabilities: [] }],
+      gates: [],
+      capability_bindings: [],
+      context: {
+        items: [
+          {
+            context_id: 'design-context',
+            source: 'repo_file',
+            path: 'docs/design.md',
+            required: true,
+            lifecycle: ['load', 'inject', 'distill', 'unload', 'freeze', 'promote'],
+            stage_refs: ['design']
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const install = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-context-actions',
+    '--version',
+    'latest',
+    '--request',
+    'install context action package'
+  ]);
+  await startRun({
+    root,
+    runId: 'run-workbench-context-actions',
+    request: 'context action run',
+    instanceLockPath: install.instanceLockPath
+  });
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const distillResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/distill`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        context_id: 'design-context',
+        summary: 'Workbench promoted context summary.'
+      })
+    });
+    const unloadResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/unload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        context_id: 'design-context',
+        reason: 'context action verified'
+      })
+    });
+    const promoteResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/promote`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        context_id: 'design-context',
+        target: '.harness/specs/references/design-context.md'
+      })
+    });
+    const distilled = await distillResponse.json();
+    const unloaded = await unloadResponse.json();
+    const promoted = await promoteResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-context.md'), 'utf8');
+    const context = snapshot.contexts[0];
+    const item = context.items[0];
+
+    assert.equal(distillResponse.status, 200);
+    assert.equal(unloadResponse.status, 200);
+    assert.equal(promoteResponse.status, 200);
+    assert.equal(distilled.status, 'distilled');
+    assert.equal(unloaded.status, 'unloaded');
+    assert.equal(promoted.status, 'promoted');
+    assert.match(promotedMarkdown, /Workbench promoted context summary/);
+    assert.equal(context.distilled_count, 1);
+    assert.equal(context.unloaded_count, 1);
+    assert.equal(context.promoted_count, 1);
+    assert.equal(item.status, 'promoted');
+    assert.equal(item.summary, 'Workbench promoted context summary.');
+    assert.equal(item.reason, 'context action verified');
+    assert.equal(item.events.distilled.type, 'context.distilled');
+    assert.equal(item.events.unloaded.type, 'context.unloaded');
+    assert.equal(item.events.promoted.type, 'context.promoted');
   } finally {
     await close(server);
   }

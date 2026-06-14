@@ -23,6 +23,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - Workbench 页面新增“Context 生命周期”面板。
 - 面板按 Run 展示 item count、loaded count、injected count、frozen count。
 - 面板按 context item 展示生命周期事件序号、状态、来源路径、stage refs 和 hash 摘要。
+- 后续追踪 `docs/trace/2026-06-14-context-lifecycle-actions.md` 已补充 distill / unload / promote Runtime API、CLI、Workbench API 和操作面。
 
 ## 数据边界
 
@@ -52,7 +53,7 @@ node --test test\workbench.test.mjs --test-name-pattern "snapshot summarizes|ser
 
 ## 后续延伸
 
-- 增加 context distill / unload / promote API。
 - 增加 context drift validation。
 - 将 Context 控制面与 Governance / Audit 面板联动。
 - 将 context hash 与 Evidence / Trace / Recovery 详情建立跳转关系。
+- 将 promoted context 进入规则库和团队偏好库的治理流程。
