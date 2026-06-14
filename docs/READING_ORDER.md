@@ -3,27 +3,28 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-14-template-parameters-versioning.md`
-3. `docs/trace/2026-06-14-instance-wizard.md`
-4. `docs/trace/2026-06-14-template-center-instantiation.md`
-5. `docs/trace/2026-06-14-provider-trust-bundle.md`
-6. `docs/trace/2026-06-14-anchor-receipt-verification.md`
-7. `docs/trace/2026-06-14-remote-anchor-provider.md`
-8. `docs/trace/2026-06-14-governance-report-anchor.md`
-9. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
-10. `docs/trace/2026-06-14-contract-review-explainability.md`
-11. `docs/trace/2026-06-14-contract-publication-governance-review.md`
-12. `docs/trace/2026-06-14-governance-audit-drilldown.md`
-13. `docs/trace/2026-06-14-promoted-context-governance.md`
-14. `docs/trace/2026-06-14-governance-audit-report.md`
-15. `docs/trace/2026-06-14-context-drift-validation.md`
-16. `docs/trace/2026-06-14-context-lifecycle-actions.md`
-17. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
-18. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
-19. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
-20. `docs/trace/2026-06-14-workbench-governance-audit.md`
-21. `docs/review/2026-06-14-product-completion-gap-matrix.md`
-22. `docs/design/harness-next-product-architecture.md`
+2. `docs/trace/2026-06-14-template-registry-channel.md`
+3. `docs/trace/2026-06-14-template-parameters-versioning.md`
+4. `docs/trace/2026-06-14-instance-wizard.md`
+5. `docs/trace/2026-06-14-template-center-instantiation.md`
+6. `docs/trace/2026-06-14-provider-trust-bundle.md`
+7. `docs/trace/2026-06-14-anchor-receipt-verification.md`
+8. `docs/trace/2026-06-14-remote-anchor-provider.md`
+9. `docs/trace/2026-06-14-governance-report-anchor.md`
+10. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
+11. `docs/trace/2026-06-14-contract-review-explainability.md`
+12. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+13. `docs/trace/2026-06-14-governance-audit-drilldown.md`
+14. `docs/trace/2026-06-14-promoted-context-governance.md`
+15. `docs/trace/2026-06-14-governance-audit-report.md`
+16. `docs/trace/2026-06-14-context-drift-validation.md`
+17. `docs/trace/2026-06-14-context-lifecycle-actions.md`
+18. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
+19. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+20. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+21. `docs/trace/2026-06-14-workbench-governance-audit.md`
+22. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+23. `docs/design/harness-next-product-architecture.md`
 
 ## 核心路径
 
@@ -81,6 +82,7 @@
 44. `docs/trace/2026-06-14-template-center-instantiation.md`
 45. `docs/trace/2026-06-14-instance-wizard.md`
 46. `docs/trace/2026-06-14-template-parameters-versioning.md`
+47. `docs/trace/2026-06-14-template-registry-channel.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`

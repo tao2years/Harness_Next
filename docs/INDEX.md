@@ -4,11 +4,13 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
-2. `docs/trace/2026-06-14-template-parameters-versioning.md`
+2. `docs/trace/2026-06-14-template-registry-channel.md`
+   Template Registry、模板发布通道、版本签名、channel 解析和 requested/resolved 实例化记录。
+3. `docs/trace/2026-06-14-template-parameters-versioning.md`
    Template Parameters、模板版本、参数 schema、变量替换、参数 hash 和 Workbench/CLI 参数入口记录。
-3. `docs/trace/2026-06-14-instance-wizard.md`
+4. `docs/trace/2026-06-14-instance-wizard.md`
    Instance Wizard、change workspace 到 InstanceLock、`source_ref`、`wizard.json` 和 Workbench 实例向导记录。
-4. `docs/trace/2026-06-14-template-center-instantiation.md`
+5. `docs/trace/2026-06-14-template-center-instantiation.md`
    Template Center、工作区模板、模板实例化、`template.instantiation.json` 和 Workbench 模板中心记录。
 4. `docs/trace/2026-06-14-provider-trust-bundle.md`
    Provider Trust Bundle、`.harness/governance/anchor-providers.json`、`trust provider-add`、provider trusted / untrusted finding 和 coverage 记录。

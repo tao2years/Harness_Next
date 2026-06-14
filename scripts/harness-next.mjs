@@ -7,6 +7,8 @@ import {
   compilePackage,
   listTemplates,
   createTemplate,
+  publishTemplate,
+  resolveTemplate,
   instantiateTemplate,
   publishPackage,
   resolvePackage,
@@ -380,10 +382,27 @@ export async function runCli(argv = process.argv.slice(2)) {
       actor: args.actor ?? 'cli'
     });
   }
+  if (command === 'template' && args.subcommand === 'publish') {
+    return publishTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      channel: args.channel ?? 'latest',
+      source: args.source ?? 'cli',
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'template' && args.subcommand === 'resolve') {
+    return resolveTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      version: args.templateVersion ?? args.version ?? 'latest'
+    });
+  }
   if (command === 'template' && args.subcommand === 'instantiate') {
     return instantiateTemplate({
       root: args.root,
       templateId: args.templateId,
+      templateVersion: args.templateVersion ?? null,
       changeId: args.changeId,
       packageId: args.packageId ?? null,
       version: args.version ?? '1.0.0',

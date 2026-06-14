@@ -12,6 +12,8 @@ import {
   createInstance,
   createInstanceWizard,
   createTemplate,
+  publishTemplate,
+  resolveTemplate,
   instantiateTemplate,
   startRun,
   statusRun,
@@ -304,6 +306,71 @@ test('template instantiation resolves versioned parameters into package specs', 
   assert.equal(instantiation.parameters.values.test_command, 'pnpm test');
   assert.equal(instantiation.parameters.values.trace_required, true);
   assert.equal(instantiated.parameter_hash, instantiation.parameters.parameter_hash);
+});
+
+test('template registry publishes resolves and instantiates channel versions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-template-registry-'));
+  const spec = {
+    package_id: 'registry-template-flow',
+    version: '1.0.0',
+    entry_stage: 'implementation',
+    stages: [{ stage_id: 'implementation', gates: ['tests'], capabilities: ['bash_command'] }],
+    gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: '{{test_command}}' }] }],
+    capability_bindings: [
+      { capability_id: 'bash_command', adapter_id: 'codeagentcli', operation: 'execute', enforceability: 'enforced' }
+    ],
+    policy: {
+      rules: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }]
+    }
+  };
+  await createTemplate({
+    root,
+    templateId: 'registry-template',
+    templateVersion: '1.2.0',
+    name: 'Registry Template',
+    parameterSchema: {
+      schema_version: 1,
+      fields: [{ name: 'test_command', type: 'string', required: true, default: 'npm test' }]
+    },
+    spec
+  });
+  const published = await publishTemplate({
+    root,
+    templateId: 'registry-template',
+    channel: 'latest',
+    source: 'test',
+    actor: 'architect'
+  });
+  const resolved = await resolveTemplate({
+    root,
+    templateId: 'registry-template',
+    version: 'latest'
+  });
+  const instantiated = await instantiateTemplate({
+    root,
+    templateId: 'registry-template',
+    templateVersion: 'latest',
+    changeId: 'us-012-template-registry',
+    packageId: 'registry-template-package',
+    parameters: { test_command: 'npm run verify' }
+  });
+  const specJson = JSON.parse(await readFile(join(root, '.harness', 'changes', instantiated.change_id, 'package.spec.json'), 'utf8'));
+  const change = JSON.parse(await readFile(join(root, '.harness', 'changes', instantiated.change_id, 'change.json'), 'utf8'));
+  const record = JSON.parse(await readFile(published.registry_record_path, 'utf8'));
+
+  assert.equal(published.status, 'template_published');
+  assert.equal(published.template_version, '1.2.0');
+  assert.equal(resolved.source, 'registry');
+  assert.equal(resolved.requested_version, 'latest');
+  assert.equal(resolved.resolved_version, '1.2.0');
+  assert.equal(resolved.channel, 'latest');
+  assert.equal(record.signature.status, 'signed');
+  assert.equal(specJson.gates[0].required_evidence[0].subject, 'npm run verify');
+  assert.equal(specJson.metadata.template_version, '1.2.0');
+  assert.equal(change.template_ref.source, 'registry');
+  assert.equal(change.template_ref.requested_version, 'latest');
+  assert.equal(change.template_ref.resolved_version, '1.2.0');
+  assert.equal(change.template_ref.channel, 'latest');
 });
 
 test('startRun writes events, checkpoint and readable status projection', async () => {

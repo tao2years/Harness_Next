@@ -1,5 +1,51 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Template Registry 与发布通道
+
+更新时间：2026-06-14 21:57:33 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把模板从工作区草稿推进为可治理发布对象，使模板可以发布到 registry、通过 channel 解析，并在实例化 change workspace 时保留 requested/resolved 版本事实。
+
+已完成：
+
+- 新增 `.harness/registry/templates/{template_id}/versions/{template_version}.json`。
+- 新增 `.harness/registry/templates/{template_id}/channels/{channel}.json`。
+- Runtime 新增 `publishTemplate()`。
+- Runtime 新增 `resolveTemplate()`。
+- Runtime `instantiateTemplate()` 支持 `templateVersion`，可以传版本号或 channel。
+- 模板版本记录使用本地 registry 签名。
+- 同一 `template_id@template_version` 不可用不同 hash 覆盖。
+- 模板发布会写入 `registry/events.jsonl` 的 `template.published` 事件。
+- `listTemplates()` 合并 registry 摘要，workspace 同名模板也会保留 registry latest/version_count。
+- `change.json` 与 `template.instantiation.json` 写入 requested/resolved/channel/registry_record_path。
+- CLI 新增 `template publish` 和 `template resolve`。
+- CLI `template instantiate` 支持 `--template-version latest|stable|<version>`。
+- Workbench 新增模板发布 API、解析 API、发布表单、实例化版本/channel 输入和 registry 摘要显示。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-template-registry-channel.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs scripts\harness-next.mjs src\workbench\server.mjs src\workbench\model.mjs
+node --test test\kernel.test.mjs
+node --test test\codeagentcli.test.mjs
+node --test test\workbench.test.mjs
+```
+
+下一步优先级：
+
+1. 模板治理操作：promote、rollback、deprecate 和 channel 历史。
+2. 模板发布前审查：参数 schema、证据契约、policy coverage 和实例化预检。
+3. 模板 registry 审计视图：版本历史、签名、channel、复用次数和失败模式。
+4. Evolution 回灌模板改进。
+5. 参数 schema 驱动的 Workbench 自动表单。
+
 ## 最新增量：Template Parameters 与模板版本化
 
 更新时间：2026-06-14 21:35:56 +08:00

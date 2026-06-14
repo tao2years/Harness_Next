@@ -513,12 +513,128 @@ export async function listTemplates({ root }) {
     }
   }
   const byId = new Map(BUILTIN_TEMPLATES.map((template) => [template.template_id, summarizeTemplateRecord(materializeTemplateRecord(template), 'builtin')]));
+  for (const template of await listRegistryTemplateSummaries(root)) {
+    byId.set(template.template_id, template);
+  }
   for (const template of persisted) {
+    const existing = byId.get(template.template_id);
+    if (existing?.registry) {
+      template.registry = existing.registry;
+    }
     byId.set(template.template_id, template);
   }
   return {
     schema_version: 1,
     templates: Array.from(byId.values()).sort((a, b) => a.template_id.localeCompare(b.template_id))
+  };
+}
+
+export async function publishTemplate({
+  root,
+  templateId,
+  channel = 'latest',
+  source = 'manual',
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const channelId = safeIdSegment(channel, 'template channel');
+  const template = materializeTemplateRecord(await readTemplateRecord(root, safeTemplateId));
+  const templateVersion = safeIdSegment(template.template_version ?? '1.0.0', 'template version');
+  const templateDir = join(harnessPath(root), 'registry', 'templates', safeTemplateId);
+  const versionsDir = join(templateDir, 'versions');
+  const channelsDir = join(templateDir, 'channels');
+  const recordPath = join(versionsDir, `${templateVersion}.json`);
+  const existing = await readJsonFile(recordPath, null);
+  if (existing && existing.template_hash !== template.template_hash) {
+    throw new Error(
+      `Template version is immutable: ${safeTemplateId}@${templateVersion} already has template_hash ${existing.template_hash}`
+    );
+  }
+  const currentChannel = await readJsonFile(join(channelsDir, `${channelId}.json`), null);
+  if (existing && currentChannel && currentChannel.template_version !== templateVersion) {
+    throw new Error(
+      `Use template promote to move channel ${channelId} from ${currentChannel.template_version} to previously published version ${templateVersion}`
+    );
+  }
+  const publishedAt = new Date().toISOString();
+  const record =
+    existing ?? {
+      ...template,
+      source: 'registry',
+      status: 'published',
+      published_at: publishedAt,
+      published_by: actor,
+      published_source: {
+        kind: source,
+        path: template.source === 'workspace' ? templatePath(root, safeTemplateId) : null,
+        source: template.source ?? 'workspace'
+      },
+      signature: {
+        status: 'unsigned'
+      }
+    };
+  const signedRecord = signRegistryRecord(record);
+  await writeJsonFile(recordPath, signedRecord);
+  const channelRecord = {
+    schema_version: 1,
+    template_id: safeTemplateId,
+    channel: channelId,
+    template_version: templateVersion,
+    template_hash: signedRecord.template_hash,
+    registry_record_path: recordPath,
+    updated_by: actor,
+    updated_at: publishedAt
+  };
+  await writeJsonFile(join(channelsDir, `${channelId}.json`), channelRecord);
+  await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
+    type: 'template.published',
+    actor: { actor_id: actor, actor_type: 'agent' },
+    template_id: safeTemplateId,
+    template_version: templateVersion,
+    template_hash: signedRecord.template_hash,
+    channel: channelId,
+    source,
+    published_at: publishedAt
+  });
+  return {
+    status: 'template_published',
+    template_id: safeTemplateId,
+    template_version: templateVersion,
+    template_hash: signedRecord.template_hash,
+    channel: channelId,
+    registry_record_path: recordPath
+  };
+}
+
+export async function resolveTemplate({
+  root,
+  templateId,
+  version = 'latest'
+}) {
+  await initWorkspace({ root });
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const requested = safeIdSegment(version, 'template version or channel');
+  const resolved = await resolveTemplateRecordFromRegistry(root, safeTemplateId, requested, { required: false });
+  if (resolved) {
+    return {
+      ...resolved.record,
+      requested_version: requested,
+      resolved_version: resolved.version,
+      channel: resolved.channel,
+      registry_record_path: resolved.recordPath
+    };
+  }
+  const fallback = await readTemplateRecord(root, safeTemplateId);
+  if ((fallback.template_version ?? '1.0.0') !== requested) {
+    throw new Error(`Template not found in registry: ${safeTemplateId}@${requested}`);
+  }
+  return {
+    ...fallback,
+    requested_version: requested,
+    resolved_version: fallback.template_version ?? '1.0.0',
+    channel: null,
+    registry_record_path: null
   };
 }
 
@@ -583,6 +699,7 @@ export async function createTemplate({
 export async function instantiateTemplate({
   root,
   templateId,
+  templateVersion = null,
   changeId,
   packageId = null,
   version = '1.0.0',
@@ -592,7 +709,7 @@ export async function instantiateTemplate({
   actor = 'cli'
 }) {
   await initWorkspace({ root });
-  const template = await readTemplateRecord(root, templateId);
+  const template = await readTemplateRecord(root, templateId, templateVersion);
   const safeChangeId = safeIdSegment(changeId, 'change id');
   if (safeChangeId.toLowerCase() === 'archive') {
     throw new Error('Invalid reserved change id: archive');
@@ -636,6 +753,10 @@ export async function instantiateTemplate({
       template_version: template.template_version ?? '1.0.0',
       template_hash: template.template_hash ?? null,
       source: template.source ?? 'workspace',
+      requested_version: template.requested_version ?? templateVersion ?? template.template_version ?? '1.0.0',
+      resolved_version: template.resolved_version ?? template.template_version ?? '1.0.0',
+      channel: template.channel ?? null,
+      registry_record_path: template.registry_record_path ?? null,
       parameter_hash: resolvedParameters.parameter_hash
     },
     status: 'draft',
@@ -662,6 +783,10 @@ export async function instantiateTemplate({
       template_version: template.template_version ?? '1.0.0',
       template_hash: template.template_hash ?? null,
       source: template.source ?? 'workspace',
+      requested_version: template.requested_version ?? templateVersion ?? template.template_version ?? '1.0.0',
+      resolved_version: template.resolved_version ?? template.template_version ?? '1.0.0',
+      channel: template.channel ?? null,
+      registry_record_path: template.registry_record_path ?? null,
       parameter_hash: resolvedParameters.parameter_hash
     },
     parameters: resolvedParameters,
@@ -684,6 +809,9 @@ export async function instantiateTemplate({
     change_id: safeChangeId,
     template_id: template.template_id,
     template_version: template.template_version ?? '1.0.0',
+    template_source: template.source ?? 'workspace',
+    requested_template_version: template.requested_version ?? templateVersion ?? template.template_version ?? '1.0.0',
+    resolved_template_version: template.resolved_version ?? template.template_version ?? '1.0.0',
     parameter_hash: resolvedParameters.parameter_hash,
     package_id: safePackageId,
     version: safeVersion,
@@ -4658,12 +4786,44 @@ function packagePinPath(root, scope, packageId) {
   return join(harnessPath(root), 'registry', 'pins', ...scope.split('/'), `${packageId}.json`);
 }
 
+function templateVersionPath(root, templateId, version) {
+  return join(harnessPath(root), 'registry', 'templates', templateId, 'versions', `${version}.json`);
+}
+
+function templateChannelPath(root, templateId, channel) {
+  return join(harnessPath(root), 'registry', 'templates', templateId, 'channels', `${channel}.json`);
+}
+
 function templatePath(root, templateId) {
   return join(harnessPath(root), 'templates', safeIdSegment(templateId, 'template id'), 'template.json');
 }
 
-async function readTemplateRecord(root, templateId) {
+async function readTemplateRecord(root, templateId, versionOrChannel = null) {
   const safeTemplateId = safeIdSegment(templateId, 'template id');
+  if (versionOrChannel) {
+    const requested = safeIdSegment(versionOrChannel, 'template version or channel');
+    const resolved = await resolveTemplateRecordFromRegistry(root, safeTemplateId, requested, { required: false });
+    if (resolved) {
+      return {
+        ...resolved.record,
+        requested_version: requested,
+        resolved_version: resolved.version,
+        channel: resolved.channel,
+        registry_record_path: resolved.recordPath
+      };
+    }
+    const fallback = await readTemplateRecord(root, safeTemplateId, null);
+    if ((fallback.template_version ?? '1.0.0') === requested) {
+      return {
+        ...fallback,
+        requested_version: requested,
+        resolved_version: fallback.template_version ?? '1.0.0',
+        channel: null,
+        registry_record_path: null
+      };
+    }
+    throw new Error(`Harness template not found: ${safeTemplateId}@${requested}`);
+  }
   const persisted = await readJsonFile(templatePath(root, safeTemplateId), null);
   if (persisted) {
     return persisted;
@@ -4673,6 +4833,75 @@ async function readTemplateRecord(root, templateId) {
     return materializeTemplateRecord(builtin);
   }
   throw new Error(`Harness template not found: ${safeTemplateId}`);
+}
+
+async function resolveTemplateRecordFromRegistry(root, templateId, versionOrChannel, { required = true } = {}) {
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const requested = safeIdSegment(versionOrChannel, 'template version or channel');
+  const templateDir = join(harnessPath(root), 'registry', 'templates', safeTemplateId);
+  let resolvedVersion = requested;
+  let channel = null;
+  const channelRecord = await readJsonFile(join(templateDir, 'channels', `${requested}.json`), null);
+  if (channelRecord) {
+    channel = requested;
+    resolvedVersion = channelRecord.template_version;
+  }
+  const recordPath = templateVersionPath(root, safeTemplateId, resolvedVersion);
+  const record = await readJsonFile(recordPath, null);
+  if (!record) {
+    if (!required) {
+      return null;
+    }
+    throw new Error(`Template not found in registry: ${safeTemplateId}@${requested}`);
+  }
+  assertRegistryRecordSignature(record);
+  return {
+    templateId: safeTemplateId,
+    requested,
+    version: resolvedVersion,
+    channel,
+    recordPath,
+    record
+  };
+}
+
+async function listRegistryTemplateSummaries(root) {
+  const registryRoot = join(harnessPath(root), 'registry', 'templates');
+  const templateIds = await listDirNames(registryRoot);
+  const summaries = [];
+  for (const templateId of templateIds) {
+    const versionsDir = join(registryRoot, templateId, 'versions');
+    const channelDir = join(registryRoot, templateId, 'channels');
+    const versionFiles = (await listFileNames(versionsDir)).filter((name) => name.endsWith('.json'));
+    const versions = [];
+    for (const fileName of versionFiles) {
+      const record = await readJsonFile(join(versionsDir, fileName), null);
+      if (!record) {
+        continue;
+      }
+      versions.push({
+        template_version: record.template_version,
+        template_hash: record.template_hash,
+        status: record.status ?? 'published'
+      });
+    }
+    const latest = await readJsonFile(join(channelDir, 'latest.json'), null);
+    const latestRecord = latest
+      ? await readJsonFile(templateVersionPath(root, templateId, latest.template_version), null)
+      : null;
+    const selected = latestRecord ?? (versions.length > 0 ? await readJsonFile(join(versionsDir, `${versions.sort((a, b) => a.template_version.localeCompare(b.template_version)).at(-1).template_version}.json`), null) : null);
+    if (selected) {
+      summaries.push({
+        ...summarizeTemplateRecord(selected, 'registry'),
+        registry: {
+          latest: latest?.template_version ?? null,
+          version_count: versions.length,
+          versions: versions.sort((a, b) => a.template_version.localeCompare(b.template_version))
+        }
+      });
+    }
+  }
+  return summaries;
 }
 
 function materializeTemplateRecord(template) {
@@ -5339,8 +5568,9 @@ function signRegistryRecord(record) {
 }
 
 function assertRegistryRecordSignature(record) {
+  const label = registryRecordLabel(record);
   if (record.signature?.status !== 'signed') {
-    throw new Error(`Registry record is not signed: ${record.package_id}@${record.version}`);
+    throw new Error(`Registry record is not signed: ${label}`);
   }
   if (record.signature.algorithm !== 'sha256-local') {
     throw new Error(`Unsupported registry signature algorithm: ${record.signature.algorithm}`);
@@ -5349,7 +5579,7 @@ function assertRegistryRecordSignature(record) {
   delete body.signature;
   const payloadHash = sha256Hex(body);
   if (record.signature.payload_hash !== payloadHash) {
-    throw new Error(`Registry record signature payload mismatch: ${record.package_id}@${record.version}`);
+    throw new Error(`Registry record signature payload mismatch: ${label}`);
   }
   const expectedSignatureHash = sha256Hex({
     algorithm: record.signature.algorithm,
@@ -5357,8 +5587,18 @@ function assertRegistryRecordSignature(record) {
     signer: record.signature.signer
   });
   if (record.signature.signature_hash !== expectedSignatureHash) {
-    throw new Error(`Registry record signature hash mismatch: ${record.package_id}@${record.version}`);
+    throw new Error(`Registry record signature hash mismatch: ${label}`);
   }
+}
+
+function registryRecordLabel(record) {
+  if (record.package_id || record.version) {
+    return `${record.package_id ?? 'unknown-package'}@${record.version ?? 'unknown-version'}`;
+  }
+  if (record.template_id || record.template_version) {
+    return `${record.template_id ?? 'unknown-template'}@${record.template_version ?? 'unknown-version'}`;
+  }
+  return 'unknown-record';
 }
 
 async function collectRegistryAuditReport(harnessRoot, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {

@@ -799,6 +799,10 @@ function summarizeChangeTemplateRef(templateRef, instantiation) {
     template_version: ref.template_version ?? null,
     template_hash: ref.template_hash ?? null,
     source: ref.source ?? null,
+    requested_version: ref.requested_version ?? null,
+    resolved_version: ref.resolved_version ?? null,
+    channel: ref.channel ?? null,
+    registry_record_path: ref.registry_record_path ?? null,
     parameter_hash: ref.parameter_hash ?? null
   };
 }

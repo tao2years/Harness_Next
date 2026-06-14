@@ -1,5 +1,26 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Template Registry 与发布通道
+
+更新时间：2026-06-14
+
+模板已经具备首层发布治理能力：
+
+- 模板 registry 路径为 `.harness/registry/templates/{template_id}/`。
+- 模板版本记录在 `versions/{template_version}.json`。
+- 模板 channel 指针记录在 `channels/{channel}.json`。
+- Runtime 提供 `publishTemplate()` 和 `resolveTemplate()`。
+- `instantiateTemplate()` 可以通过 `templateVersion` 解析 channel 或具体版本。
+- 模板版本记录使用本地 registry 签名。
+- 同一模板版本不可被不同 hash 覆盖。
+- 模板发布写入 `registry/events.jsonl` 的 `template.published` 事件。
+- CLI 提供 `template publish` 和 `template resolve`。
+- `template instantiate --template-version latest` 可以从 registry latest 实例化。
+- Workbench 提供模板发布表单和 `/api/templates/publish`。
+- Workbench change 摘要会展示模板 requested/resolved/channel。
+
+当前仍待深化：模板 promote、rollback、deprecate、模板发布前审查、模板版本历史视图、模板质量评分、复用统计和 Evolution 回灌模板改进。
+
 ## 最新记忆：Template Parameters 与模板版本化
 
 更新时间：2026-06-14

@@ -27,6 +27,7 @@ import {
   promoteEvolutionCandidate,
   promoteContext,
   publishPackage,
+  publishTemplate,
   pullTraceProvider,
   recordAdapterInvocation,
   recordApprovalDecision,
@@ -36,6 +37,7 @@ import {
   reviewEvolutionCandidate,
   startRun,
   instantiateTemplate,
+  resolveTemplate,
   unloadContext,
   validateContextDrift,
   validateRunById
@@ -125,6 +127,34 @@ export function createWorkbenchServer({ root }) {
         }));
         return;
       }
+      if (url.pathname === '/api/templates/publish') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await publishTemplate({
+          root,
+          templateId: body.template_id,
+          channel: body.channel ?? 'latest',
+          source: body.source ?? 'workbench',
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/templates/resolve') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await resolveTemplate({
+          root,
+          templateId: body.template_id,
+          version: body.template_version ?? body.version ?? 'latest'
+        }));
+        return;
+      }
       if (url.pathname === '/api/templates/instantiate') {
         if (request.method !== 'POST') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -134,6 +164,7 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, await instantiateTemplate({
           root,
           templateId: body.template_id,
+          templateVersion: body.template_version ?? null,
           changeId: body.change_id,
           packageId: body.package_id ?? null,
           version: body.version ?? '1.0.0',
@@ -654,6 +685,7 @@ function appHtml() {
         <div class="panel-title"><h2>模板中心</h2></div>
         <form id="template-instantiate-form" class="form-grid">
           <label>Template ID<input name="template_id" value="frontend-feature-delivery" autocomplete="off" required></label>
+          <label>Template Version / Channel<input name="template_version" value="" placeholder="latest / stable / 1.0.0" autocomplete="off"></label>
           <label>变更 ID<input name="change_id" value="us-001-template-flow" autocomplete="off" required></label>
           <label>Package ID<input name="package_id" value="template-feature-flow" autocomplete="off" required></label>
           <label>版本<input name="version" value="1.0.0" autocomplete="off"></label>
@@ -744,6 +776,12 @@ function appHtml() {
 }</textarea></label>
           <button class="secondary-button" type="submit">保存模板</button>
           <p id="template-create-status" class="muted full" role="status"></p>
+        </form>
+        <form id="template-publish-form" class="form-grid compact">
+          <label>Template ID<input name="template_id" value="custom-delivery-template" autocomplete="off" required></label>
+          <label>发布通道<input name="channel" value="latest" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">发布模板</button>
+          <p id="template-publish-status" class="muted full" role="status"></p>
         </form>
         <div id="templates" class="stack"></div>
       </div>
@@ -2185,7 +2223,10 @@ function renderTemplates(templates) {
       const required = field.required ? ' required' : '';
       return '<span class="badge event">' + escapeHtml(field.name) + ':' + escapeHtml(field.type) + required + '</span>';
     }).join(' ');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(template.template_id) + '</div><div class="muted">' + escapeHtml(template.name ?? '') + '</div></div><span class="badge ' + className(template.source) + '">' + escapeHtml(template.source ?? 'workspace') + '</span></div><div class="muted">' + escapeHtml(template.description ?? '') + '</div><div class="muted">Template v' + escapeHtml(template.template_version ?? '1.0.0') + ' / Parameters ' + escapeHtml(template.parameter_count ?? 0) + ' / Required ' + escapeHtml(template.required_parameter_count ?? 0) + '</div><div class="muted">Package ' + escapeHtml(spec.package_id ?? 'none') + '@' + escapeHtml(spec.version ?? 'none') + ' / Entry ' + escapeHtml(spec.entry_stage ?? 'none') + '</div><div class="muted">Stage ' + escapeHtml(spec.stage_count ?? validation.stage_count ?? 0) + ' / Gate ' + escapeHtml(spec.gate_count ?? validation.gate_count ?? 0) + ' / Capability ' + escapeHtml(spec.capability_count ?? validation.capability_count ?? 0) + ' / Hash ' + escapeHtml(shortHash(template.template_hash)) + '</div><div>' + tags + (tags && parameters ? ' ' : '') + parameters + '</div></article>';
+    const registry = template.registry
+      ? '<div class="muted">Registry latest ' + escapeHtml(template.registry.latest ?? 'none') + ' / versions ' + escapeHtml(template.registry.version_count ?? 0) + '</div>'
+      : '';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(template.template_id) + '</div><div class="muted">' + escapeHtml(template.name ?? '') + '</div></div><span class="badge ' + className(template.source) + '">' + escapeHtml(template.source ?? 'workspace') + '</span></div><div class="muted">' + escapeHtml(template.description ?? '') + '</div><div class="muted">Template v' + escapeHtml(template.template_version ?? '1.0.0') + ' / Parameters ' + escapeHtml(template.parameter_count ?? 0) + ' / Required ' + escapeHtml(template.required_parameter_count ?? 0) + '</div>' + registry + '<div class="muted">Package ' + escapeHtml(spec.package_id ?? 'none') + '@' + escapeHtml(spec.version ?? 'none') + ' / Entry ' + escapeHtml(spec.entry_stage ?? 'none') + '</div><div class="muted">Stage ' + escapeHtml(spec.stage_count ?? validation.stage_count ?? 0) + ' / Gate ' + escapeHtml(spec.gate_count ?? validation.gate_count ?? 0) + ' / Capability ' + escapeHtml(spec.capability_count ?? validation.capability_count ?? 0) + ' / Hash ' + escapeHtml(shortHash(template.template_hash)) + '</div><div>' + tags + (tags && parameters ? ' ' : '') + parameters + '</div></article>';
   }).join('');
 }
 
@@ -2201,7 +2242,7 @@ function renderChanges(changes) {
     const review = change.publish_review;
     const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0) + ' · Policy ' + escapeHtml(contract.policy_rule_count ?? 0) + ' · Diff ' + escapeHtml(contract.diff_status ?? 'none');
     const templateLine = change.template_ref
-      ? '<div class="muted">Template ' + escapeHtml(change.template_ref.template_id) + ' / ' + escapeHtml(change.template_ref.source ?? 'workspace') + ' / ' + escapeHtml(shortHash(change.template_ref.template_hash)) + '</div>'
+      ? '<div class="muted">Template ' + escapeHtml(change.template_ref.template_id) + ' / ' + escapeHtml(change.template_ref.source ?? 'workspace') + ' / requested ' + escapeHtml(change.template_ref.requested_version ?? change.template_ref.template_version ?? 'none') + ' / resolved ' + escapeHtml(change.template_ref.resolved_version ?? change.template_ref.template_version ?? 'none') + ' / channel ' + escapeHtml(change.template_ref.channel ?? 'none') + ' / ' + escapeHtml(shortHash(change.template_ref.template_hash)) + '</div>'
       : '';
     const diffSections = (contract.diff_changed_sections ?? []).map((section) => '<span class="badge ' + className(section) + '">' + escapeHtml(section) + '</span>').join(' ');
     const diffLine = diffSections ? '<div>' + diffSections + '</div>' : '';
@@ -3055,6 +3096,7 @@ document.getElementById('template-instantiate-form').addEventListener('submit', 
   const data = new FormData(event.currentTarget);
   const payload = {
     template_id: data.get('template_id'),
+    template_version: data.get('template_version') || undefined,
     change_id: data.get('change_id'),
     package_id: data.get('package_id') || undefined,
     version: data.get('version') || '1.0.0',
@@ -3122,6 +3164,31 @@ document.getElementById('template-create-form').addEventListener('submit', async
   }
   status.textContent = '已保存模板 ' + result.template_id;
   document.querySelector('#template-instantiate-form [name="template_id"]').value = result.template_id;
+  document.querySelector('#template-publish-form [name="template_id"]').value = result.template_id;
+  await load();
+});
+document.getElementById('template-publish-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('template-publish-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    template_id: data.get('template_id'),
+    channel: data.get('channel') || 'latest'
+  };
+  status.textContent = '发布模板中';
+  const response = await fetch('/api/templates/publish', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '模板发布失败';
+    return;
+  }
+  status.textContent = '已发布模板 ' + result.template_id + '@' + result.template_version + ' -> ' + result.channel;
+  document.querySelector('#template-instantiate-form [name="template_id"]').value = result.template_id;
+  document.querySelector('#template-instantiate-form [name="template_version"]').value = result.channel;
   await load();
 });
 document.getElementById('change-form').addEventListener('submit', async (event) => {

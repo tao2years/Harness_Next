@@ -216,6 +216,41 @@ test('parseCliArgs dispatches supported harness commands', () => {
   });
   assert.deepEqual(parseCliArgs([
     'template',
+    'publish',
+    '--root',
+    'D:/repo',
+    '--template-id',
+    'custom-template',
+    '--channel',
+    'stable',
+    '--source',
+    'workbench'
+  ]), {
+    command: 'template',
+    subcommand: 'publish',
+    root: 'D:/repo',
+    templateId: 'custom-template',
+    channel: 'stable',
+    source: 'workbench'
+  });
+  assert.deepEqual(parseCliArgs([
+    'template',
+    'resolve',
+    '--root',
+    'D:/repo',
+    '--template-id',
+    'custom-template',
+    '--template-version',
+    'latest'
+  ]), {
+    command: 'template',
+    subcommand: 'resolve',
+    root: 'D:/repo',
+    templateId: 'custom-template',
+    templateVersion: 'latest'
+  });
+  assert.deepEqual(parseCliArgs([
+    'template',
     'instantiate',
     '--root',
     'D:/repo',

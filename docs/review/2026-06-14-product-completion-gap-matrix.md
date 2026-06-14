@@ -1,5 +1,33 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Template Registry 与发布通道
+
+更新时间：2026-06-14 21:57:33 +08:00
+
+本轮已经关闭模板中心的第二个关键产品缺口：模板不再只存在于工作区草稿中，已经可以发布到 registry，通过 channel 被 Runtime 解析和实例化。
+
+已完成：
+
+- Runtime 已支持 `publishTemplate()`。
+- Runtime 已支持 `resolveTemplate()`。
+- Runtime `instantiateTemplate()` 已支持 `templateVersion`，可以使用 channel 或具体版本。
+- 模板版本记录已写入 `.harness/registry/templates/{template_id}/versions/{template_version}.json`。
+- 模板 channel 已写入 `.harness/registry/templates/{template_id}/channels/{channel}.json`。
+- 模板版本记录已使用本地 registry 签名。
+- 同一模板版本 hash 不一致时会被拒绝发布。
+- 模板发布事件已进入 `registry/events.jsonl`。
+- CLI 已支持 `template publish` 与 `template resolve`。
+- Workbench 已支持模板发布表单、发布 API 和从 channel 实例化。
+- Change workspace 已保留模板 requested/resolved/channel/registry_record_path。
+
+剩余缺口更新：
+
+- 模板治理仍缺 `promote`、`rollback`、`deprecate` 和 channel 历史。
+- 模板发布仍缺发布前审查门，包括参数 schema、证据契约、policy coverage、实例化预检和治理报告联动。
+- 模板 registry 缺专门的版本历史视图、签名视图、复用统计和失败模式统计。
+- Evolution 仍缺把 `template_improvement` 候选变成模板变更草案或新模板版本。
+- 参数 UI 仍需要 schema 驱动的自动表单。
+
 ## 最新更新：Template Parameters 与模板版本化
 
 更新时间：2026-06-14 21:35:56 +08:00

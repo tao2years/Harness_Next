@@ -171,6 +171,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /api\/snapshot/);
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
+    assert.match(app, /id="template-publish-form"/);
     assert.match(app, /id="templates"/);
     assert.match(app, /id="instance-wizard-form"/);
     assert.match(app, /name="parameters_json"/);
@@ -179,6 +180,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="template_version"/);
     assert.match(appScript, /api\/templates\/create/);
     assert.match(appScript, /api\/templates\/instantiate/);
+    assert.match(appScript, /api\/templates\/publish/);
     assert.match(appScript, /parseJsonObjectTextarea/);
     assert.match(appScript, /Template v/);
     assert.match(appScript, /api\/instances\/wizard/);
@@ -865,18 +867,30 @@ test('workbench template center creates templates and instantiates change worksp
     assert.equal(created.status, 'template_created');
     assert.equal(created.validation.stage_count, 2);
 
+    const publishTemplateResponse = await fetch(`http://127.0.0.1:${port}/api/templates/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        template_id: 'custom-template',
+        channel: 'latest'
+      })
+    });
+    const publishedTemplate = await publishTemplateResponse.json();
+    assert.equal(publishTemplateResponse.status, 201);
+    assert.equal(publishedTemplate.status, 'template_published');
+    assert.equal(publishedTemplate.template_version, '1.2.0');
+
     const instantiateResponse = await fetch(`http://127.0.0.1:${port}/api/templates/instantiate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        template_id: 'frontend-feature-delivery',
+        template_id: 'custom-template',
+        template_version: 'latest',
         change_id: 'us-007-template-flow',
         package_id: 'template-feature-flow',
         version: '1.0.0',
         parameters: {
-          test_command: 'pnpm test',
-          trace_provider: 'ccrt',
-          trace_required: true
+          test_command: 'pnpm test'
         },
         title: '模板驱动交付',
         intent: '从模板生成完整 Harness Package 变更'
@@ -923,22 +937,27 @@ test('workbench template center creates templates and instantiates change worksp
     assert.equal(customTemplate.source, 'workspace');
     assert.equal(customTemplate.template_version, '1.2.0');
     assert.equal(customTemplate.parameter_count, 1);
+    assert.equal(customTemplate.registry.latest, '1.2.0');
     assert.equal(customTemplate.spec.stage_count, 2);
-    assert.equal(change.template_ref.template_id, 'frontend-feature-delivery');
+    assert.equal(change.template_ref.template_id, 'custom-template');
+    assert.equal(change.template_ref.source, 'registry');
+    assert.equal(change.template_ref.requested_version, 'latest');
+    assert.equal(change.template_ref.resolved_version, '1.2.0');
+    assert.equal(change.template_ref.channel, 'latest');
     assert.match(change.template_ref.parameter_hash, /^[a-f0-9]{64}$/);
     assert.equal(change.template_instantiation.status, 'template_instantiated');
-    assert.equal(change.contract.stage_count, 4);
-    assert.equal(spec.metadata.template_id, 'frontend-feature-delivery');
+    assert.equal(change.contract.stage_count, 2);
+    assert.equal(spec.metadata.template_id, 'custom-template');
+    assert.equal(spec.metadata.template_version, '1.2.0');
     assert.equal(spec.gates.find((gate) => gate.gate_id === 'tests').required_evidence[0].subject, 'pnpm test');
-    assert.equal(spec.trace.provider, 'ccrt');
-    assert.equal(spec.trace.required, true);
-    assert.equal(preview.runtime_plan.stages.length, 4);
-    assert.equal(instantiation.template_ref.source, 'builtin');
+    assert.equal(preview.runtime_plan.stages.length, 2);
+    assert.equal(instantiation.template_ref.source, 'registry');
+    assert.equal(instantiation.template_ref.resolved_version, '1.2.0');
     assert.equal(instantiation.parameters.values.test_command, 'pnpm test');
     assert.equal(instantiation.package_ref.package_id, 'template-feature-flow');
     assert.equal(instance.wizard.status, 'instance_wizard_completed');
     assert.equal(instance.source_ref.change_id, 'us-007-template-flow');
-    assert.equal(instance.source_ref.template_ref.template_id, 'frontend-feature-delivery');
+    assert.equal(instance.source_ref.template_ref.template_id, 'custom-template');
     assert.equal(instance.permissions[0].enforceability, 'enforced');
     assert.equal(wizardRecord.instance_id, wizard.instanceId);
   } finally {
