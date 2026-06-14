@@ -25,6 +25,7 @@ import {
   upsertAnchorProviderTrust,
   updateAnchorProviderKeyStatus,
   refreshStaleAnchorProviderJwks,
+  planAnchorProviderKeyRefreshRecovery,
   installPackage,
   anchorRegistryAuditLog,
   anchorGovernanceAuditReport,
@@ -559,6 +560,16 @@ export async function runCli(argv = process.argv.slice(2)) {
       providerId: args.providerId ?? null,
       keyId: args.keyId ?? null,
       publicKeyJwksUrl: args.publicKeyJwksUrl ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'trust' && args.subcommand === 'recover-jwks-refresh') {
+    return planAnchorProviderKeyRefreshRecovery({
+      root: args.root,
+      providerId: args.providerId ?? null,
+      keyId: args.keyId ?? null,
+      publicKeyJwksUrl: args.publicKeyJwksUrl ?? null,
+      execute: args.execute ?? false,
       actor: args.actor ?? 'cli'
     });
   }

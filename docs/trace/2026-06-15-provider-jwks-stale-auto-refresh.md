@@ -114,7 +114,7 @@ node --test test/workbench.test.mjs --test-name-pattern "provider trust|app shel
 
 ## 后续主线
 
-1. refresh failure recovery policy。
-2. pin policy 与团队规则集联动。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
+4. Trace 图谱中的 provider refresh recovery 链路。

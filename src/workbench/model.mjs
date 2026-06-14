@@ -62,6 +62,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const reportAnchors = await readGovernanceReportAnchors(harnessRoot);
   const anchorProviders = await readAnchorProviderTrust(harnessRoot);
   const providerKeyRefreshes = await readAnchorProviderKeyRefreshes(harnessRoot);
+  const providerKeyRefreshRecoveries = await readAnchorProviderKeyRefreshRecoveries(harnessRoot);
   const providerKeyStatuses = await readAnchorProviderKeyStatuses(harnessRoot);
   return {
     audit: {
@@ -73,6 +74,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       report_anchor_chain: reportAnchors.chain,
       anchor_providers: anchorProviders,
       provider_key_refreshes: providerKeyRefreshes,
+      provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
       provider_key_statuses: providerKeyStatuses,
       package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
       policy_snapshots: policySnapshots,
@@ -86,6 +88,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
         reportAnchors,
         anchorProviders,
         providerKeyRefreshes,
+        providerKeyRefreshRecoveries,
         providerKeyStatuses,
         policySnapshots,
         instanceScopes,
@@ -529,6 +532,45 @@ async function readAnchorProviderKeyRefreshes(harnessRoot) {
   };
 }
 
+async function readAnchorProviderKeyRefreshRecoveries(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-refresh-recoveries.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const latestPlan = await readJsonFile(join(harnessRoot, 'governance', 'recovery', 'provider-key-refresh', 'latest.json'), null);
+  const recoveries = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    plan_id: event.plan_id ?? null,
+    status: event.status ?? 'unknown',
+    action_count: event.action_count ?? 0,
+    executable_action_count: event.executable_action_count ?? 0,
+    unresolved_failure_count: event.unresolved_failure_count ?? 0,
+    executed_action_count: event.executed_action_count ?? 0,
+    detail: event.detail ?? null,
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    latest_plan: latestPlan,
+    recovery_count: recoveries.length,
+    planned_count: recoveries.filter((event) => event.status === 'planned').length,
+    executed_count: recoveries.filter((event) => event.executed_action_count > 0).length,
+    waiting_for_human_count: recoveries.filter((event) => event.status === 'recovery_waiting_for_human').length,
+    execution_partial_count: recoveries.filter((event) => event.status === 'recovery_execution_partial').length,
+    recoveries
+  };
+}
+
 async function readAnchorProviderKeyStatuses(harnessRoot) {
   const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-statuses.jsonl');
   const events = await readEvents(eventsPath);
@@ -707,6 +749,7 @@ function summarizeGovernanceCoverage({
   reportAnchors = { latest: null, chain: [] },
   anchorProviders = { provider_count: 0, key_count: 0, remote_jwks_key_count: 0, stale_key_count: 0 },
   providerKeyRefreshes = { refresh_count: 0, failed_count: 0 },
+  providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
   policySnapshots,
   instanceScopes,
@@ -727,6 +770,11 @@ function summarizeGovernanceCoverage({
     anchor_provider_stale_key_count: anchorProviders.stale_key_count ?? 0,
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
+    anchor_provider_key_refresh_recovery_count: providerKeyRefreshRecoveries.recovery_count ?? 0,
+    anchor_provider_key_refresh_recovery_planned_count: providerKeyRefreshRecoveries.planned_count ?? 0,
+    anchor_provider_key_refresh_recovery_executed_count: providerKeyRefreshRecoveries.executed_count ?? 0,
+    anchor_provider_key_refresh_recovery_waiting_count: providerKeyRefreshRecoveries.waiting_for_human_count ?? 0,
+    anchor_provider_key_refresh_recovery_partial_count: providerKeyRefreshRecoveries.execution_partial_count ?? 0,
     anchor_provider_key_status_change_count: providerKeyStatuses.status_change_count ?? 0,
     anchor_provider_key_status_revoked_count: providerKeyStatuses.revoked_count ?? 0,
     anchor_provider_key_status_suspended_count: providerKeyStatuses.suspended_count ?? 0,

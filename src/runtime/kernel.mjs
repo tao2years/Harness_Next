@@ -1364,6 +1364,138 @@ export async function refreshStaleAnchorProviderJwks({
   };
 }
 
+export async function planAnchorProviderKeyRefreshRecovery({
+  root,
+  providerId = null,
+  keyId = null,
+  publicKeyJwksUrl = null,
+  execute = false,
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeProviderId = providerId ? safeIdSegment(providerId, 'anchor provider id') : null;
+  const normalizedKeyId = keyId ? requireNonEmptyString(keyId, 'anchor provider key id') : null;
+  const harnessRoot = harnessPath(root);
+  const trustBundle = await readAnchorProviderTrustBundle(harnessRoot);
+  const refreshAudit = await collectAnchorProviderKeyRefreshAuditReport(harnessRoot);
+  const unresolvedFailures = collectUnresolvedProviderKeyRefreshFailures(refreshAudit.refreshes, {
+    providerId: safeProviderId,
+    keyId: normalizedKeyId
+  });
+  const now = new Date().toISOString();
+  const actions = unresolvedFailures.map((failure) =>
+    buildProviderKeyRefreshRecoveryAction(failure, trustBundle, {
+      explicitRefreshUrl: publicKeyJwksUrl ?? null
+    })
+  );
+  const planHashInput = {
+    actor,
+    provider_id: safeProviderId,
+    key_id: normalizedKeyId,
+    execute,
+    refresh_head_event_hash: refreshAudit.event_log.head_event_hash,
+    action_refs: actions.map((action) => ({
+      provider_id: action.provider_id,
+      key_id: action.key_id,
+      reason: action.reason,
+      action: action.action,
+      source_event_hash: action.source_event_hash
+    }))
+  };
+  const planId = `jwks-refresh-recovery-${sha256Hex(planHashInput).slice(0, 16)}`;
+  const planDir = join(harnessRoot, 'governance', 'recovery', 'provider-key-refresh');
+  const planPath = join(planDir, `${planId}.json`);
+  const planEvent = await recordAnchorProviderKeyRefreshRecovery({
+    root,
+    planId,
+    actor,
+    status: actions.length > 0 ? 'planned' : 'empty',
+    actionCount: actions.length,
+    executableActionCount: actions.filter((action) => action.auto_executable).length,
+    unresolvedFailureCount: unresolvedFailures.length
+  });
+  let plan = {
+    schema_version: 1,
+    plan_type: 'anchor_provider_key_refresh_recovery',
+    plan_id: planId,
+    generated_at: now,
+    actor,
+    status: actions.length > 0 ? 'planned' : 'empty',
+    filter: {
+      provider_id: safeProviderId,
+      key_id: normalizedKeyId
+    },
+    policy: {
+      unresolved_failure_scope: 'latest_event_per_provider_key',
+      automatic_actions: [
+        'retry_refresh',
+        'retry_with_explicit_endpoint'
+      ],
+      manual_actions: [
+        'repair_refresh_endpoint',
+        'rotate_or_rebind_key_id',
+        'security_review_pin_policy',
+        'manual_refresh_review'
+      ]
+    },
+    summary: summarizeProviderKeyRefreshRecoveryActions(actions),
+    actions,
+    source: {
+      refresh_event_log: refreshAudit.event_log.path,
+      refresh_head_event_hash: refreshAudit.event_log.head_event_hash,
+      trust_provider_count: trustBundle.providers.length
+    },
+    plan_event_hash: planEvent.event_hash,
+    execution: null
+  };
+  await writeProviderKeyRefreshRecoveryPlan(root, plan);
+  if (execute) {
+    const execution = await executeProviderKeyRefreshRecoveryActions({
+      root,
+      actions,
+      publicKeyJwksUrl,
+      actor
+    });
+    const executionEvent = await recordAnchorProviderKeyRefreshRecovery({
+      root,
+      planId,
+      actor,
+      status: execution.status,
+      actionCount: actions.length,
+      executableActionCount: execution.executable_action_count,
+      unresolvedFailureCount: unresolvedFailures.length,
+      executedActionCount: execution.executed_action_count,
+      detail: execution.detail
+    });
+    plan = {
+      ...plan,
+      status: execution.status,
+      summary: {
+        ...plan.summary,
+        executed_action_count: execution.executed_action_count,
+        execution_failed_count: execution.failed_count
+      },
+      execution: {
+        ...execution,
+        execution_event_hash: executionEvent.event_hash
+      }
+    };
+    await writeProviderKeyRefreshRecoveryPlan(root, plan);
+  }
+  return {
+    status: plan.status,
+    plan_id: plan.plan_id,
+    plan_path: planPath,
+    unresolved_failure_count: unresolvedFailures.length,
+    action_count: actions.length,
+    executable_action_count: actions.filter((action) => action.auto_executable).length,
+    executed_action_count: plan.execution?.executed_action_count ?? 0,
+    failed_count: plan.execution?.failed_count ?? 0,
+    actions,
+    execution: plan.execution
+  };
+}
+
 export async function installPackage({
   root,
   packageId,
@@ -1560,6 +1692,7 @@ export async function generateGovernanceAuditReport({
   const registry = await collectRegistryAuditReport(harnessRoot, anchorProviderTrust);
   const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProviderTrust);
   const providerKeyRefreshes = await collectAnchorProviderKeyRefreshAuditReport(harnessRoot);
+  const providerKeyRefreshRecoveries = await collectAnchorProviderKeyRefreshRecoveryAuditReport(harnessRoot);
   const providerKeyStatuses = await collectAnchorProviderKeyStatusAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
@@ -1573,6 +1706,7 @@ export async function generateGovernanceAuditReport({
     registry,
     reportAnchors,
     providerKeyRefreshes,
+    providerKeyRefreshRecoveries,
     providerKeyStatuses,
     anchorProviderTrust,
     runs
@@ -1595,6 +1729,7 @@ export async function generateGovernanceAuditReport({
     report_anchors: reportAnchors,
     anchor_provider_trust: summarizeAnchorProviderTrustBundle(anchorProviderTrust),
     anchor_provider_key_refreshes: providerKeyRefreshes,
+    anchor_provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
     anchor_provider_key_statuses: providerKeyStatuses,
     instances,
     runs,
@@ -1603,6 +1738,7 @@ export async function generateGovernanceAuditReport({
       registry,
       reportAnchors,
       providerKeyRefreshes,
+      providerKeyRefreshRecoveries,
       providerKeyStatuses,
       anchorProviderTrust,
       instances,
@@ -5784,6 +5920,10 @@ function anchorProviderKeyRefreshEventsPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-provider-key-refreshes.jsonl');
 }
 
+function anchorProviderKeyRefreshRecoveryEventsPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-provider-key-refresh-recoveries.jsonl');
+}
+
 function anchorProviderKeyStatusEventsPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-provider-key-statuses.jsonl');
 }
@@ -5809,6 +5949,30 @@ async function recordAnchorProviderKeyRefresh({
     detail,
     public_key_hash: publicKeyHash,
     public_key_source: summarizePublicKeySource(source)
+  });
+}
+
+async function recordAnchorProviderKeyRefreshRecovery({
+  root,
+  planId,
+  actor = 'cli',
+  status,
+  actionCount = 0,
+  executableActionCount = 0,
+  unresolvedFailureCount = 0,
+  executedActionCount = 0,
+  detail = null
+}) {
+  return appendEvent(anchorProviderKeyRefreshRecoveryEventsPath(root), {
+    type: 'anchor_provider_key_refresh.recovery',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    plan_id: planId,
+    status,
+    action_count: actionCount,
+    executable_action_count: executableActionCount,
+    unresolved_failure_count: unresolvedFailureCount,
+    executed_action_count: executedActionCount,
+    detail
   });
 }
 
@@ -5859,6 +6023,195 @@ function classifyJwksRefreshFailure(error) {
     return 'jwks_fetch_failed';
   }
   return 'jwks_refresh_failed';
+}
+
+function collectUnresolvedProviderKeyRefreshFailures(refreshes = [], { providerId = null, keyId = null } = {}) {
+  const latestByKey = new Map();
+  for (const refresh of refreshes) {
+    if (providerId && refresh.provider_id !== providerId) {
+      continue;
+    }
+    if (keyId && refresh.key_id !== keyId) {
+      continue;
+    }
+    const mapKey = `${refresh.provider_id ?? 'unknown'}\u0000${refresh.key_id ?? 'none'}`;
+    const current = latestByKey.get(mapKey);
+    if (!current || (refresh.seq ?? 0) >= (current.seq ?? 0)) {
+      latestByKey.set(mapKey, refresh);
+    }
+  }
+  return [...latestByKey.values()]
+    .filter((refresh) => refresh.status === 'failed')
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+}
+
+function buildProviderKeyRefreshRecoveryAction(failure, trustBundle, { explicitRefreshUrl = null } = {}) {
+  const keyRecord = findAnchorProviderTrustKey(trustBundle, failure.provider_id, failure.key_id);
+  const base = {
+    provider_id: failure.provider_id ?? null,
+    key_id: failure.key_id ?? null,
+    reason: failure.reason ?? 'jwks_refresh_failed',
+    source_event_hash: failure.event_hash ?? null,
+    source_seq: failure.seq ?? null,
+    source_timestamp: failure.timestamp ?? null,
+    source: summarizePublicKeySource(failure.public_key_source ?? null),
+    key_status: keyRecord?.key?.status ?? null,
+    active_key_id: keyRecord?.provider?.key_id ?? null,
+    current_public_key_hash: keyRecord?.key?.public_key_hash ?? null
+  };
+  if (failure.reason === 'jwks_refresh_url_unavailable') {
+    return {
+      ...base,
+      action: explicitRefreshUrl ? 'retry_with_explicit_endpoint' : 'repair_refresh_endpoint',
+      severity: 'warning',
+      auto_executable: Boolean(explicitRefreshUrl),
+      requires_human_review: !explicitRefreshUrl,
+      expected_outcome: explicitRefreshUrl
+        ? 'Use the supplied JWKS URL once and persist a refreshed endpoint path if the key material validates.'
+        : 'Add a refreshable endpoint path through provider trust maintenance, then rerun stale JWKS refresh.',
+      command_hint: explicitRefreshUrl
+        ? 'trust recover-jwks-refresh --execute --public-key-jwks-url <url>'
+        : 'trust provider-add --public-key-jwks-url <url>'
+    };
+  }
+  if (failure.reason === 'jwks_missing_kid') {
+    return {
+      ...base,
+      action: 'rotate_or_rebind_key_id',
+      severity: 'error',
+      auto_executable: false,
+      requires_human_review: true,
+      expected_outcome: 'Confirm whether the provider rotated kid values, then register the new key id or correct the existing key binding.',
+      command_hint: 'trust provider-add --key-id <new-kid> --public-key-jwks-url <url>'
+    };
+  }
+  if (failure.reason === 'jwks_pin_mismatch') {
+    return {
+      ...base,
+      action: 'security_review_pin_policy',
+      severity: 'critical',
+      auto_executable: false,
+      requires_human_review: true,
+      expected_outcome: 'Review whether the JWKS endpoint or key material changed legitimately before updating pin policy.',
+      command_hint: 'trust provider-add --public-key-pin-sha256 <reviewed-pin>'
+    };
+  }
+  if (['jwks_http_error', 'jwks_fetch_failed', 'jwks_invalid_response', 'jwks_refresh_failed'].includes(failure.reason)) {
+    return {
+      ...base,
+      action: 'retry_refresh',
+      severity: failure.reason === 'jwks_invalid_response' ? 'error' : 'warning',
+      auto_executable: true,
+      requires_human_review: false,
+      expected_outcome: 'Retry the stale JWKS refresh using the sanitized source endpoint when the remote service is healthy.',
+      command_hint: 'trust recover-jwks-refresh --execute'
+    };
+  }
+  return {
+    ...base,
+    action: 'manual_refresh_review',
+    severity: 'warning',
+    auto_executable: false,
+    requires_human_review: true,
+    expected_outcome: 'Review the failed refresh event and decide whether to retry, rotate, disable or repair the provider key.',
+    command_hint: 'trust recover-jwks-refresh'
+  };
+}
+
+function findAnchorProviderTrustKey(trustBundle, providerId, keyId) {
+  const provider = (trustBundle.providers ?? []).find((item) => item.provider_id === providerId) ?? null;
+  if (!provider) {
+    return { provider: null, key: null };
+  }
+  const key = (provider.keys ?? []).find((item) => item.key_id === keyId) ?? null;
+  return { provider, key };
+}
+
+function summarizeProviderKeyRefreshRecoveryActions(actions = []) {
+  return {
+    unresolved_failure_count: actions.length,
+    executable_action_count: actions.filter((action) => action.auto_executable).length,
+    manual_action_count: actions.filter((action) => !action.auto_executable).length,
+    critical_action_count: actions.filter((action) => action.severity === 'critical').length,
+    error_action_count: actions.filter((action) => action.severity === 'error').length,
+    warning_action_count: actions.filter((action) => action.severity === 'warning').length,
+    actions_by_type: countBy(actions, (action) => action.action),
+    reasons: countBy(actions, (action) => action.reason)
+  };
+}
+
+async function executeProviderKeyRefreshRecoveryActions({
+  root,
+  actions,
+  publicKeyJwksUrl = null,
+  actor = 'cli'
+}) {
+  const executableActions = actions.filter((action) => action.auto_executable);
+  if (executableActions.length === 0) {
+    return {
+      status: actions.length > 0 ? 'recovery_waiting_for_human' : 'recovery_empty',
+      detail: actions.length > 0 ? 'No automatic recovery action is allowed by policy' : 'No unresolved JWKS refresh failure was found',
+      executable_action_count: 0,
+      executed_action_count: 0,
+      failed_count: 0,
+      results: []
+    };
+  }
+  const results = [];
+  for (const action of executableActions) {
+    const result = await refreshStaleAnchorProviderJwks({
+      root,
+      providerId: action.provider_id,
+      keyId: action.key_id,
+      publicKeyJwksUrl: action.action === 'retry_with_explicit_endpoint' ? publicKeyJwksUrl : null,
+      actor
+    });
+    results.push({
+      provider_id: action.provider_id,
+      key_id: action.key_id,
+      action: action.action,
+      status: result.status,
+      refreshed_count: result.refreshed_count,
+      failed_count: result.failed_count,
+      failures: result.failures
+    });
+  }
+  const failedCount = results.reduce((sum, result) => sum + (result.failed_count ?? 0), 0);
+  const refreshedCount = results.reduce((sum, result) => sum + (result.refreshed_count ?? 0), 0);
+  return {
+    status: failedCount > 0 ? 'recovery_execution_partial' : 'recovery_execution_complete',
+    detail: `executed ${results.length} recovery actions; refreshed ${refreshedCount}; failed ${failedCount}`,
+    executable_action_count: executableActions.length,
+    executed_action_count: results.length,
+    failed_count: failedCount,
+    refreshed_count: refreshedCount,
+    results
+  };
+}
+
+async function writeProviderKeyRefreshRecoveryPlan(root, plan) {
+  const planDir = join(harnessPath(root), 'governance', 'recovery', 'provider-key-refresh');
+  const planPath = join(planDir, `${plan.plan_id}.json`);
+  await writeJsonFile(planPath, plan);
+  await writeJsonFile(join(planDir, 'latest.json'), {
+    schema_version: 1,
+    plan_id: plan.plan_id,
+    plan_path: planPath,
+    status: plan.status,
+    generated_at: plan.generated_at,
+    action_count: plan.actions.length,
+    executable_action_count: plan.summary.executable_action_count,
+    manual_action_count: plan.summary.manual_action_count
+  });
+}
+
+function countBy(items, keyFn) {
+  const counts = {};
+  for (const item of items) {
+    const key = keyFn(item) ?? 'unknown';
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = {}) {
@@ -6410,6 +6763,45 @@ async function collectAnchorProviderKeyRefreshAuditReport(harnessRoot) {
       public_key_source: summarizePublicKeySource(event.public_key_source ?? null),
       timestamp: event.timestamp ?? null
     }))
+  };
+}
+
+async function collectAnchorProviderKeyRefreshRecoveryAuditReport(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-refresh-recoveries.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const latestPlan = await readJsonFile(join(harnessRoot, 'governance', 'recovery', 'provider-key-refresh', 'latest.json'), null);
+  const recoveryEvents = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    plan_id: event.plan_id ?? null,
+    status: event.status ?? 'unknown',
+    action_count: event.action_count ?? 0,
+    executable_action_count: event.executable_action_count ?? 0,
+    unresolved_failure_count: event.unresolved_failure_count ?? 0,
+    executed_action_count: event.executed_action_count ?? 0,
+    detail: event.detail ?? null,
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    latest_plan: latestPlan,
+    recovery_count: recoveryEvents.length,
+    planned_count: recoveryEvents.filter((event) => event.status === 'planned').length,
+    executed_count: recoveryEvents.filter((event) => event.executed_action_count > 0).length,
+    waiting_for_human_count: recoveryEvents.filter((event) => event.status === 'recovery_waiting_for_human').length,
+    execution_partial_count: recoveryEvents.filter((event) => event.status === 'recovery_execution_partial').length,
+    recoveries: recoveryEvents
   };
 }
 
@@ -7312,7 +7704,15 @@ function summarizeEventTypes(events) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, providerKeyStatuses, anchorProviderTrust, runs }) {
+function summarizeAuditFindings({
+  registry,
+  reportAnchors,
+  providerKeyRefreshes,
+  providerKeyRefreshRecoveries,
+  providerKeyStatuses,
+  anchorProviderTrust,
+  runs
+}) {
   const findings = [];
   if (registry.event_log.status === 'invalid') {
     findings.push({
@@ -7353,7 +7753,7 @@ function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes,
   }
   for (const failure of providerKeyRefreshes?.failures ?? []) {
     findings.push({
-      severity: failure.reason === 'jwks_missing_kid' || failure.reason === 'jwks_pin_mismatch' ? 'error' : 'warning',
+      severity: failure.reason === 'jwks_pin_mismatch' ? 'critical' : failure.reason === 'jwks_missing_kid' ? 'error' : 'warning',
       subject: 'anchor_provider_key_refresh',
       reason: failure.reason,
       detail: failure.detail ?? failure.provider_id ?? 'JWKS refresh failed',
@@ -7364,6 +7764,45 @@ function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes,
         endpoint_origin: failure.public_key_source?.endpoint_origin ?? null,
         endpoint_hash: failure.public_key_source?.endpoint_hash ?? null,
         pin_hash: failure.public_key_source?.pin_hash ?? null
+      }
+    });
+  }
+  if (providerKeyRefreshRecoveries?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'anchor_provider_key_refresh_recovery.event_log',
+      reason: 'anchor_provider_key_refresh_recovery_log_invalid',
+      detail: providerKeyRefreshRecoveries.event_log.failures[0]?.message ?? 'Anchor provider key refresh recovery log validation failed',
+      refs: {
+        event_log_path: providerKeyRefreshRecoveries.event_log.path ?? null,
+        head_event_hash: providerKeyRefreshRecoveries.event_log.head_event_hash ?? null
+      }
+    });
+  }
+  const latestRecoveryPlan = providerKeyRefreshRecoveries?.latest_plan ?? null;
+  if (latestRecoveryPlan && (latestRecoveryPlan.manual_action_count ?? 0) > 0) {
+    findings.push({
+      severity: 'warning',
+      subject: 'anchor_provider_key_refresh_recovery',
+      reason: 'jwks_refresh_recovery_waiting_for_human',
+      detail: `manual recovery actions required: ${latestRecoveryPlan.manual_action_count}`,
+      refs: {
+        plan_id: latestRecoveryPlan.plan_id ?? null,
+        plan_path: latestRecoveryPlan.plan_path ?? null,
+        action_count: latestRecoveryPlan.action_count ?? 0,
+        manual_action_count: latestRecoveryPlan.manual_action_count ?? 0
+      }
+    });
+  }
+  if (providerKeyRefreshRecoveries?.execution_partial_count > 0) {
+    findings.push({
+      severity: 'error',
+      subject: 'anchor_provider_key_refresh_recovery',
+      reason: 'jwks_refresh_recovery_execution_partial',
+      detail: 'At least one JWKS refresh recovery execution still has failed actions',
+      refs: {
+        latest_plan_id: latestRecoveryPlan?.plan_id ?? null,
+        event_log_path: providerKeyRefreshRecoveries.event_log.path ?? null
       }
     });
   }
@@ -7776,6 +8215,7 @@ function summarizeAuditReportCoverage({
   registry,
   reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 },
   providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 },
+  providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
@@ -7808,6 +8248,11 @@ function summarizeAuditReportCoverage({
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_success_count: providerKeyRefreshes.refreshed_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
+    anchor_provider_key_refresh_recovery_count: providerKeyRefreshRecoveries.recovery_count ?? 0,
+    anchor_provider_key_refresh_recovery_planned_count: providerKeyRefreshRecoveries.planned_count ?? 0,
+    anchor_provider_key_refresh_recovery_executed_count: providerKeyRefreshRecoveries.executed_count ?? 0,
+    anchor_provider_key_refresh_recovery_waiting_count: providerKeyRefreshRecoveries.waiting_for_human_count ?? 0,
+    anchor_provider_key_refresh_recovery_partial_count: providerKeyRefreshRecoveries.execution_partial_count ?? 0,
     anchor_provider_key_status_change_count: providerKeyStatuses.status_change_count ?? 0,
     anchor_provider_key_status_revoked_count: providerKeyStatuses.revoked_count ?? 0,
     anchor_provider_key_status_suspended_count: providerKeyStatuses.suspended_count ?? 0,

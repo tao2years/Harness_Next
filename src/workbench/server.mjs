@@ -31,6 +31,7 @@ import {
   promoteContext,
   publishPackage,
   publishTemplate,
+  planAnchorProviderKeyRefreshRecovery,
   pullTraceProvider,
   recordAdapterInvocation,
   recordApprovalDecision,
@@ -519,6 +520,26 @@ export function createWorkbenchServer({ root }) {
           response,
           200,
           await buildGovernanceAuditReportDetail({ root, reportId, findingIndex, findingId })
+        );
+        return;
+      }
+      if (url.pathname === '/api/trust/jwks-refresh-recovery') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await planAnchorProviderKeyRefreshRecovery({
+            root,
+            providerId: body.provider_id ?? null,
+            keyId: body.key_id ?? null,
+            publicKeyJwksUrl: body.public_key_jwks_url ?? null,
+            execute: Boolean(body.execute),
+            actor: body.actor ?? 'workbench'
+          })
         );
         return;
       }
@@ -2502,6 +2523,7 @@ function renderProviderManagement(audit) {
   }
   const providers = audit.anchor_providers ?? {};
   const refreshes = audit.provider_key_refreshes ?? {};
+  const recoveries = audit.provider_key_refresh_recoveries ?? {};
   const statuses = audit.provider_key_statuses ?? {};
   const providerItems = (providers.providers ?? []).map((provider) => {
     const algorithms = (provider.algorithms ?? []).join(', ') || 'none';
@@ -2510,10 +2532,16 @@ function renderProviderManagement(audit) {
   }).join('');
   const failureItems = (refreshes.failures ?? []).slice(-5).map(renderProviderRefreshLine).join('');
   const recentRefreshItems = (refreshes.refreshes ?? []).slice(-6).map(renderProviderRefreshLine).join('');
+  const recoveryItems = (recoveries.recoveries ?? []).slice(-6).map(renderProviderRefreshRecoveryLine).join('');
+  const latestPlan = recoveries.latest_plan;
+  const latestPlanLine = latestPlan
+    ? '<div class="muted">latest plan ' + escapeHtml(latestPlan.plan_id ?? 'unknown') + ' · ' + escapeHtml(latestPlan.status ?? 'unknown') + ' · actions ' + escapeHtml(latestPlan.action_count ?? 0) + ' · auto ' + escapeHtml(latestPlan.executable_action_count ?? 0) + ' · manual ' + escapeHtml(latestPlan.manual_action_count ?? 0) + '</div><div class="muted">' + escapeHtml(latestPlan.plan_path ?? '') + '</div>'
+    : '<div class="empty">暂无 Provider refresh recovery plan</div>';
   const recentStatusItems = (statuses.changes ?? []).slice(-6).map(renderProviderStatusLine).join('');
   target.innerHTML =
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust Summary</div><div class="muted">' + escapeHtml(providers.path ?? '') + '</div></div><span class="badge published">' + escapeHtml(providers.provider_count ?? 0) + '</span></div><div class="muted">trusted providers ' + escapeHtml(providers.trusted_provider_count ?? 0) + ' · keys ' + escapeHtml(providers.key_count ?? 0) + ' · trusted keys ' + escapeHtml(providers.trusted_key_count ?? 0) + ' · remote JWKS keys ' + escapeHtml(providers.remote_jwks_key_count ?? 0) + ' · stale keys ' + escapeHtml(providers.stale_key_count ?? 0) + '</div><div class="muted">updated ' + escapeHtml(providers.updated_at ?? 'none') + ' · by ' + escapeHtml(providers.updated_by ?? 'unknown') + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Refresh</div><div class="muted">' + escapeHtml(refreshes.event_log?.path ?? '') + '</div></div><span class="badge ' + className(refreshes.event_log?.status) + '">' + escapeHtml(refreshes.event_log?.status ?? 'unknown') + '</span></div><div class="muted">refreshes ' + escapeHtml(refreshes.refresh_count ?? 0) + ' · success ' + escapeHtml(refreshes.refreshed_count ?? 0) + ' · failed ' + escapeHtml(refreshes.failed_count ?? 0) + ' · chain failures ' + escapeHtml(refreshes.event_log?.failure_count ?? 0) + '</div>' + (failureItems ? '<div class="muted">失败记录</div><div class="stage-list">' + failureItems + '</div>' : '') + (recentRefreshItems ? '<div class="muted">最近刷新</div><div class="stage-list">' + recentRefreshItems + '</div>' : '<div class="empty">暂无 Provider key refresh</div>') + '</article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Refresh Recovery</div><div class="muted">' + escapeHtml(recoveries.event_log?.path ?? '') + '</div></div><span class="badge ' + className(recoveries.event_log?.status) + '">' + escapeHtml(recoveries.event_log?.status ?? 'unknown') + '</span></div><div class="muted">plans ' + escapeHtml(recoveries.recovery_count ?? 0) + ' · planned ' + escapeHtml(recoveries.planned_count ?? 0) + ' · executed ' + escapeHtml(recoveries.executed_count ?? 0) + ' · waiting ' + escapeHtml(recoveries.waiting_for_human_count ?? 0) + ' · partial ' + escapeHtml(recoveries.execution_partial_count ?? 0) + ' · chain failures ' + escapeHtml(recoveries.event_log?.failure_count ?? 0) + '</div>' + latestPlanLine + '<div class="stage-list">' + (recoveryItems || '') + '</div><form id="provider-refresh-recovery-form" class="form-grid compact"><label>Provider ID<input name="provider_id" autocomplete="off"></label><label>Key ID<input name="key_id" autocomplete="off"></label><label class="full">JWKS URL<input name="public_key_jwks_url" autocomplete="off"></label><label class="full checkbox-row"><input name="execute" type="checkbox"> 执行自动恢复动作</label><button class="secondary-button" type="submit">生成恢复计划</button><p id="provider-refresh-recovery-status" class="muted full" role="status"></p></form></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Status</div><div class="muted">' + escapeHtml(statuses.event_log?.path ?? '') + '</div></div><span class="badge ' + className(statuses.event_log?.status) + '">' + escapeHtml(statuses.event_log?.status ?? 'unknown') + '</span></div><div class="muted">changes ' + escapeHtml(statuses.status_change_count ?? 0) + ' · trusted ' + escapeHtml(statuses.trusted_count ?? 0) + ' · revoked ' + escapeHtml(statuses.revoked_count ?? 0) + ' · suspended ' + escapeHtml(statuses.suspended_count ?? 0) + ' · untrusted ' + escapeHtml(statuses.untrusted_count ?? 0) + ' · disabled ' + escapeHtml(statuses.disabled_count ?? 0) + ' · chain failures ' + escapeHtml(statuses.event_log?.failure_count ?? 0) + '</div>' + (recentStatusItems ? '<div class="muted">最近状态变更</div><div class="stage-list">' + recentStatusItems + '</div>' : '<div class="empty">暂无 Provider key status</div>') + '</article>' +
     (providerItems || '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust</div><div class="muted">暂无可信 Provider</div></div><span class="badge unknown">none</span></div></article>');
 }
@@ -2542,6 +2570,10 @@ function renderProviderRefreshLine(refresh) {
   ].filter(Boolean).join(' · ') || 'no source';
   const reason = refresh.reason ? ' · ' + refresh.reason : '';
   return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(refresh.seq ?? 'n/a') + ' · ' + escapeHtml(refresh.provider_id ?? 'unknown') + '</strong><span class="badge ' + className(refresh.status) + '">' + escapeHtml(refresh.status ?? 'unknown') + '</span></div><div class="muted">key ' + escapeHtml(refresh.key_id ?? 'none') + reason + ' · hash ' + escapeHtml(shortHash(refresh.public_key_hash)) + '</div><div class="muted">' + escapeHtml(sourceParts) + '</div></div>';
+}
+
+function renderProviderRefreshRecoveryLine(recovery) {
+  return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(recovery.seq ?? 'n/a') + ' · ' + escapeHtml(recovery.plan_id ?? 'unknown-plan') + '</strong><span class="badge ' + className(recovery.status) + '">' + escapeHtml(recovery.status ?? 'unknown') + '</span></div><div class="muted">actions ' + escapeHtml(recovery.action_count ?? 0) + ' · auto ' + escapeHtml(recovery.executable_action_count ?? 0) + ' · unresolved ' + escapeHtml(recovery.unresolved_failure_count ?? 0) + ' · executed ' + escapeHtml(recovery.executed_action_count ?? 0) + '</div><div class="muted">' + escapeHtml(recovery.detail ?? '') + '</div></div>';
 }
 
 function renderProviderStatusLine(change) {
@@ -3637,6 +3669,34 @@ document.getElementById('audit-report-anchor-form').addEventListener('submit', a
   status.textContent = '已锁定 ' + result.report_id + ' · ' + result.anchor_id;
   await load();
   await loadAuditReportDetail(result.report_id);
+});
+document.addEventListener('submit', async (event) => {
+  if (event.target?.id !== 'provider-refresh-recovery-form') {
+    return;
+  }
+  event.preventDefault();
+  const form = event.target;
+  const status = document.getElementById('provider-refresh-recovery-status');
+  const data = new FormData(form);
+  status.textContent = '正在生成 Provider refresh recovery plan...';
+  const response = await fetch('/api/trust/jwks-refresh-recovery', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      provider_id: data.get('provider_id') || null,
+      key_id: data.get('key_id') || null,
+      public_key_jwks_url: data.get('public_key_jwks_url') || null,
+      execute: data.get('execute') === 'on',
+      actor: 'workbench'
+    })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Provider refresh recovery 失败';
+    return;
+  }
+  status.textContent = 'recovery ' + result.status + ' · actions ' + result.action_count + ' · executed ' + result.executed_action_count;
+  await load();
 });
 document.getElementById('approval-decision-form').addEventListener('submit', async (event) => {
   event.preventDefault();

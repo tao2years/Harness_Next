@@ -229,6 +229,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderProviderManagement/);
     assert.match(appScript, /Provider Trust Summary/);
+    assert.match(appScript, /Provider Refresh Recovery/);
+    assert.match(appScript, /api\/trust\/jwks-refresh-recovery/);
     assert.match(appScript, /Provider Key Status/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
@@ -254,6 +256,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
     assert.equal(snapshot.governance.audit.anchor_providers.provider_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_refreshes.refresh_count, 0);
+    assert.equal(snapshot.governance.audit.provider_key_refresh_recoveries.recovery_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_statuses.status_change_count, 0);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 0);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 0);
@@ -362,12 +365,25 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
       '--actor',
       'security-admin'
     ]);
+    const recovery = await runCli([
+      'trust',
+      'recover-jwks-refresh',
+      '--root',
+      root,
+      '--provider-id',
+      'workbench-provider',
+      '--key-id',
+      'workbench-provider-key',
+      '--actor',
+      'security-admin'
+    ]);
 
     const snapshot = await buildWorkbenchSnapshot({ root });
     const providers = snapshot.governance.audit.anchor_providers;
     const provider = providers.providers[0];
     const key = provider.keys[0];
     const refreshes = snapshot.governance.audit.provider_key_refreshes;
+    const recoveries = snapshot.governance.audit.provider_key_refresh_recoveries;
     const statuses = snapshot.governance.audit.provider_key_statuses;
 
     assert.equal(jwksRequests, 2);
@@ -392,6 +408,13 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(refreshes.refreshed_count, 1);
     assert.equal(refreshes.failed_count, 1);
     assert.equal(refreshes.failures[0].reason, 'jwks_pin_mismatch');
+    assert.equal(recovery.unresolved_failure_count, 1);
+    assert.equal(recovery.executable_action_count, 0);
+    assert.equal(recovery.actions[0].action, 'security_review_pin_policy');
+    assert.equal(recoveries.event_log.status, 'valid');
+    assert.equal(recoveries.recovery_count, 1);
+    assert.equal(recoveries.planned_count, 1);
+    assert.equal(recoveries.latest_plan.plan_id, recovery.plan_id);
     assert.equal(statuses.event_log.status, 'valid');
     assert.equal(statuses.status_change_count, 1);
     assert.equal(statuses.suspended_count, 1);
@@ -401,8 +424,28 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(statuses.changes[0].reason, 'browser governance review');
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_recovery_planned_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 1);
     assert.equal(JSON.stringify(snapshot).includes('secret-token'), false);
+    const server = createWorkbenchServer({ root });
+    await listen(server);
+    try {
+      const apiResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/trust/jwks-refresh-recovery`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          provider_id: 'workbench-provider',
+          key_id: 'workbench-provider-key',
+          actor: 'workbench'
+        })
+      });
+      const apiResult = await apiResponse.json();
+      assert.equal(apiResponse.status, 200);
+      assert.equal(apiResult.unresolved_failure_count, 1);
+      assert.equal(apiResult.actions[0].action, 'security_review_pin_policy');
+    } finally {
+      await close(server);
+    }
   } finally {
     await close(remote);
   }

@@ -1,5 +1,32 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWKS Refresh Failure Recovery Policy
+
+更新时间：2026-06-15
+
+Provider JWKS refresh failure 已从审计 finding 推进为一等恢复策略：
+
+- Runtime 入口为 `planAnchorProviderKeyRefreshRecovery()`。
+- CLI 入口为 `trust recover-jwks-refresh`。
+- 恢复策略事实写入 `.harness/governance/anchor-provider-key-refresh-recoveries.jsonl`。
+- 恢复计划写入 `.harness/governance/recovery/provider-key-refresh/`。
+- Workbench Provider 管理视图新增 `Provider Refresh Recovery` 卡片。
+- Workbench API 为 `POST /api/trust/jwks-refresh-recovery`。
+- `jwks_http_error`、`jwks_fetch_failed`、`jwks_invalid_response`、`jwks_refresh_failed` 可自动 retry。
+- `jwks_refresh_url_unavailable` 只有传入显式 JWKS URL 时可自动执行。
+- `jwks_missing_kid` 和 `jwks_pin_mismatch` 需要人工治理。
+- `jwks_pin_mismatch` 在 Governance Audit 中按 critical 处理。
+- recovery plan、recovery ledger、trust bundle 和 Workbench snapshot 不持久化 JWKS query token。
+
+当前仍待深化：
+
+- pin policy 与团队规则集联动。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+- Trace 图谱接入 provider refresh recovery 链路。
+- Evolution 从连续 refresh failure 中提取经验候选。
+
 ## 最新记忆：Provider JWKS Stale Auto Refresh
 
 更新时间：2026-06-15
@@ -18,7 +45,6 @@ remote JWKS stale cache 已从审计发现推进到受控刷新：
 
 当前仍待深化：
 
-- refresh failure recovery policy。
 - pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
@@ -41,7 +67,6 @@ Provider key 生命周期状态变更已经进入独立治理账本：
 
 当前仍待深化：
 
-- refresh failure recovery policy。
 - pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
@@ -64,8 +89,6 @@ Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledg
 
 当前仍待深化：
 
-- stale cache 自动刷新策略。
-- refresh failure recovery policy。
 - pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
@@ -87,8 +110,6 @@ Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledg
 
 当前仍待深化：
 
-- stale cache 自动刷新策略。
-- refresh failure recovery policy。
 - pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
@@ -112,9 +133,7 @@ Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledg
 
 当前仍待深化：
 
-- JWKS stale cache / refresh failure recovery policy。
 - pin policy 与团队规则集联动。
-- Workbench Provider 管理视图。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。

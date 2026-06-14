@@ -1594,16 +1594,33 @@ test('package registry audit reports remote JWKS missing kid refresh failures', 
       /JWK not found in JWKS/
     );
     const trustBundleRaw = await readFile(join(root, '.harness', 'governance', 'anchor-provider-key-refreshes.jsonl'), 'utf8');
+    const recovery = await runCli([
+      'trust',
+      'recover-jwks-refresh',
+      '--root',
+      root,
+      '--actor',
+      'security-admin'
+    ]);
+    const recoveryPlanRaw = await readFile(recovery.plan_path, 'utf8');
     const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'missing-kid-audit']);
     const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
 
     assert.equal(jwksRequests, 1);
     assert.equal(trustBundleRaw.includes('secret-token'), false);
+    assert.equal(recovery.unresolved_failure_count, 1);
+    assert.equal(recovery.executable_action_count, 0);
+    assert.equal(recovery.actions[0].action, 'rotate_or_rebind_key_id');
+    assert.equal(recovery.actions[0].requires_human_review, true);
+    assert.equal(recoveryPlanRaw.includes('secret-token'), false);
     assert.equal(auditReport.coverage.anchor_provider_key_refresh_count, 1);
     assert.equal(auditReport.coverage.anchor_provider_key_refresh_success_count, 0);
     assert.equal(auditReport.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_recovery_planned_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_recovery_executed_count, 0);
     assert.equal(auditReport.coverage.status, 'fail');
     assert.equal(report.anchor_provider_key_refreshes.event_log.status, 'valid');
+    assert.equal(report.anchor_provider_key_refresh_recoveries.latest_plan.plan_id, recovery.plan_id);
     assert.equal(report.anchor_provider_key_refreshes.failures[0].reason, 'jwks_missing_kid');
     assert.equal(report.findings.some((finding) => finding.reason === 'jwks_missing_kid'), true);
   } finally {
@@ -1726,13 +1743,54 @@ test('package registry audit reports stale remote JWKS key caches', async () => 
       '--actor',
       'security-admin'
     ]);
+    const plannedRecovery = await runCli([
+      'trust',
+      'recover-jwks-refresh',
+      '--root',
+      root,
+      '--provider-id',
+      'stale-jwks-provider',
+      '--key-id',
+      'stale-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--actor',
+      'security-admin'
+    ]);
+    const executedRecovery = await runCli([
+      'trust',
+      'recover-jwks-refresh',
+      '--root',
+      root,
+      '--provider-id',
+      'stale-jwks-provider',
+      '--key-id',
+      'stale-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--execute',
+      '--actor',
+      'security-admin'
+    ]);
+    const recoveredTrustBundleRaw = await readFile(trustPath, 'utf8');
+    const recoveryLedgerRaw = await readFile(join(root, '.harness', 'governance', 'anchor-provider-key-refresh-recoveries.jsonl'), 'utf8');
     const failedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'stale-jwks-audit']);
 
     assert.equal(failedRefresh.stale_key_count, 1);
     assert.equal(failedRefresh.refreshed_count, 0);
     assert.equal(failedRefresh.failed_count, 1);
     assert.equal(failedRefresh.failures[0].reason, 'jwks_refresh_url_unavailable');
+    assert.equal(plannedRecovery.unresolved_failure_count, 1);
+    assert.equal(plannedRecovery.executable_action_count, 1);
+    assert.equal(plannedRecovery.actions[0].action, 'retry_with_explicit_endpoint');
+    assert.equal(executedRecovery.status, 'recovery_execution_complete');
+    assert.equal(executedRecovery.executed_action_count, 1);
+    assert.equal(executedRecovery.failed_count, 0);
+    assert.equal(recoveredTrustBundleRaw.includes('secret-token'), false);
+    assert.equal(recoveryLedgerRaw.includes('secret-token'), false);
     assert.equal(failedAuditReport.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(failedAuditReport.coverage.anchor_provider_key_refresh_recovery_planned_count, 2);
+    assert.equal(failedAuditReport.coverage.anchor_provider_key_refresh_recovery_executed_count, 1);
   } finally {
     await closeHttp(remote);
   }

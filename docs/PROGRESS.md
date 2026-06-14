@@ -1,5 +1,57 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider JWKS Refresh Failure Recovery Policy
+
+更新时间：2026-06-15 02:10:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 remote JWKS refresh failure 从审计 finding 推进为一等恢复策略，形成 plan、policy、execution、audit、Workbench 可见性闭环。
+
+已完成：
+
+- Runtime 新增 `planAnchorProviderKeyRefreshRecovery()`。
+- CLI 新增 `trust recover-jwks-refresh`。
+- 新增 `.harness/governance/anchor-provider-key-refresh-recoveries.jsonl`。
+- 新增 `.harness/governance/recovery/provider-key-refresh/` 恢复计划目录。
+- 恢复策略按 failure reason 生成 `retry_refresh`、`retry_with_explicit_endpoint`、`repair_refresh_endpoint`、`rotate_or_rebind_key_id`、`security_review_pin_policy` 等 action。
+- 仅 `retry_refresh` 和带显式 JWKS URL 的 `retry_with_explicit_endpoint` 可自动执行。
+- `jwks_missing_kid` 与 `jwks_pin_mismatch` 保持人工治理动作，不自动改 key id 或 pin。
+- `jwks_pin_mismatch` 在 Governance Audit 中提升为 critical。
+- Governance Audit Report 新增 `anchor_provider_key_refresh_recoveries`。
+- Governance Audit coverage 新增 recovery planned / executed / waiting / partial 计数。
+- Workbench Provider 管理视图新增 `Provider Refresh Recovery` 卡片与 API 表单入口。
+- Workbench 新增 `POST /api/trust/jwks-refresh-recovery`，通过 Runtime 写入事实链。
+- Recovery plan、recovery ledger、trust bundle 和 Workbench snapshot 均不持久化 JWKS query token。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-jwks-refresh-recovery-policy.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "missing kid|stale remote JWKS|remote JWKS"
+node --test test/workbench.test.mjs --test-name-pattern "provider trust|app shell"
+npm test
+codeagentcli plugin validate .
+Workbench browser smoke: title=Harness_Next Workbench, Provider Refresh Recovery / Provider 管理 / 治理审计可见
+```
+
+下一步优先级：
+
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
+4. Trace 图谱接入 provider refresh recovery 链路。
+5. Evolution 从连续 refresh failure 中提取经验候选。
+
 ## 最新增量：Provider JWKS Stale Auto Refresh
 
 更新时间：2026-06-15 01:24:21 +08:00
@@ -41,10 +93,9 @@ Workbench browser smoke: title=Harness_Next Workbench, Provider 管理 / 治理�
 
 下一步优先级：
 
-1. refresh failure recovery policy。
-2. pin policy 与团队规则集联动。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Provider Key Status Ledger
 
@@ -85,10 +136,9 @@ codeagentcli plugin validate .
 
 下一步优先级：
 
-1. refresh failure recovery policy。
-2. pin policy 与团队规则集联动。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Workbench Provider 管理视图
 
@@ -127,11 +177,9 @@ codeagentcli plugin validate .
 
 下一步优先级：
 
-1. stale cache 自动刷新策略。
-2. refresh failure recovery policy。
-3. pin policy 与团队规则集联动。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Provider JWKS Stale Cache Policy
 
@@ -167,11 +215,9 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|stal
 
 下一步优先级：
 
-1. stale cache 自动刷新策略。
-2. refresh failure recovery policy。
-3. pin policy 与团队规则集联动。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Provider JWKS Refresh Findings
 
@@ -208,10 +254,9 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|miss
 
 下一步优先级：
 
-1. JWKS stale cache / refresh failure recovery policy。
-2. pin policy 与团队规则集联动。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Provider JWKS Pinning
 
@@ -1589,11 +1634,11 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化 JWKS stale cache 自动刷新与 refresh failure recovery policy。
-2. 深化 pin policy 与团队规则集联动。
-3. 深化 Workbench Provider 管理视图。
-4. 深化 X.509 证书链验证。
-5. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
+1. 深化 pin policy 与团队规则集联动。
+2. 深化 X.509 证书链验证。
+3. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
+4. 深化 Trace 图谱中的 provider refresh recovery 链路。
+5. 深化 Evolution 对连续 refresh failure 的经验候选提取。
 
 ## 9. 阅读顺序
 

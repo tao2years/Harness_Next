@@ -48,10 +48,9 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|stal
 - Audit coverage 能统计 stale remote JWKS key 数。
 - stale cache finding 使 audit status 进入 `warn`。
 
-## 后续缺口
+## 后续主线
 
-1. refresh failure recovery policy。
-2. pin policy 与团队规则集联动。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口。
-5. 透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口。
+4. 透明日志 inclusion proof。

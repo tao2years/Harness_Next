@@ -108,8 +108,7 @@ codeagentcli plugin validate .
 
 下一层应继续推进：
 
-1. stale cache 自动刷新策略。
-2. refresh failure recovery policy。
-3. pin policy 与团队规则集联动。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. pin policy 与团队规则集联动。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口与透明日志 inclusion proof。
+4. Trace 图谱中的 provider refresh recovery 链路。
