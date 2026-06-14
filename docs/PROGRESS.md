@@ -1,5 +1,51 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider JWKS Stale Auto Refresh
+
+更新时间：2026-06-15 01:24:21 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 remote JWKS stale cache 从审计发现推进到受控自动刷新，让治理链路能更新过期 key material，并保留刷新事实链。
+
+已完成：
+
+- Runtime 新增 `refreshStaleAnchorProviderJwks()`。
+- CLI 新增 `trust refresh-stale-jwks`。
+- remote JWKS source 新增脱敏字段 `endpoint_path`。
+- 自动刷新使用 `endpoint_origin + endpoint_path` 重建不带 query 的刷新 URL。
+- 刷新成功会更新 key 的 `public_key`、`public_key_hash`、`fetched_at` 和 `stale_after`。
+- 刷新尝试继续写入 `.harness/governance/anchor-provider-key-refreshes.jsonl`。
+- 历史 source 缺少 endpoint path 时写入 `jwks_refresh_url_unavailable` 失败事实。
+- Workbench Provider 管理视图展示 remote JWKS endpoint path。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-jwks-stale-auto-refresh.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "stale remote JWKS"
+node --test test/workbench.test.mjs --test-name-pattern "provider trust|app shell"
+npm test
+codeagentcli plugin validate .
+Workbench browser smoke: title=Harness_Next Workbench, Provider 管理 / 治理审计 / Trace 中心 / Evolution 收件箱可见
+```
+
+下一步优先级：
+
+1. refresh failure recovery policy。
+2. pin policy 与团队规则集联动。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Provider Key Status Ledger
 
 更新时间：2026-06-15 01:08:32 +08:00
@@ -39,11 +85,10 @@ codeagentcli plugin validate .
 
 下一步优先级：
 
-1. stale cache 自动刷新策略。
-2. refresh failure recovery policy。
-3. pin policy 与团队规则集联动。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+1. refresh failure recovery policy。
+2. pin policy 与团队规则集联动。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Workbench Provider 管理视图
 

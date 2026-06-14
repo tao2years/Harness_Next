@@ -487,6 +487,7 @@ function summarizePublicKeySource(source) {
   return {
     kind: source.kind ?? null,
     endpoint_origin: source.endpoint_origin ?? null,
+    endpoint_path: source.endpoint_path ?? null,
     endpoint_hash: source.endpoint_hash ?? null,
     key_count: source.key_count ?? null,
     selected_kid: source.selected_kid ?? null,

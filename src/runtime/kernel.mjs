@@ -1221,6 +1221,149 @@ export async function updateAnchorProviderKeyStatus({
   };
 }
 
+export async function refreshStaleAnchorProviderJwks({
+  root,
+  providerId = null,
+  keyId = null,
+  publicKeyJwksUrl = null,
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeProviderId = providerId ? safeIdSegment(providerId, 'anchor provider id') : null;
+  const normalizedKeyId = keyId ? requireNonEmptyString(keyId, 'anchor provider key id') : null;
+  const trustPath = anchorProviderTrustPath(root);
+  const existing = await readJsonFile(trustPath, null);
+  const providers = Array.isArray(existing?.providers)
+    ? existing.providers.map(normalizeAnchorProviderTrustRecord).filter(Boolean)
+    : [];
+  const now = new Date().toISOString();
+  const targets = [];
+  for (const provider of providers) {
+    if (safeProviderId && provider.provider_id !== safeProviderId) {
+      continue;
+    }
+    for (const key of provider.keys ?? []) {
+      if (normalizedKeyId && key.key_id !== normalizedKeyId) {
+        continue;
+      }
+      const source = key.public_key_source ?? provider.public_key_source ?? null;
+      if (!isStaleRemoteJwksSource(source, now)) {
+        continue;
+      }
+      targets.push({ provider, key, source });
+    }
+  }
+  const refreshed = [];
+  const failures = [];
+  const providerMap = new Map(providers.map((provider) => [provider.provider_id, provider]));
+  for (const target of targets) {
+    const refreshUrl = publicKeyJwksUrl ?? jwksRefreshUrlFromSource(target.source);
+    if (!refreshUrl) {
+      const failure = {
+        provider_id: target.provider.provider_id,
+        key_id: target.key.key_id,
+        reason: 'jwks_refresh_url_unavailable',
+        detail: 'Remote JWKS source does not include a refreshable endpoint path'
+      };
+      await recordAnchorProviderKeyRefresh({
+        root,
+        providerId: failure.provider_id,
+        keyId: failure.key_id,
+        actor,
+        status: 'failed',
+        reason: failure.reason,
+        detail: failure.detail,
+        source: target.source
+      });
+      failures.push(failure);
+      continue;
+    }
+    try {
+      const remoteJwks = await fetchRemoteJwksMaterial(refreshUrl, {
+        keyId: target.key.key_id,
+        pinHash: target.source?.pin_hash ?? null,
+        maxAgeDays: target.source?.max_age_days ?? 30,
+        fetchedAt: now
+      });
+      await recordAnchorProviderKeyRefresh({
+        root,
+        providerId: target.provider.provider_id,
+        keyId: target.key.key_id,
+        actor,
+        status: 'refreshed',
+        publicKeyHash: sha256Hex(remoteJwks.publicKey),
+        source: remoteJwks.source
+      });
+      const provider = providerMap.get(target.provider.provider_id);
+      const nextKeys = provider.keys.map((key) => key.key_id === target.key.key_id
+        ? {
+            ...key,
+            public_key: remoteJwks.publicKey,
+            public_key_hash: sha256Hex(remoteJwks.publicKey),
+            public_key_source: remoteJwks.source,
+            updated_by: actor,
+            updated_at: now
+          }
+        : key);
+      const activeKey = selectActiveProviderKey(nextKeys, provider.key_id) ?? nextKeys.at(-1) ?? null;
+      providerMap.set(provider.provider_id, {
+        ...provider,
+        key_id: activeKey?.key_id ?? provider.key_id ?? null,
+        public_key: activeKey?.public_key ?? provider.public_key ?? null,
+        public_key_hash: activeKey?.public_key_hash ?? provider.public_key_hash ?? null,
+        public_key_source: activeKey?.public_key_source ?? provider.public_key_source ?? null,
+        keys: nextKeys,
+        updated_by: actor,
+        updated_at: now
+      });
+      refreshed.push({
+        provider_id: target.provider.provider_id,
+        key_id: target.key.key_id,
+        public_key_hash: sha256Hex(remoteJwks.publicKey),
+        stale_after: remoteJwks.source.stale_after
+      });
+    } catch (error) {
+      const failure = {
+        provider_id: target.provider.provider_id,
+        key_id: target.key.key_id,
+        reason: classifyJwksRefreshFailure(error),
+        detail: error.message
+      };
+      await recordAnchorProviderKeyRefresh({
+        root,
+        providerId: failure.provider_id,
+        keyId: failure.key_id,
+        actor,
+        status: 'failed',
+        reason: failure.reason,
+        detail: failure.detail,
+        source: summarizeJwksEndpoint(refreshUrl, {
+          pinHash: target.source?.pin_hash ?? null,
+          maxAgeDays: target.source?.max_age_days ?? 30
+        })
+      });
+      failures.push(failure);
+    }
+  }
+  if (refreshed.length > 0) {
+    await writeJsonFile(trustPath, {
+      schema_version: existing?.schema_version ?? 1,
+      updated_at: now,
+      updated_by: actor,
+      providers: [...providerMap.values()].sort((a, b) => String(a.provider_id).localeCompare(String(b.provider_id)))
+    });
+  }
+  return {
+    status: failures.length > 0 ? 'stale_jwks_refresh_partial' : 'stale_jwks_refresh_complete',
+    stale_key_count: targets.length,
+    refreshed_count: refreshed.length,
+    failed_count: failures.length,
+    refreshed,
+    failures,
+    trust_path: trustPath
+  };
+}
+
 export async function installPackage({
   root,
   packageId,
@@ -5697,6 +5840,9 @@ async function recordAnchorProviderKeyStatus({
 
 function classifyJwksRefreshFailure(error) {
   const message = error?.message ?? String(error);
+  if (/refreshable endpoint path/.test(message)) {
+    return 'jwks_refresh_url_unavailable';
+  }
   if (/JWK not found in JWKS/.test(message)) {
     return 'jwks_missing_kid';
   }
@@ -5723,6 +5869,7 @@ function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = 
     return {
       kind: 'remote_jwks',
       endpoint_origin: url.origin,
+      endpoint_path: url.pathname,
       endpoint_hash: sha256Hex({
         protocol: url.protocol,
         host: url.host,
@@ -5739,6 +5886,7 @@ function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = 
     return {
       kind: 'remote_jwks',
       endpoint_origin: null,
+      endpoint_path: null,
       endpoint_hash: null,
       key_count: null,
       selected_kid: null,
@@ -6486,6 +6634,7 @@ function summarizePublicKeySource(source) {
   return {
     kind: source.kind ?? null,
     endpoint_origin: source.endpoint_origin ?? null,
+    endpoint_path: source.endpoint_path ?? null,
     endpoint_hash: source.endpoint_hash ?? null,
     key_count: source.key_count ?? null,
     selected_kid: source.selected_kid ?? null,
@@ -6830,6 +6979,7 @@ async function fetchRemoteJwksMaterial(jwksUrl, {
     source: {
       kind: 'remote_jwks',
       endpoint_origin: url.origin,
+      endpoint_path: url.pathname,
       endpoint_hash: sha256Hex({
         protocol: url.protocol,
         host: url.host,
@@ -6858,6 +7008,26 @@ function jwksStaleAfter(fetchedAt, maxAgeDays) {
     return null;
   }
   return new Date(fetchedMs + maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function jwksRefreshUrlFromSource(source) {
+  if (source?.kind !== 'remote_jwks' || !source.endpoint_origin || !source.endpoint_path) {
+    return null;
+  }
+  try {
+    return new URL(source.endpoint_path, source.endpoint_origin).toString();
+  } catch {
+    return null;
+  }
+}
+
+function isStaleRemoteJwksSource(source, now = new Date().toISOString()) {
+  if (source?.kind !== 'remote_jwks' || !source.stale_after) {
+    return false;
+  }
+  const staleAfterMs = Date.parse(source.stale_after);
+  const nowMs = Date.parse(now);
+  return Number.isFinite(staleAfterMs) && Number.isFinite(nowMs) && staleAfterMs < nowMs;
 }
 
 function constantTimeStringEqual(left, right) {
@@ -6925,6 +7095,7 @@ function normalizePublicKeySource(source) {
   return {
     kind: typeof source.kind === 'string' ? source.kind : null,
     endpoint_origin: typeof source.endpoint_origin === 'string' ? source.endpoint_origin : null,
+    endpoint_path: typeof source.endpoint_path === 'string' ? source.endpoint_path : null,
     endpoint_hash: typeof source.endpoint_hash === 'string' ? source.endpoint_hash : null,
     key_count: Number.isInteger(source.key_count) ? source.key_count : null,
     selected_kid: typeof source.selected_kid === 'string' ? source.selected_kid : null,
@@ -7218,6 +7389,7 @@ function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes,
         provider_id: staleKey.provider_id,
         key_id: staleKey.key_id,
         endpoint_origin: staleKey.endpoint_origin,
+        endpoint_path: staleKey.endpoint_path,
         endpoint_hash: staleKey.endpoint_hash,
         fetched_at: staleKey.fetched_at,
         stale_after: staleKey.stale_after,
@@ -7445,6 +7617,7 @@ function collectStaleRemoteJwksKeys(bundle, now = new Date()) {
         provider_id: provider.provider_id,
         key_id: key.key_id,
         endpoint_origin: source.endpoint_origin ?? null,
+        endpoint_path: source.endpoint_path ?? null,
         endpoint_hash: source.endpoint_hash ?? null,
         fetched_at: source.fetched_at ?? null,
         stale_after: source.stale_after,

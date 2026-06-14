@@ -1614,12 +1614,14 @@ test('package registry audit reports remote JWKS missing kid refresh failures', 
 test('package registry audit reports stale remote JWKS key caches', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-remote-jwks-stale-'));
   const { publicKey } = generateKeyPairSync('ed25519');
-  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'stale-key' };
+  const refreshedPair = generateKeyPairSync('ed25519');
+  let activePublicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'stale-key' };
+  const refreshedPublicJwk = { ...refreshedPair.publicKey.export({ format: 'jwk' }), kid: 'stale-key' };
   let port = null;
   const remote = createServer((request, response) => {
     if (request.method === 'GET' && request.url.startsWith('/jwks')) {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ keys: [publicJwk] }));
+      response.end(JSON.stringify({ keys: [activePublicJwk] }));
       return;
     }
     response.writeHead(404, { 'content-type': 'application/json' });
@@ -1670,7 +1672,67 @@ test('package registry audit reports stale remote JWKS key caches', async () => 
     assert.equal(finding.subject, 'anchor_provider_key');
     assert.equal(finding.refs.provider_id, 'stale-jwks-provider');
     assert.equal(finding.refs.key_id, 'stale-key');
+    assert.equal(finding.refs.endpoint_path, '/jwks');
     assert.equal(finding.refs.max_age_days, 1);
+
+    activePublicJwk = refreshedPublicJwk;
+    const refreshed = await runCli([
+      'trust',
+      'refresh-stale-jwks',
+      '--root',
+      root,
+      '--provider-id',
+      'stale-jwks-provider',
+      '--key-id',
+      'stale-key',
+      '--actor',
+      'security-admin'
+    ]);
+    const refreshedTrustBundleRaw = await readFile(trustPath, 'utf8');
+    const refreshedTrustBundle = JSON.parse(refreshedTrustBundleRaw);
+    const refreshedKey = refreshedTrustBundle.providers[0].keys[0];
+    const refreshedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'stale-jwks-audit']);
+    const refreshedReport = JSON.parse(await readFile(refreshedAuditReport.report_path, 'utf8'));
+
+    assert.equal(refreshed.stale_key_count, 1);
+    assert.equal(refreshed.refreshed_count, 1);
+    assert.equal(refreshed.failed_count, 0);
+    assert.equal(JSON.parse(refreshedKey.public_key).x, refreshedPublicJwk.x);
+    assert.equal(refreshedKey.public_key_source.endpoint_path, '/jwks');
+    assert.match(refreshedKey.public_key_source.stale_after, /^20/);
+    assert.equal(refreshedTrustBundleRaw.includes('secret-token'), false);
+    assert.equal(refreshedAuditReport.coverage.anchor_provider_remote_jwks_stale_key_count, 0);
+    assert.equal(refreshedAuditReport.coverage.anchor_provider_key_refresh_success_count, 2);
+    assert.equal(refreshedReport.findings.some((item) => item.reason === 'jwks_cache_stale'), false);
+
+    const legacySource = {
+      ...refreshedKey.public_key_source,
+      endpoint_path: null,
+      fetched_at: '2026-01-01T00:00:00.000Z',
+      stale_after: '2026-01-02T00:00:00.000Z'
+    };
+    refreshedTrustBundle.providers[0].keys[0].public_key_source = legacySource;
+    refreshedTrustBundle.providers[0].public_key_source = legacySource;
+    await writeFile(trustPath, JSON.stringify(refreshedTrustBundle, null, 2), 'utf8');
+    const failedRefresh = await runCli([
+      'trust',
+      'refresh-stale-jwks',
+      '--root',
+      root,
+      '--provider-id',
+      'stale-jwks-provider',
+      '--key-id',
+      'stale-key',
+      '--actor',
+      'security-admin'
+    ]);
+    const failedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'stale-jwks-audit']);
+
+    assert.equal(failedRefresh.stale_key_count, 1);
+    assert.equal(failedRefresh.refreshed_count, 0);
+    assert.equal(failedRefresh.failed_count, 1);
+    assert.equal(failedRefresh.failures[0].reason, 'jwks_refresh_url_unavailable');
+    assert.equal(failedAuditReport.coverage.anchor_provider_key_refresh_failed_count, 1);
   } finally {
     await closeHttp(remote);
   }

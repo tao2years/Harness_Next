@@ -2524,6 +2524,7 @@ function renderProviderKeyLine(key) {
     source.kind,
     source.selected_kid ? 'kid ' + source.selected_kid : null,
     source.endpoint_origin,
+    source.endpoint_path,
     source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null,
     source.stale_after ? 'stale after ' + source.stale_after : null
   ].filter(Boolean).join(' · ') || 'no source';
@@ -2536,6 +2537,7 @@ function renderProviderRefreshLine(refresh) {
     source.kind,
     source.selected_kid ? 'kid ' + source.selected_kid : null,
     source.endpoint_origin,
+    source.endpoint_path,
     source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null
   ].filter(Boolean).join(' · ') || 'no source';
   const reason = refresh.reason ? ' · ' + refresh.reason : '';

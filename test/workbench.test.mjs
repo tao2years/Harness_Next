@@ -382,6 +382,7 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(key.key_id, 'workbench-provider-key');
     assert.equal(key.public_key_source.kind, 'remote_jwks');
     assert.equal(key.public_key_source.endpoint_origin, `http://127.0.0.1:${port}`);
+    assert.equal(key.public_key_source.endpoint_path, '/jwks');
     assert.equal(key.public_key_source.selected_kid, 'workbench-provider-key');
     assert.equal(key.public_key_source.pin_hash, pinHash);
     assert.equal(key.status, 'suspended');

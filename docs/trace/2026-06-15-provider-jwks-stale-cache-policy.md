@@ -25,8 +25,9 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 ## 边界
 
 - 本轮实现的是审计级 stale cache policy。
-- stale key 不会自动禁用，也不会自动触发网络刷新。
-- 自动刷新、失败重试、恢复动作、审批策略和 Workbench 操作入口仍在后续能力内。
+- 后续增量 `docs/trace/2026-06-15-provider-jwks-stale-auto-refresh.md` 已补齐受控自动刷新。
+- stale key 不会自动禁用。
+- 失败重试、恢复动作、审批策略仍在后续能力内。
 
 ## 验证
 
@@ -49,10 +50,8 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|stal
 
 ## 后续缺口
 
-1. stale cache 自动刷新策略。
-2. refresh failure recovery policy。
-3. pin policy 与团队规则集联动。
-4. Workbench Provider 管理视图。
-5. X.509 证书链验证。
-6. Receipt 在线重新验证入口。
-7. 透明日志 inclusion proof。
+1. refresh failure recovery policy。
+2. pin policy 与团队规则集联动。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口。
+5. 透明日志 inclusion proof。

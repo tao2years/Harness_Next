@@ -459,6 +459,28 @@ test('parseCliArgs dispatches supported harness commands', () => {
   });
   assert.deepEqual(parseCliArgs([
     'trust',
+    'refresh-stale-jwks',
+    '--root',
+    'D:/repo',
+    '--provider-id',
+    'jwks-provider',
+    '--key-id',
+    'remote-jwks-key',
+    '--public-key-jwks-url',
+    'https://keys.example.test/.well-known/jwks.json',
+    '--actor',
+    'security-admin'
+  ]), {
+    command: 'trust',
+    subcommand: 'refresh-stale-jwks',
+    root: 'D:/repo',
+    providerId: 'jwks-provider',
+    keyId: 'remote-jwks-key',
+    publicKeyJwksUrl: 'https://keys.example.test/.well-known/jwks.json',
+    actor: 'security-admin'
+  });
+  assert.deepEqual(parseCliArgs([
+    'trust',
     'provider-add',
     '--root',
     'D:/repo',

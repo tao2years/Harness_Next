@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWKS Stale Auto Refresh
+
+更新时间：2026-06-15
+
+remote JWKS stale cache 已从审计发现推进到受控刷新：
+
+- Runtime 入口为 `refreshStaleAnchorProviderJwks()`。
+- CLI 入口为 `trust refresh-stale-jwks`。
+- source 新增脱敏字段 `endpoint_path`。
+- 自动刷新使用 `endpoint_origin + endpoint_path` 重建不带 query 的 JWKS URL。
+- 刷新成功会更新 key material、public key hash、`fetched_at` 和 `stale_after`。
+- 刷新尝试继续写入 `.harness/governance/anchor-provider-key-refreshes.jsonl`。
+- 历史 source 缺少 endpoint path 时，写入 `jwks_refresh_url_unavailable` 失败事实。
+- Workbench Provider 管理视图展示 remote JWKS endpoint path。
+- 完整 JWKS URL 和 query token 仍不进入治理文件。
+
+当前仍待深化：
+
+- refresh failure recovery policy。
+- pin policy 与团队规则集联动。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider Key Status Ledger
 
 更新时间：2026-06-15
@@ -17,7 +41,6 @@ Provider key 生命周期状态变更已经进入独立治理账本：
 
 当前仍待深化：
 
-- stale cache 自动刷新策略。
 - refresh failure recovery policy。
 - pin policy 与团队规则集联动。
 - X.509 证书链。

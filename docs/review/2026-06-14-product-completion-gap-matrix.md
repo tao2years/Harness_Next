@@ -1,5 +1,29 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider JWKS Stale Auto Refresh
+
+更新时间：2026-06-15 01:24:21 +08:00
+
+本轮关闭 remote JWKS stale cache 只能审计发现、不能受控刷新的缺口：Runtime 现在可以扫描 stale key，使用脱敏 source 重建刷新 URL，刷新 key material，并把结果写入 refresh ledger。
+
+已完成：
+
+- Runtime 新增 stale JWKS refresh 入口。
+- CLI 新增 `trust refresh-stale-jwks`。
+- remote JWKS source 新增 `endpoint_path`，不保存 query token。
+- stale key 刷新成功后更新 public key、hash、fetched_at 和 stale_after。
+- 缺少可刷新 endpoint path 时写入 `jwks_refresh_url_unavailable`。
+- Governance Audit stale finding 可在刷新后消失。
+- Workbench Provider 管理视图展示 endpoint path。
+
+剩余缺口更新：
+
+- stale cache 自动刷新策略已落地。
+- refresh failure recovery policy 仍未完成。
+- pin policy 与团队规则集联动仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider Key Status Ledger
 
 更新时间：2026-06-15 01:08:32 +08:00
@@ -20,7 +44,7 @@
 剩余缺口更新：
 
 - Provider key 状态变更独立账本已落地。
-- stale cache 自动刷新策略仍未完成。
+- stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 仍未完成。
 - pin policy 与团队规则集联动仍未完成。
 - X.509 证书链验证仍未完成。
@@ -47,7 +71,7 @@
 
 - Provider 管理视图首批能力已落地。
 - Provider key 状态变更独立账本已落地。
-- stale cache 自动刷新策略仍未完成。
+- stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 仍未完成。
 - pin policy 与团队规则集联动仍未完成。
 - X.509 证书链验证仍未完成。
@@ -71,7 +95,7 @@
 剩余缺口更新：
 
 - stale cache 审计级 finding 已落地。
-- stale cache 自动刷新策略仍未完成。
+- stale cache 自动刷新策略已在后续增量落地。
 - refresh failure recovery policy 仍未完成。
 - pin policy 与团队规则集联动仍未完成。
 - X.509 证书链验证仍未完成。
