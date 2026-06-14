@@ -163,7 +163,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Stage Graph：Workbench 从 PackageLock 展示 stage、transition、gate、checkpoint 和 recovery route。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
-- Trace 图谱：展示 event、Evidence、Trace bundle、Trace record 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail。
+- Trace 图谱：展示 event、Evidence、Trace bundle、Trace record、recovery execution、recovery action 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail，event 节点联动 Event Detail。
 
 Design Studio 的首批默认生命周期是：
 
@@ -446,7 +446,7 @@ related_evidence[]
 当前仍待深化：
 
 - evidence 与 trace record 的语义级匹配。
-- adapter invocation 与 recovery action 的详情联动。
+- adapter invocation 专用详情视图。
 
 ## 17. CI Adapter 真实执行器当前边界
 
@@ -713,22 +713,25 @@ correlation_id
 当前仍待深化：
 
 - evidence 与 trace record 的语义级匹配。
-- adapter invocation 与 recovery action 的页面内详情联动。
+- adapter invocation 专用详情视图。
 
 ## 25. Workbench Trace 图谱当前边界
 
-当前 Workbench 已具备首批只读 Trace 图谱：
+当前 Workbench 已具备 Trace 图谱节点联动：
 
 - `buildWorkbenchSnapshot()` 暴露 `trace_graphs[]`。
 - 图谱以 `run_id` 为边界。
-- 节点类型包括 `run`、`event`、`evidence`、`trace` 和 `trace_record`。
-- 边类型包括 `run_event`、`run_evidence`、`run_trace`、`trace_record`、`event_evidence_ref`、`event_trace_ref` 和 `correlates`。
+- 节点类型包括 `run`、`event`、`evidence`、`trace`、`trace_record`、`recovery_execution` 和 `recovery_action`。
+- 边类型包括 `run_event`、`run_evidence`、`run_trace`、`trace_record`、`event_evidence_ref`、`event_trace_ref`、`run_recovery_execution`、`recovery_action` 和 `correlates`。
 - `correlates` 使用 `correlation_id` 连接 `adapter_result` evidence 与 trace record。
-- Workbench 页面新增 `Trace 图谱` 面板，展示节点、边和 correlation 摘要。
+- Workbench 页面包含 `Trace 图谱`、`Trace 图谱节点` 和 `Event 详情` 面板。
+- 图谱 evidence 节点联动 Evidence Detail。
+- 图谱 trace / trace_record 节点联动 Trace Detail。
+- 图谱 event 节点联动 Event Detail。
+- 图谱 recovery action 节点展示 action、execution 和 recovery id。
 - 图谱仍遵守 hash-only trace 边界，不展示 raw prompt 或 raw response。
 
 当前仍待深化：
 
-- 图谱节点点击联动 Evidence Detail、Trace Detail 和 Recovery action detail。
 - 图谱缩放、筛选、展开折叠和跨 Run 对比。
 - evidence 与 trace record 的语义级匹配。

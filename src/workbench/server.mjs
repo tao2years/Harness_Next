@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
-import { buildEvidenceDetail, buildTraceDetail, buildWorkbenchSnapshot } from './model.mjs';
+import { buildEventDetail, buildEvidenceDetail, buildTraceDetail, buildWorkbenchSnapshot } from './model.mjs';
 import {
   advanceRun,
   compilePackage,
@@ -273,6 +273,16 @@ export function createWorkbenchServer({ root }) {
         const runId = safeSegment(url.searchParams.get('run_id') ?? 'latest', 'run id');
         const evidenceId = safeSegment(url.searchParams.get('evidence_id'), 'evidence id');
         sendJson(response, 200, await buildEvidenceDetail({ root, runId, evidenceId }));
+        return;
+      }
+      if (url.pathname === '/api/events/detail') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const runId = safeSegment(url.searchParams.get('run_id') ?? 'latest', 'run id');
+        const eventHash = safeSegment(url.searchParams.get('event_hash'), 'event hash');
+        sendJson(response, 200, await buildEventDetail({ root, runId, eventHash }));
         return;
       }
       if (url.pathname === '/api/traces/detail') {
@@ -606,6 +616,10 @@ tests|command_result|npm test</textarea></label>
       <div class="panel wide">
         <div class="panel-title"><h2>Trace 图谱节点</h2></div>
         <div id="trace-graph-node-detail" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Event 详情</h2></div>
+        <div id="event-detail" class="stack"></div>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Trace 详情</h2></div>
@@ -1403,7 +1417,8 @@ function renderTraceGraphs(traceGraphs) {
       const correlation = node.correlation_id ? '<div class="muted">关联：' + escapeHtml(node.correlation_id) + '</div>' : '';
       const traceId = node.trace_id ?? (node.type === 'trace' ? node.ref : '');
       const evidenceId = node.type === 'evidence' ? node.ref : '';
-      return '<div class="stage-node detail-link ' + className(node.type) + '" tabindex="0" data-trace-graph-node="' + escapeHtml(node.id) + '" data-run-id="' + escapeHtml(graph.run_id) + '" data-node-type="' + escapeHtml(node.type) + '" data-node-ref="' + escapeHtml(node.ref) + '" data-trace-id="' + escapeHtml(traceId) + '" data-evidence-id="' + escapeHtml(evidenceId) + '" data-node-summary="' + escapeHtml(node.summary ?? '') + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
+      const eventHash = node.type === 'event' ? node.ref : '';
+      return '<div class="stage-node detail-link ' + className(node.type) + '" tabindex="0" data-trace-graph-node="' + escapeHtml(node.id) + '" data-run-id="' + escapeHtml(graph.run_id) + '" data-node-type="' + escapeHtml(node.type) + '" data-node-ref="' + escapeHtml(node.ref) + '" data-trace-id="' + escapeHtml(traceId) + '" data-evidence-id="' + escapeHtml(evidenceId) + '" data-event-hash="' + escapeHtml(eventHash) + '" data-execution-id="' + escapeHtml(node.execution_id ?? '') + '" data-recovery-id="' + escapeHtml(node.recovery_id ?? '') + '" data-recovery-action="' + escapeHtml(node.action ?? '') + '" data-node-status="' + escapeHtml(node.status ?? '') + '" data-node-summary="' + escapeHtml(node.summary ?? '') + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
     }).join('');
     const edges = (graph.edges ?? []).map((edge) => {
       const correlation = edge.correlation_id ? ' · ' + escapeHtml(edge.correlation_id) : '';
@@ -1420,6 +1435,11 @@ function loadTraceGraphNodeDetail(item) {
     ref: item.dataset.nodeRef,
     traceId: item.dataset.traceId,
     evidenceId: item.dataset.evidenceId,
+    eventHash: item.dataset.eventHash,
+    executionId: item.dataset.executionId,
+    recoveryId: item.dataset.recoveryId,
+    action: item.dataset.recoveryAction,
+    status: item.dataset.nodeStatus,
     summary: item.dataset.nodeSummary
   };
   renderTraceGraphNodeDetail(node);
@@ -1429,14 +1449,49 @@ function loadTraceGraphNodeDetail(item) {
   if ((node.type === 'trace' || node.type === 'trace_record') && node.traceId) {
     loadTraceDetail(node.runId, node.traceId);
   }
+  if (node.type === 'event' && node.eventHash) {
+    loadEventDetail(node.runId, node.eventHash);
+  }
 }
 
 function renderTraceGraphNodeDetail(node) {
   const target = document.getElementById('trace-graph-node-detail');
   const routed = node.type === 'evidence'
     ? '已联动 Evidence 详情'
-    : (node.type === 'trace' || node.type === 'trace_record' ? '已联动 Trace 详情' : '节点摘要');
-  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(node.ref) + '</div><div class="muted">' + escapeHtml(node.runId) + ' · ' + escapeHtml(node.type) + '</div></div><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div><div class="muted">' + escapeHtml(routed) + '</div></article>';
+    : (node.type === 'trace' || node.type === 'trace_record'
+      ? '已联动 Trace 详情'
+      : (node.type === 'event' ? '已联动 Event 详情' : '节点摘要'));
+  const recovery = node.type === 'recovery_action'
+    ? '<div class="muted">Recovery：' + escapeHtml(node.recoveryId) + ' · Execution：' + escapeHtml(node.executionId) + ' · Action：' + escapeHtml(node.action) + ' · ' + escapeHtml(node.status) + '</div>'
+    : '';
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(node.ref) + '</div><div class="muted">' + escapeHtml(node.runId) + ' · ' + escapeHtml(node.type) + '</div></div><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + recovery + '<div class="muted">' + escapeHtml(routed) + '</div></article>';
+}
+
+async function loadEventDetail(runId, eventHash) {
+  const target = document.getElementById('event-detail');
+  target.innerHTML = '<div class="empty">正在加载 Event 详情</div>';
+  const response = await fetch('/api/events/detail?run_id=' + encodeURIComponent(runId) + '&event_hash=' + encodeURIComponent(eventHash));
+  const detail = await response.json();
+  if (!response.ok) {
+    target.innerHTML = '<div class="empty">' + escapeHtml(detail.error ?? 'Event 详情加载失败') + '</div>';
+    return;
+  }
+  renderEventDetail(detail);
+}
+
+function renderEventDetail(detail) {
+  const target = document.getElementById('event-detail');
+  const event = detail.event ?? {};
+  const evidence = (detail.related_evidence ?? []).map((record) => {
+    return '<div class="muted">' + escapeHtml(record.evidence_id) + ' · ' + escapeHtml(record.kind) + '</div>';
+  }).join('');
+  const traces = (detail.related_traces ?? []).map((trace) => {
+    return '<div class="muted">' + escapeHtml(trace.trace_id) + ' · ' + escapeHtml(trace.provider) + '</div>';
+  }).join('');
+  const recovery = detail.recovery
+    ? '<div class="muted">Recovery execution：' + escapeHtml(detail.recovery.execution_id) + ' · ' + escapeHtml(detail.recovery.status) + '</div>'
+    : '';
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(event.type) + '</div><div class="muted">' + escapeHtml(detail.run_id) + ' · seq ' + escapeHtml(event.seq) + '</div></div><span class="badge event">event</span></div><div class="muted">' + escapeHtml(event.event_hash) + '</div><div class="muted">stage：' + escapeHtml(event.stage_id ?? 'none') + '</div>' + evidence + traces + recovery + '</article>';
 }
 
 async function loadEvidenceDetail(runId, evidenceId) {

@@ -38,41 +38,43 @@
     Workbench Contract Editor、结构化契约编辑和 Package 编译预览记录。
 18. `docs/trace/2026-06-14-workbench-trace-graph-node-detail.md`
     Workbench Trace 图谱节点联动 Evidence Detail 与 Trace Detail 记录。
-19. `docs/trace/2026-06-13-package-registry.md`
+19. `docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md`
+    Workbench Event Detail、recovery execution 和 recovery action 图谱节点记录。
+20. `docs/trace/2026-06-13-package-registry.md`
     Package Registry 本地发布和解析记录。
-20. `docs/trace/2026-06-13-package-registry-governance.md`
+21. `docs/trace/2026-06-13-package-registry-governance.md`
     Package Registry 治理能力深化记录。
-21. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+22. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
     Package Registry 签名、依赖解析和安装事件账本记录。
-22. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
+23. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
     Package Registry 递归依赖图和循环依赖检测记录。
-23. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
+24. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
     Package Registry dependency graph policy validation 记录。
-24. `docs/trace/2026-06-14-package-registry-promote-scope.md`
+25. `docs/trace/2026-06-14-package-registry-promote-scope.md`
     Package Registry promote 和多级 scope resolution 记录。
-25. `docs/trace/2026-06-14-adapter-manifest-registry.md`
+26. `docs/trace/2026-06-14-adapter-manifest-registry.md`
     Adapter Manifest Registry、编译期 coverage 校验和 CodeAgentCLI manifest 更新记录。
-26. `docs/trace/2026-06-14-workbench-adapter-registry.md`
+27. `docs/trace/2026-06-14-workbench-adapter-registry.md`
     Workbench Adapter Registry、五类 Adapter manifest 和治理覆盖面展示记录。
-27. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
+28. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
     Runtime Adapter invocation、CLI、Workbench API 和 adapter_result evidence 记录。
-28. `docs/trace/2026-06-14-workbench-adapter-execute-input.md`
+29. `docs/trace/2026-06-14-workbench-adapter-execute-input.md`
     Workbench Adapter Registry 真实执行开关、Input JSON 和 Runtime executor 调用记录。
-29. `docs/trace/2026-06-14-adapter-trace-correlation.md`
+30. `docs/trace/2026-06-14-adapter-trace-correlation.md`
     Adapter invocation、adapter_result evidence 和 trace record 的 record 级关联记录。
-30. `docs/trace/2026-06-14-adapter-result-normalization.md`
+31. `docs/trace/2026-06-14-adapter-result-normalization.md`
     Adapter result 归一化契约、Evidence payload 和 Workbench 输出记录。
-31. `docs/trace/2026-06-14-git-adapter-executor.md`
+32. `docs/trace/2026-06-14-git-adapter-executor.md`
     Git Adapter 真实执行器、CLI 执行参数和真实 commit evidence 记录。
-32. `docs/trace/2026-06-14-ci-adapter-executor.md`
+33. `docs/trace/2026-06-14-ci-adapter-executor.md`
     CI Adapter 真实执行器、本地检查命令和 ci_check evidence 记录。
-33. `docs/trace/2026-06-14-mcp-adapter-executor.md`
+34. `docs/trace/2026-06-14-mcp-adapter-executor.md`
     MCP Adapter 真实执行器、本地工具命令和 mcp_call evidence 记录。
-34. `docs/trace/2026-06-14-mcp-resource-executor.md`
+35. `docs/trace/2026-06-14-mcp-resource-executor.md`
     MCP Resource 真实执行器、本地资源读取和越界路径保护记录。
-35. `docs/trace/2026-06-14-human-approval-adapter-executor.md`
+36. `docs/trace/2026-06-14-human-approval-adapter-executor.md`
     Human Approval Adapter 真实执行器、人工决策和 human_decision evidence 记录。
-36. `docs/trace/2026-06-14-human-approval-request-executor.md`
+37. `docs/trace/2026-06-14-human-approval-request-executor.md`
     Human Approval Request 真实执行器、审批请求和 pending human_decision evidence 记录。
 37. `docs/trace/2026-06-13-package-registry-install.md`
     Package Registry 到 Instance 的安装链路记录。

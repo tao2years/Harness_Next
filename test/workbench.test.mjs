@@ -1758,17 +1758,21 @@ test('workbench correlates adapter evidence with trace records by correlation id
     assert.equal(invoked.record.payload.correlation.adapter_id, 'ci');
     assert.match(app, /Trace 图谱/);
     assert.match(app, /Trace 图谱节点/);
+    assert.match(app, /Event 详情/);
     assert.match(app, /id="trace-graphs"/);
     assert.match(appScript, /renderTraceGraphs/);
     assert.match(appScript, /loadTraceGraphNodeDetail/);
+    assert.match(appScript, /loadEventDetail/);
     assert.match(appScript, /data-node-type/);
     assert.match(appScript, /data-trace-id/);
+    assert.match(appScript, /data-event-hash/);
     assert.equal(traceGraph.nodes.some((node) => node.type === 'trace_record' && node.ref === 'adapter-trace-record-1'), true);
     assert.equal(
       traceGraph.nodes.some((node) => node.type === 'trace_record' && node.ref === 'adapter-trace-record-1' && node.trace_id === imported.trace_id),
       true
     );
     assert.equal(traceGraph.nodes.some((node) => node.type === 'evidence' && node.ref === invoked.record.evidence_id), true);
+    assert.equal(traceGraph.nodes.some((node) => node.type === 'event' && node.ref), true);
     assert.equal(traceGraph.edges.some((edge) => edge.kind === 'correlates' && edge.correlation_id === correlationId), true);
     assert.equal(traceGraph.edges.some((edge) => edge.kind === 'event_trace_ref' && edge.to === `trace:${imported.trace_id}`), true);
     assert.equal(evidenceDetail.related_trace_records[0].trace_id, imported.trace_id);
@@ -1781,6 +1785,89 @@ test('workbench correlates adapter evidence with trace records by correlation id
       true
     );
     assert.equal(JSON.stringify(traceDetail).includes('adapter-trace-ok'), false);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench trace graph links event detail and recovery action nodes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-trace-event-recovery-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-trace-event-recovery',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-trace-event-recovery',
+    '--version',
+    'latest',
+    '--request',
+    'install trace event recovery package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-trace-event-recovery',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'trace event recovery flow'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-trace-event-recovery' })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-trace-event-recovery' })
+    });
+    const execution = await (
+      await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ run_id: 'run-trace-event-recovery', execute: true })
+      })
+    ).json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const graph = snapshot.trace_graphs.find((item) => item.run_id === 'run-trace-event-recovery');
+    const eventNode = graph.nodes.find((node) => node.type === 'event' && node.label === 'recovery.executed');
+    const recoveryActionNode = graph.nodes.find((node) => node.type === 'recovery_action' && node.action === 'replay_checkpoint_state');
+    const eventDetail = await (
+      await fetch(
+        `http://127.0.0.1:${port}/api/events/detail?run_id=run-trace-event-recovery&event_hash=${encodeURIComponent(eventNode.ref)}`
+      )
+    ).json();
+
+    assert.match(app, /Event 详情/);
+    assert.match(appScript, /api\/events\/detail/);
+    assert.match(appScript, /recovery_action/);
+    assert.equal(execution.actions.some((action) => action.action === 'replay_checkpoint_state'), true);
+    assert.equal(graph.nodes.some((node) => node.type === 'event' && node.label === 'recovery.executed'), true);
+    assert.equal(recoveryActionNode.action, 'replay_checkpoint_state');
+    assert.equal(recoveryActionNode.execution_id, execution.execution_id);
+    assert.equal(graph.edges.some((edge) => edge.kind === 'recovery_action'), true);
+    assert.equal(eventDetail.event.type, 'recovery.executed');
+    assert.equal(eventDetail.recovery.execution_id, execution.execution_id);
   } finally {
     await close(server);
   }

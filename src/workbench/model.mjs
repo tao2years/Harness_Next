@@ -64,6 +64,31 @@ export async function buildEvidenceDetail({ root, runId, evidenceId }) {
   };
 }
 
+export async function buildEventDetail({ root, runId, eventHash }) {
+  const harnessRoot = join(root, '.harness');
+  const runDir = join(harnessRoot, 'runs', runId);
+  const events = await readRunEvents(runDir);
+  const event = events.find((item) => item.event_hash === eventHash);
+  if (!event) {
+    throw new Error(`Event not found: ${eventHash}`);
+  }
+  const records = await listEvidence({ root, runId });
+  const traces = await readRunTraceBundles(runDir);
+  const executions = await readJsonFiles(join(runDir, 'recovery', 'executions'));
+  const execution = executions.find((item) => item.execution_id === event.result?.execution_id);
+  return {
+    run_id: runId,
+    event: summarizeEvent(event),
+    related_evidence: records
+      .filter((record) => (event.evidence_refs ?? []).includes(record.evidence_id))
+      .map(summarizeEvidenceRecord),
+    related_traces: traces
+      .filter((trace) => (event.trace_refs ?? []).includes(trace.trace_id))
+      .map(summarizeTraceBundle),
+    recovery: execution ? summarizeRecoveryExecution(execution) : null
+  };
+}
+
 export async function buildTraceDetail({ root, runId, traceId }) {
   const harnessRoot = join(root, '.harness');
   const runDir = join(harnessRoot, 'runs', runId);
@@ -340,13 +365,16 @@ async function readTraces(harnessRoot) {
 async function readTraceGraphs(harnessRoot, evidenceGroups = [], traceGroups = []) {
   const evidenceByRun = new Map(evidenceGroups.map((group) => [group.run_id, group.records ?? []]));
   const tracesByRun = new Map(traceGroups.map((group) => [group.run_id, group.bundles ?? []]));
-  const runIds = Array.from(new Set([...evidenceByRun.keys(), ...tracesByRun.keys()])).sort();
+  const allRunIds = await listDirNames(join(harnessRoot, 'runs'));
+  const runIds = Array.from(new Set([...allRunIds, ...evidenceByRun.keys(), ...tracesByRun.keys()])).sort();
   const graphs = [];
   for (const runId of runIds) {
     const evidence = evidenceByRun.get(runId) ?? [];
     const traces = tracesByRun.get(runId) ?? [];
-    const events = await readRunEvents(join(harnessRoot, 'runs', runId));
-    const graph = buildTraceGraph({ runId, events, evidence, traces });
+    const runDir = join(harnessRoot, 'runs', runId);
+    const events = await readRunEvents(runDir);
+    const recoveryExecutions = await readJsonFiles(join(runDir, 'recovery', 'executions'));
+    const graph = buildTraceGraph({ runId, events, evidence, traces, recoveryExecutions });
     if (graph.nodes.length > 1) {
       graphs.push(graph);
     }
@@ -354,7 +382,7 @@ async function readTraceGraphs(harnessRoot, evidenceGroups = [], traceGroups = [
   return graphs;
 }
 
-function buildTraceGraph({ runId, events = [], evidence = [], traces = [] }) {
+function buildTraceGraph({ runId, events = [], evidence = [], traces = [], recoveryExecutions = [] }) {
   const nodes = new Map();
   const edges = new Map();
   const traceRecordByCorrelation = new Map();
@@ -453,6 +481,43 @@ function buildTraceGraph({ runId, events = [], evidence = [], traces = [] }) {
         from: eventNodeId,
         to: `trace:${traceId}`,
         kind: 'event_trace_ref'
+      });
+    }
+  }
+
+  for (const execution of recoveryExecutions) {
+    const executionNodeId = `recovery_execution:${execution.execution_id}`;
+    addGraphNode(nodes, {
+      id: executionNodeId,
+      type: 'recovery_execution',
+      ref: execution.execution_id,
+      label: execution.recovery_id,
+      summary: execution.status ?? 'unknown',
+      recovery_id: execution.recovery_id,
+      execution_id: execution.execution_id
+    });
+    addGraphEdge(edges, {
+      from: `run:${runId}`,
+      to: executionNodeId,
+      kind: 'run_recovery_execution'
+    });
+    for (const [index, action] of (execution.actions ?? []).entries()) {
+      const actionNodeId = `recovery_action:${execution.execution_id}:${index}:${action.action}`;
+      addGraphNode(nodes, {
+        id: actionNodeId,
+        type: 'recovery_action',
+        ref: action.action,
+        label: action.action,
+        summary: action.status ?? 'unknown',
+        recovery_id: execution.recovery_id,
+        execution_id: execution.execution_id,
+        action: action.action,
+        status: action.status ?? null
+      });
+      addGraphEdge(edges, {
+        from: executionNodeId,
+        to: actionNodeId,
+        kind: 'recovery_action'
       });
     }
   }

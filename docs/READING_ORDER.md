@@ -32,25 +32,26 @@
 20. `docs/trace/2026-06-14-workbench-recovery-approval.md`
 21. `docs/trace/2026-06-14-workbench-contract-editor.md`
 22. `docs/trace/2026-06-14-workbench-trace-graph-node-detail.md`
-23. `docs/trace/2026-06-13-package-registry.md`
-24. `docs/trace/2026-06-13-package-registry-governance.md`
-25. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-26. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
-27. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
-28. `docs/trace/2026-06-14-package-registry-promote-scope.md`
-29. `docs/trace/2026-06-14-adapter-manifest-registry.md`
-30. `docs/trace/2026-06-14-workbench-adapter-registry.md`
-31. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
-32. `docs/trace/2026-06-14-workbench-adapter-execute-input.md`
-33. `docs/trace/2026-06-14-adapter-trace-correlation.md`
-34. `docs/trace/2026-06-14-adapter-result-normalization.md`
-35. `docs/trace/2026-06-14-git-adapter-executor.md`
-36. `docs/trace/2026-06-14-ci-adapter-executor.md`
-37. `docs/trace/2026-06-14-mcp-adapter-executor.md`
-38. `docs/trace/2026-06-14-mcp-resource-executor.md`
-39. `docs/trace/2026-06-14-human-approval-adapter-executor.md`
-40. `docs/trace/2026-06-14-human-approval-request-executor.md`
-41. `docs/trace/2026-06-13-package-registry-install.md`
+23. `docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md`
+24. `docs/trace/2026-06-13-package-registry.md`
+25. `docs/trace/2026-06-13-package-registry-governance.md`
+26. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+27. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
+28. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
+29. `docs/trace/2026-06-14-package-registry-promote-scope.md`
+30. `docs/trace/2026-06-14-adapter-manifest-registry.md`
+31. `docs/trace/2026-06-14-workbench-adapter-registry.md`
+32. `docs/trace/2026-06-14-runtime-adapter-invocation.md`
+33. `docs/trace/2026-06-14-workbench-adapter-execute-input.md`
+34. `docs/trace/2026-06-14-adapter-trace-correlation.md`
+35. `docs/trace/2026-06-14-adapter-result-normalization.md`
+36. `docs/trace/2026-06-14-git-adapter-executor.md`
+37. `docs/trace/2026-06-14-ci-adapter-executor.md`
+38. `docs/trace/2026-06-14-mcp-adapter-executor.md`
+39. `docs/trace/2026-06-14-mcp-resource-executor.md`
+40. `docs/trace/2026-06-14-human-approval-adapter-executor.md`
+41. `docs/trace/2026-06-14-human-approval-request-executor.md`
+42. `docs/trace/2026-06-13-package-registry-install.md`
 
 ## Workbench 操作链路
 
