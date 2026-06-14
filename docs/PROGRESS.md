@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Context Drift Validation
+
+更新时间：2026-06-14 16:40:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Context Lifecycle 的 drift validation 接入 Runtime、CLI、Workbench API 和 Workbench 控制面。
+
+已完成：
+
+- Runtime 新增 `validateContextDrift()`。
+- CLI 新增 `context validate-drift`。
+- Workbench API 新增 `/api/contexts/validate-drift`。
+- Workbench Context 动作表单支持 `validate-drift`。
+- Drift validation 校验 source、frozen、distilled、promoted source 和 promoted target。
+- Drift report 写入 `.harness/runs/{run_id}/context/drift/{context_id}.json` 和 `latest.json`。
+- Runtime 写入 `context.drift_validated` 事件。
+- Workbench snapshot 暴露 `drift_validation_count`、`drift_status`、`drift_failure_count`、item drift surfaces 和 failures。
+- 测试覆盖无漂移 pass、source drift、promoted target drift、Workbench API、snapshot 和 app shell。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-context-drift-validation.md
+```
+
+下一步优先级：
+
+1. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery / Context / Drift。
+2. Promoted context governance：把 promoted context 接入规则库和团队偏好库的审批晋升流程。
+3. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新增量：Context 生命周期动作产品化
 
 更新时间：2026-06-14 16:26:00 +08:00
@@ -27,8 +59,8 @@ docs/trace/2026-06-14-context-lifecycle-actions.md
 
 下一步优先级：
 
-1. Context drift validation：对 source hash、frozen hash、distilled source hash 和 promoted target 做漂移校验。
-2. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery / Context。
+1. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery / Context。
+2. Promoted context governance：把 promoted context 接入规则库和团队偏好库的审批晋升流程。
 3. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 
@@ -60,7 +92,7 @@ docs/trace/2026-06-14-workbench-contract-policy-diff.md
 下一步优先级：
 
 1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
-2. Context drift validation：校验 source、frozen、distilled 和 promoted target 漂移。
+2. Context governance：promoted context 进入规则库和团队偏好库的审批晋升流程。
 3. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 
@@ -94,7 +126,7 @@ docs/trace/2026-06-14-instance-aware-policy-violation.md
 下一步优先级：
 
 1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
-2. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
+2. Context governance：promoted context 进入规则库和团队偏好库的审批晋升流程。
 3. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 
@@ -126,7 +158,7 @@ docs/trace/2026-06-14-workbench-context-lifecycle.md
 
 1. Policy 与 Instance 边界联动：把 target path、permission、adapter binding、secret profile 纳入运行时 violation evidence。
 2. Contract Editor 深化：补齐 policy editor、PackageLock diff preview 和流程图编辑。
-3. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
+3. Context governance：promoted context 进入规则库和团队偏好库的审批晋升流程。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 
 ## 最新增量：Workbench 治理审计控制面

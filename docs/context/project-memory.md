@@ -1,5 +1,22 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Context Drift Validation
+
+更新时间：2026-06-14
+
+Context Lifecycle 已接入 drift validation：
+
+- Runtime 提供 `validateContextDrift()`。
+- CLI 提供 `context validate-drift`。
+- Workbench 提供 `/api/contexts/validate-drift`。
+- Workbench Context 动作表单支持 `validate-drift`。
+- Drift validation 校验 source、frozen、distilled、promoted source 和 promoted target。
+- Drift report 写入 `context/drift/{context_id}.json` 和 `context/drift/latest.json`。
+- Runtime 写入 `context.drift_validated` 事件。
+- Workbench snapshot 暴露 drift status、failure count、surfaces 和 failures。
+
+当前仍待深化：drift report 纳入 Governance / Audit report、promoted context 进入规则库和团队偏好库的审批晋升流程、Context 与 Evidence / Trace / Recovery 详情联动。
+
 ## 最新记忆：Context 生命周期动作
 
 更新时间：2026-06-14
@@ -14,7 +31,7 @@ Context Lifecycle 已从观察面板推进到运行控制动作：
 - Runtime 持久化 `context/distilled`、`context/unloaded`、`context/promoted` JSON。
 - promote 将摘要写入 `.harness/specs/references/{context_id}.md`。
 
-当前仍待深化：Context drift validation、Context 与 Governance / Audit report 联动、promoted context 进入规则库和团队偏好库的治理流程。
+当前仍待深化：Context 与 Governance / Audit report 联动、promoted context 进入规则库和团队偏好库的治理流程。
 
 ## 最新记忆：Contract Editor 契约治理与差异预览
 
@@ -58,7 +75,7 @@ Workbench 已接入 Context Lifecycle 视图：
 - `context/frozen/{context_id}.json` 进入控制面，展示 frozen status、context hash、source path、frozen time 和 reason。
 - Workbench 页面新增“Context 生命周期”面板。
 
-当前仍待深化：context drift validation、Context 与 Governance / Audit 联动、context hash 与 Evidence / Trace / Recovery 详情联动。
+当前仍待深化：Context 与 Governance / Audit 联动、context hash 与 Evidence / Trace / Recovery 详情联动。
 
 ## 最新记忆：Governance / Audit 控制面
 

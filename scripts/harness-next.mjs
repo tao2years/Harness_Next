@@ -25,6 +25,7 @@ import {
   distillContext,
   unloadContext,
   promoteContext,
+  validateContextDrift,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
@@ -386,6 +387,14 @@ export async function runCli(argv = process.argv.slice(2)) {
       contextId: args.contextId,
       target: args.target ?? null,
       summary: args.summary ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'context' && args.subcommand === 'validate-drift') {
+    return validateContextDrift({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      contextId: args.contextId ?? null,
       actor: args.actor ?? 'cli'
     });
   }

@@ -1,5 +1,24 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Context Drift Validation
+
+更新时间：2026-06-14 16:40:00 +08:00
+
+本轮已把 Context drift validation 接入 Runtime、CLI、Workbench API 和 Workbench 控制面：
+
+- Runtime 已支持 `validateContextDrift()`。
+- CLI 已支持 `context validate-drift`。
+- Workbench API 已支持 `/api/contexts/validate-drift`。
+- Workbench Context 面板已展示 drift status 和 failure count。
+- Drift report 已写入 `context/drift`。
+- Drift validation 已覆盖 source、frozen、distilled、promoted source 和 promoted target。
+
+剩余缺口更新：
+
+- Drift report 仍需纳入 Governance / Audit report。
+- Promoted context 进入规则库、团队偏好库和组织策略的审批晋升流程仍需深化。
+- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
+
 ## 最新更新：Context 生命周期动作产品化
 
 更新时间：2026-06-14 16:26:00 +08:00
@@ -15,7 +34,6 @@
 
 剩余缺口更新：
 
-- Context drift validation 仍需接入。
 - Promoted context 进入规则库、团队偏好库和 Governance / Audit report 的流程仍需深化。
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
 
@@ -70,7 +88,6 @@
 
 剩余缺口更新：
 
-- context drift validation 仍未接入。
 - Context 面板与 Governance / Audit、Evidence、Trace、Recovery 的联动仍需深化。
 
 ## 最新更新：Governance / Audit 控制面
@@ -140,7 +157,7 @@ Evolution 是经审查的经验提升机制
 | Instance 冻结范围 | 已满足首批 | repo set、branch、workspace、target path、permission、adapter binding、secret profile、policy override 和 delivery setting 已进入 `instance_hash` |
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
-| Context Lifecycle | 部分满足 | `context_plan`、context.loaded、context.injected、context.frozen、context.distilled、context.unloaded、context.promoted 和 promoted reference 已进入运行事实；drift validation 与治理联动仍需深化 |
+| Context Lifecycle | 部分满足 | `context_plan`、context.loaded、context.injected、context.frozen、context.distilled、context.unloaded、context.promoted、context.drift_validated 和 promoted reference 已进入运行事实；治理联动仍需深化 |
 | Governance / Audit | 部分满足 | 事件链、hash、文档边界已有；组织策略、审计、留存、外部锚点待补 |
 
 ## 3. 成品系统缺口
@@ -152,7 +169,7 @@ Evolution 是经审查的经验提升机制
 | Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览和 section-level PackageLock diff preview 已完成；图形化编排、策略模板、字段级 diff 和发布前审查仍需增强 | 增加流程图编辑、策略模板、字段级 diff 展开和发布前审查 |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
-| Context Lifecycle 仍需后续动作产品化 | context plan、load、inject、freeze、distill、unload、promote 和 Workbench 操作面已完成；drift validation、规则库提升治理和审计联动仍需补齐 | 增加 context drift validation、promoted context governance 和 audit report 联动 |
+| Context Lifecycle 仍需后续动作产品化 | context plan、load、inject、freeze、distill、unload、promote、drift validation 和 Workbench 操作面已完成；规则库提升治理和审计联动仍需补齐 | 增加 promoted context governance 和 audit report 联动 |
 | Human Approval Adapter 仍需审批生命周期深化 | request / decision 已有，expiry 和责任链还需加强 | 增加 decision source、expiry、scope validation |
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
@@ -164,7 +181,7 @@ Evolution 是经审查的经验提升机制
 优先级按“推动完整控制平面”排序：
 
 1. Governance / Audit：展示 registry audit anchor、package promote/install、Instance 冻结边界、策略快照和审计报告。
-2. Context Lifecycle：补齐 drift validation、promoted context governance 和 audit report 联动。
+2. Context Lifecycle：补齐 promoted context governance 和 audit report 联动。
 3. Policy 与 Instance 边界联动：把 permission、target path、adapter binding 和 secret profile 纳入运行时校验。
 4. Workbench Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 5. 远端 provider：remote audit anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。

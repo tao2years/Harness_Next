@@ -53,7 +53,7 @@ node --test test\workbench.test.mjs --test-name-pattern "snapshot summarizes|ser
 
 ## 后续延伸
 
-- 增加 context drift validation。
+- 后续追踪 `docs/trace/2026-06-14-context-drift-validation.md` 已补充 context drift validation。
 - 将 Context 控制面与 Governance / Audit 面板联动。
 - 将 context hash 与 Evidence / Trace / Recovery 详情建立跳转关系。
 - 将 promoted context 进入规则库和团队偏好库的治理流程。

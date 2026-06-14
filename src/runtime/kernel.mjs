@@ -1144,6 +1144,193 @@ function renderPromotedContextMarkdown(promotion) {
   ].join('\n');
 }
 
+async function validateContextItemDrift({ root, runDir, item }) {
+  const current = await readCurrentContextSource({ root, item });
+  const frozen = await readJsonFile(join(runDir, 'context', 'frozen', `${item.context_id}.json`), null);
+  const distilled = await readJsonFile(join(runDir, 'context', 'distilled', `${item.context_id}.json`), null);
+  const promoted = await readJsonFile(join(runDir, 'context', 'promoted', `${item.context_id}.json`), null);
+  const failures = [];
+  const surfaces = {
+    source: summarizeSourceDrift(item, current, failures),
+    frozen: compareContextHashSurface({
+      contextId: item.context_id,
+      surface: 'frozen',
+      record: frozen,
+      expectedHash: frozen?.context_hash ?? null,
+      currentHash: current.hash,
+      path: frozen?.source_path ?? current.path,
+      failures
+    }),
+    distilled: compareContextHashSurface({
+      contextId: item.context_id,
+      surface: 'distilled',
+      record: distilled,
+      expectedHash: distilled?.source_hash ?? null,
+      currentHash: current.hash,
+      path: distilled?.source_path ?? current.path,
+      failures
+    }),
+    promoted: await summarizePromotedContextDrift({
+      contextId: item.context_id,
+      promoted,
+      current,
+      failures
+    })
+  };
+  return {
+    schema_version: 1,
+    context_id: item.context_id,
+    status: failures.length === 0 ? 'pass' : 'fail',
+    checked_at: new Date().toISOString(),
+    surfaces,
+    failures
+  };
+}
+
+async function readCurrentContextSource({ root, item }) {
+  if (!item.path) {
+    return {
+      status: 'metadata_only',
+      path: null,
+      hash: sha256Hex(item),
+      reason: null
+    };
+  }
+  const sourcePath = resolveContextSourcePath(root, item.path);
+  try {
+    return {
+      status: 'available',
+      path: sourcePath,
+      hash: sha256BytesHex(await readFile(sourcePath)),
+      reason: null
+    };
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+    return {
+      status: item.required ? 'missing_required_source' : 'missing_optional_source',
+      path: sourcePath,
+      hash: null,
+      reason: 'source_not_found'
+    };
+  }
+}
+
+function summarizeSourceDrift(item, current, failures) {
+  const status = current.status === 'missing_required_source' ? 'fail' : 'pass';
+  if (status === 'fail') {
+    failures.push({
+      context_id: item.context_id,
+      surface: 'source',
+      reason: current.reason,
+      path: current.path,
+      expected_hash: null,
+      current_hash: null
+    });
+  }
+  return {
+    status,
+    source_status: current.status,
+    path: current.path,
+    current_hash: current.hash,
+    reason: current.reason
+  };
+}
+
+function compareContextHashSurface({ contextId, surface, record, expectedHash, currentHash, path, failures }) {
+  if (!record) {
+    return {
+      status: 'not_recorded',
+      expected_hash: null,
+      current_hash: currentHash,
+      path: path ?? null,
+      reason: `${surface}_not_recorded`
+    };
+  }
+  const status = expectedHash && currentHash && expectedHash === currentHash ? 'pass' : 'fail';
+  if (status === 'fail') {
+    failures.push({
+      context_id: contextId,
+      surface,
+      reason: currentHash ? `${surface}_hash_drift` : 'source_hash_unavailable',
+      path: path ?? null,
+      expected_hash: expectedHash ?? null,
+      current_hash: currentHash ?? null
+    });
+  }
+  return {
+    status,
+    expected_hash: expectedHash ?? null,
+    current_hash: currentHash ?? null,
+    path: path ?? null,
+    reason: status === 'pass' ? null : currentHash ? `${surface}_hash_drift` : 'source_hash_unavailable'
+  };
+}
+
+async function summarizePromotedContextDrift({ contextId, promoted, current, failures }) {
+  if (!promoted) {
+    return {
+      status: 'not_recorded',
+      source_status: 'not_recorded',
+      target_status: 'not_recorded',
+      reason: 'promoted_not_recorded'
+    };
+  }
+  const source = compareContextHashSurface({
+    contextId,
+    surface: 'promoted_source',
+    record: promoted,
+    expectedHash: promoted.source_hash ?? null,
+    currentHash: current.hash,
+    path: current.path,
+    failures
+  });
+  const target = await comparePromotedTargetHash({ contextId, promoted, failures });
+  return {
+    status: source.status === 'pass' && target.status === 'pass' ? 'pass' : 'fail',
+    source,
+    target
+  };
+}
+
+async function comparePromotedTargetHash({ contextId, promoted, failures }) {
+  const targetPath = promoted.target_path;
+  const expectedHash = promoted.target_hash ?? null;
+  let currentHash = null;
+  let reason = null;
+  if (!targetPath) {
+    reason = 'target_path_missing';
+  } else {
+    try {
+      currentHash = sha256BytesHex(await readFile(targetPath));
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+      reason = 'target_not_found';
+    }
+  }
+  const status = expectedHash && currentHash && expectedHash === currentHash ? 'pass' : 'fail';
+  if (status === 'fail') {
+    failures.push({
+      context_id: contextId,
+      surface: 'promoted_target',
+      reason: reason ?? 'promoted_target_hash_drift',
+      path: targetPath ?? null,
+      expected_hash: expectedHash,
+      current_hash: currentHash
+    });
+  }
+  return {
+    status,
+    expected_hash: expectedHash,
+    current_hash: currentHash,
+    path: targetPath ?? null,
+    reason: status === 'pass' ? null : reason ?? 'promoted_target_hash_drift'
+  };
+}
+
 export async function statusRun({ root, runId }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
@@ -1250,7 +1437,9 @@ export async function promoteContext({ root, runId, contextId, target = null, su
     summary: normalizeContextSummary(summary) ?? distilled.summary,
     promoted_at: new Date().toISOString()
   };
-  await writeTextFile(targetPath, renderPromotedContextMarkdown(promotion));
+  const promotedMarkdown = renderPromotedContextMarkdown(promotion);
+  await writeTextFile(targetPath, promotedMarkdown);
+  promotion.target_hash = sha256BytesHex(Buffer.from(promotedMarkdown, 'utf8'));
   const promotionPath = join(runDir, 'context', 'promoted', `${safeContextId}.json`);
   await writeJsonFile(promotionPath, promotion);
   const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
@@ -1271,6 +1460,54 @@ export async function promoteContext({ root, runId, contextId, target = null, su
   return {
     ...promotion,
     promotion_path: promotionPath,
+    event_hash: event.event_hash
+  };
+}
+
+export async function validateContextDrift({ root, runId, contextId = null, actor = 'runtime' }) {
+  await initWorkspace({ root });
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const plan = await readJsonFile(join(runDir, 'context', 'plan.json'), { schema_version: 1, items: [] });
+  const contextIds = contextId
+    ? [safeIdSegment(contextId, 'context id')]
+    : (plan.items ?? []).map((item) => item.context_id);
+  const items = [];
+  const failures = [];
+  for (const id of contextIds) {
+    const item = await readContextPlanItem(runDir, id);
+    const result = await validateContextItemDrift({ root, runDir, item });
+    items.push(result);
+    failures.push(...result.failures);
+    await writeJsonFile(join(runDir, 'context', 'drift', `${id}.json`), result);
+  }
+  const report = {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    status: failures.length === 0 ? 'pass' : 'fail',
+    checked_at: new Date().toISOString(),
+    items,
+    failures
+  };
+  const reportPath = join(runDir, 'context', 'drift', 'latest.json');
+  await writeJsonFile(reportPath, report);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const event = await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'context.drift_validated',
+    stage_id: currentStage,
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: report.status,
+      checked_contexts: items.length,
+      failure_count: failures.length,
+      report_path: reportPath
+    }
+  });
+  await writeState(runDir);
+  return {
+    ...report,
+    report_path: reportPath,
     event_hash: event.event_hash
   };
 }

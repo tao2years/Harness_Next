@@ -24,6 +24,7 @@ import {
   reviewEvolutionCandidate,
   startRun,
   unloadContext,
+  validateContextDrift,
   validateRunById
 } from '../runtime/kernel.mjs';
 
@@ -253,6 +254,24 @@ export function createWorkbenchServer({ root }) {
             contextId: body.context_id,
             target: body.target ?? null,
             summary: body.summary ?? null,
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/contexts/validate-drift') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await validateContextDrift({
+            root,
+            runId: body.run_id ?? 'latest',
+            contextId: body.context_id ?? null,
             actor: body.actor ?? 'workbench'
           })
         );
@@ -634,7 +653,7 @@ tests|command_result|npm test</textarea></label>
         <form id="context-action-form" class="form-grid compact">
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
           <label>Context ID<input name="context_id" autocomplete="off" required></label>
-          <label>动作<input name="action" value="distill" autocomplete="off" required></label>
+          <label>动作<input name="action" value="validate-drift" autocomplete="off" required></label>
           <label>目标<input name="target" value=".harness/specs/references/context.md" autocomplete="off"></label>
           <label class="full">摘要<textarea name="summary" rows="3" spellcheck="false"></textarea></label>
           <label class="full">原因<input name="reason" value="context lifecycle action" autocomplete="off"></label>
@@ -1665,9 +1684,10 @@ function renderContextLifecycle(contexts) {
       const reason = item.reason ? ' 路 ' + escapeHtml(item.reason) : '';
       const targetLine = item.target_path ? '<div class="muted">promoted target ' + escapeHtml(item.target_path) + '</div>' : '';
       const summaryLine = item.summary ? '<div class="muted">summary ' + escapeHtml(item.summary.slice(0, 160)) + '</div>' : '';
-      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div>' + summaryLine + targetLine + '<div>' + events + '</div></div>';
+      const driftLine = item.drift ? '<div class="muted">drift ' + escapeHtml(item.drift.status) + ' 路 failures ' + escapeHtml(item.drift.failure_count ?? 0) + '</div>' : '';
+      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div>' + summaryLine + targetLine + driftLine + '<div>' + events + '</div></div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + ' 路 distilled ' + escapeHtml(group.distilled_count ?? 0) + ' 路 unloaded ' + escapeHtml(group.unloaded_count ?? 0) + ' 路 promoted ' + escapeHtml(group.promoted_count ?? 0) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + ' 路 distilled ' + escapeHtml(group.distilled_count ?? 0) + ' 路 unloaded ' + escapeHtml(group.unloaded_count ?? 0) + ' 路 promoted ' + escapeHtml(group.promoted_count ?? 0) + ' 路 drift ' + escapeHtml(group.drift_status ?? 'none') + ' / ' + escapeHtml(group.drift_failure_count ?? 0) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
   }).join('');
 }
 
@@ -2317,7 +2337,8 @@ document.getElementById('context-action-form').addEventListener('submit', async 
   const endpoints = {
     distill: '/api/contexts/distill',
     unload: '/api/contexts/unload',
-    promote: '/api/contexts/promote'
+    promote: '/api/contexts/promote',
+    'validate-drift': '/api/contexts/validate-drift'
   };
   const endpoint = endpoints[action];
   if (!endpoint) {
@@ -2342,7 +2363,7 @@ document.getElementById('context-action-form').addEventListener('submit', async 
     status.textContent = result.error || 'Context 动作失败';
     return;
   }
-  status.textContent = '已执行 ' + action + '：' + result.context_id;
+  status.textContent = '已执行 ' + action + '：' + (result.context_id || result.run_id);
   await load();
 });
 document.getElementById('trace-pull-form').addEventListener('submit', async (event) => {

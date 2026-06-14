@@ -98,4 +98,4 @@ workbench context slice: tests 30, pass 30, fail 0
 
 - distill 当前支持显式 summary；未提供 summary 时使用确定性文本摘要。
 - promote 当前写入 `.harness/specs/references/`；后续需要接入规则库、团队偏好和 Governance / Audit report。
-- Context drift validation 仍需补齐。
+- 后续追踪 `docs/trace/2026-06-14-context-drift-validation.md` 已补充 Context drift validation。

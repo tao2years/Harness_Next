@@ -185,6 +185,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/contexts\/distill/);
     assert.match(appScript, /api\/contexts\/unload/);
     assert.match(appScript, /api\/contexts\/promote/);
+    assert.match(appScript, /api\/contexts\/validate-drift/);
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /Instance Policy Violations/);
@@ -302,6 +303,26 @@ test('workbench context lifecycle actions distill unload and promote run context
     const distilled = await distillResponse.json();
     const unloaded = await unloadResponse.json();
     const promoted = await promoteResponse.json();
+    const passDriftResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/validate-drift`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        context_id: 'design-context'
+      })
+    });
+    const passDrift = await passDriftResponse.json();
+    await writeFile(join(root, 'docs', 'design.md'), '# Design\n\nWorkbench context drifted.\n', 'utf8');
+    await writeFile(promoted.target_path, '# Drifted promoted context\n', 'utf8');
+    const failDriftResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/validate-drift`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        context_id: 'design-context'
+      })
+    });
+    const failDrift = await failDriftResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-context.md'), 'utf8');
     const context = snapshot.contexts[0];
@@ -310,16 +331,26 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(distillResponse.status, 200);
     assert.equal(unloadResponse.status, 200);
     assert.equal(promoteResponse.status, 200);
+    assert.equal(passDriftResponse.status, 200);
+    assert.equal(failDriftResponse.status, 200);
     assert.equal(distilled.status, 'distilled');
     assert.equal(unloaded.status, 'unloaded');
     assert.equal(promoted.status, 'promoted');
-    assert.match(promotedMarkdown, /Workbench promoted context summary/);
+    assert.equal(passDrift.status, 'pass');
+    assert.equal(failDrift.status, 'fail');
+    assert.equal(failDrift.failures.some((failure) => failure.surface === 'promoted_target'), true);
+    assert.match(promotedMarkdown, /Drifted promoted context/);
     assert.equal(context.distilled_count, 1);
     assert.equal(context.unloaded_count, 1);
     assert.equal(context.promoted_count, 1);
+    assert.equal(context.drift_validation_count, 2);
+    assert.equal(context.drift_status, 'fail');
+    assert.equal(context.drift_failure_count >= 1, true);
     assert.equal(item.status, 'promoted');
     assert.equal(item.summary, 'Workbench promoted context summary.');
     assert.equal(item.reason, 'context action verified');
+    assert.equal(item.drift.status, 'fail');
+    assert.equal(item.drift.failure_count >= 1, true);
     assert.equal(item.events.distilled.type, 'context.distilled');
     assert.equal(item.events.unloaded.type, 'context.unloaded');
     assert.equal(item.events.promoted.type, 'context.promoted');
