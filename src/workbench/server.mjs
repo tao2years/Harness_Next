@@ -604,6 +604,10 @@ tests|command_result|npm test</textarea></label>
         <div id="trace-graphs" class="stack"></div>
       </div>
       <div class="panel wide">
+        <div class="panel-title"><h2>Trace 图谱节点</h2></div>
+        <div id="trace-graph-node-detail" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>Trace 详情</h2></div>
         <div id="trace-detail" class="stack"></div>
       </div>
@@ -1397,7 +1401,9 @@ function renderTraceGraphs(traceGraphs) {
   target.innerHTML = graphs.map((graph) => {
     const nodes = (graph.nodes ?? []).map((node) => {
       const correlation = node.correlation_id ? '<div class="muted">关联：' + escapeHtml(node.correlation_id) + '</div>' : '';
-      return '<div class="stage-node ' + className(node.type) + '" data-trace-graph-node="' + escapeHtml(node.id) + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
+      const traceId = node.trace_id ?? (node.type === 'trace' ? node.ref : '');
+      const evidenceId = node.type === 'evidence' ? node.ref : '';
+      return '<div class="stage-node detail-link ' + className(node.type) + '" tabindex="0" data-trace-graph-node="' + escapeHtml(node.id) + '" data-run-id="' + escapeHtml(graph.run_id) + '" data-node-type="' + escapeHtml(node.type) + '" data-node-ref="' + escapeHtml(node.ref) + '" data-trace-id="' + escapeHtml(traceId) + '" data-evidence-id="' + escapeHtml(evidenceId) + '" data-node-summary="' + escapeHtml(node.summary ?? '') + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
     }).join('');
     const edges = (graph.edges ?? []).map((edge) => {
       const correlation = edge.correlation_id ? ' · ' + escapeHtml(edge.correlation_id) : '';
@@ -1405,6 +1411,32 @@ function renderTraceGraphs(traceGraphs) {
     }).join('');
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(graph.run_id) + '</div><div class="muted">节点 ' + escapeHtml((graph.nodes ?? []).length) + ' · 边 ' + escapeHtml((graph.edges ?? []).length) + '</div></div><span class="badge trace-graph">trace graph</span></div><div class="stage-list">' + nodes + '</div><div class="transition-list">' + edges + '</div></article>';
   }).join('');
+}
+
+function loadTraceGraphNodeDetail(item) {
+  const node = {
+    runId: item.dataset.runId,
+    type: item.dataset.nodeType,
+    ref: item.dataset.nodeRef,
+    traceId: item.dataset.traceId,
+    evidenceId: item.dataset.evidenceId,
+    summary: item.dataset.nodeSummary
+  };
+  renderTraceGraphNodeDetail(node);
+  if (node.type === 'evidence' && node.evidenceId) {
+    loadEvidenceDetail(node.runId, node.evidenceId);
+  }
+  if ((node.type === 'trace' || node.type === 'trace_record') && node.traceId) {
+    loadTraceDetail(node.runId, node.traceId);
+  }
+}
+
+function renderTraceGraphNodeDetail(node) {
+  const target = document.getElementById('trace-graph-node-detail');
+  const routed = node.type === 'evidence'
+    ? '已联动 Evidence 详情'
+    : (node.type === 'trace' || node.type === 'trace_record' ? '已联动 Trace 详情' : '节点摘要');
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(node.ref) + '</div><div class="muted">' + escapeHtml(node.runId) + ' · ' + escapeHtml(node.type) + '</div></div><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div><div class="muted">' + escapeHtml(routed) + '</div></article>';
 }
 
 async function loadEvidenceDetail(runId, evidenceId) {
@@ -1553,6 +1585,21 @@ document.getElementById('traces').addEventListener('keydown', (event) => {
   const item = event.target.closest('[data-trace-id]');
   if (item) {
     loadTraceDetail(item.dataset.runId, item.dataset.traceId);
+  }
+});
+document.getElementById('trace-graphs').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-trace-graph-node]');
+  if (item) {
+    loadTraceGraphNodeDetail(item);
+  }
+});
+document.getElementById('trace-graphs').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-trace-graph-node]');
+  if (item) {
+    loadTraceGraphNodeDetail(item);
   }
 });
 document.getElementById('change-form').addEventListener('submit', async (event) => {

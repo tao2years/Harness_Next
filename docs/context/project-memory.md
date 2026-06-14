@@ -163,6 +163,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Stage Graph：Workbench 从 PackageLock 展示 stage、transition、gate、checkpoint 和 recovery route。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
+- Trace 图谱：展示 event、Evidence、Trace bundle、Trace record 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail。
 
 Design Studio 的首批默认生命周期是：
 

@@ -1757,9 +1757,17 @@ test('workbench correlates adapter evidence with trace records by correlation id
     assert.match(correlationId, /^corr-[a-f0-9]{16}$/);
     assert.equal(invoked.record.payload.correlation.adapter_id, 'ci');
     assert.match(app, /Trace 图谱/);
+    assert.match(app, /Trace 图谱节点/);
     assert.match(app, /id="trace-graphs"/);
     assert.match(appScript, /renderTraceGraphs/);
+    assert.match(appScript, /loadTraceGraphNodeDetail/);
+    assert.match(appScript, /data-node-type/);
+    assert.match(appScript, /data-trace-id/);
     assert.equal(traceGraph.nodes.some((node) => node.type === 'trace_record' && node.ref === 'adapter-trace-record-1'), true);
+    assert.equal(
+      traceGraph.nodes.some((node) => node.type === 'trace_record' && node.ref === 'adapter-trace-record-1' && node.trace_id === imported.trace_id),
+      true
+    );
     assert.equal(traceGraph.nodes.some((node) => node.type === 'evidence' && node.ref === invoked.record.evidence_id), true);
     assert.equal(traceGraph.edges.some((edge) => edge.kind === 'correlates' && edge.correlation_id === correlationId), true);
     assert.equal(traceGraph.edges.some((edge) => edge.kind === 'event_trace_ref' && edge.to === `trace:${imported.trace_id}`), true);

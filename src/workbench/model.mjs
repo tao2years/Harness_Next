@@ -410,6 +410,7 @@ function buildTraceGraph({ runId, events = [], evidence = [], traces = [] }) {
         id: recordNodeId,
         type: 'trace_record',
         ref: recordRef,
+        trace_id: bundle.trace_id,
         label: record.call?.label ?? recordRef,
         summary: `${record.agent ?? 'agent'} · ${record.model ?? 'model'}`,
         correlation_id: correlationId
