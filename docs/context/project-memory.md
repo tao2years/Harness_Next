@@ -1,5 +1,23 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider Trust Bundle
+
+更新时间：2026-06-14
+
+Remote anchor receipt 已经接入项目级 provider 可信根：
+
+- 用户项目初始化会创建 `.harness/governance/`。
+- provider 可信配置持久化在 `.harness/governance/anchor-providers.json`。
+- CLI 提供 `trust provider-add`。
+- Runtime 提供 `upsertAnchorProviderTrust()`。
+- Governance Audit Report 会输出 `anchor_provider_trust` 摘要。
+- Registry/report anchor 的 `remote_receipt.provider_trust` 会标记 `trusted` 或 `untrusted`。
+- 新增 finding：`registry_anchor_provider_untrusted`、`report_anchor_provider_untrusted`。
+- Coverage 暴露 registry/report anchor receipt trusted / untrusted 计数。
+- Workbench Governance Audit Report 卡片和详情页展示 receipt verified 与 provider trusted 的区别。
+
+当前仍待深化：真实公钥 / 证书链验签、key rotation、透明日志 inclusion proof、receipt 在线重新验证入口、Governance Console provider 管理视图、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新记忆：Anchor Receipt Verification
 
 更新时间：2026-06-14
@@ -16,7 +34,7 @@ Remote anchor receipt 已经进入 Governance Audit Report 的验证链路：
 - Workbench Governance Audit Report 卡片和详情展示 receipt 验证计数。
 - 测试覆盖 receipt 验证成功、receipt 篡改失败 finding、report anchor receipt verified count 和发布前审查 remote receipt。
 
-当前仍待深化：provider trust bundle、真实公钥/证书验证、透明日志 inclusion proof、receipt 重新验证入口和 report anchor chain drilldown。
+当前仍待深化：真实公钥/证书验证、key rotation、透明日志 inclusion proof、receipt 重新验证入口和 report anchor chain drilldown。
 
 ## 最新记忆：Remote Anchor Provider
 
@@ -35,7 +53,7 @@ Registry audit anchor 和 Governance Audit Report anchor 已支持远端 append-
 - Workbench snapshot 和治理审计 UI 展示 remote receipt。
 - 发布前治理审查可看到 `checks.audit_report.latest_anchor.remote_receipt`。
 
-当前仍待深化：provider trust bundle、真实公钥/证书验证、透明日志 inclusion proof、receipt 重新验证入口、report anchor chain drilldown、远端 Git / CI provider 和长会话 MCP provider。
+当前仍待深化：真实公钥/证书验证、key rotation、透明日志 inclusion proof、receipt 重新验证入口、report anchor chain drilldown、远端 Git / CI provider 和长会话 MCP provider。
 
 ## 最新记忆：Governance Audit Report Hash 锁定
 

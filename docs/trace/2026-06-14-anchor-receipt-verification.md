@@ -102,5 +102,6 @@ git diff --check
 ## 当前边界
 
 - 当前支持确定性的 `sha256-remote-receipt` 验证。
+- provider trust bundle 已在 `docs/trace/2026-06-14-provider-trust-bundle.md` 中落地首层可信根。
 - 尚未接入真实公钥、证书链、透明日志查询和在线 receipt 重新验证。
-- 后续应把 provider trust bundle、key rotation、透明日志 inclusion proof 和重新验证入口纳入 Governance Console。
+- 后续应把 key rotation、透明日志 inclusion proof 和重新验证入口纳入 Governance Console。

@@ -26,6 +26,7 @@ export async function initWorkspace({ root }) {
     'specs',
     'packages',
     'registry',
+    'governance',
     'instances',
     'runs',
     'evo',
@@ -423,6 +424,69 @@ export async function checkPackageCompatibility({
   };
 }
 
+export async function upsertAnchorProviderTrust({
+  root,
+  providerId,
+  endpointOrigin,
+  signer,
+  algorithm = 'sha256-remote-receipt',
+  status = 'trusted',
+  keyId = null,
+  publicKey = null,
+  validFrom = null,
+  validUntil = null,
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeProviderId = safeIdSegment(providerId, 'anchor provider id');
+  const normalizedEndpointOrigin = normalizeEndpointOrigin(endpointOrigin);
+  const normalizedAlgorithm = stringOrDefault(algorithm, 'sha256-remote-receipt');
+  const normalizedStatus = normalizeAnchorProviderTrustStatus(status);
+  const trustPath = anchorProviderTrustPath(root);
+  const now = new Date().toISOString();
+  const existing = await readJsonFile(trustPath, null);
+  const providers = Array.isArray(existing?.providers) ? existing.providers : [];
+  const providerRecord = {
+    schema_version: 1,
+    provider_id: safeProviderId,
+    endpoint_origin: normalizedEndpointOrigin,
+    endpoint_hash: sha256Hex({ endpoint_origin: normalizedEndpointOrigin }),
+    signer: requireNonEmptyString(signer, 'anchor provider signer'),
+    algorithms: [
+      ...new Set([
+        normalizedAlgorithm,
+        ...((providers.find((provider) => provider.provider_id === safeProviderId)?.algorithms) ?? [])
+      ])
+    ],
+    status: normalizedStatus,
+    key_id: keyId ?? null,
+    public_key_hash: publicKey ? sha256Hex(String(publicKey)) : null,
+    valid_from: validFrom ?? now,
+    valid_until: validUntil ?? null,
+    updated_by: actor,
+    updated_at: now
+  };
+  const nextProviders = [
+    ...providers.filter((provider) => provider.provider_id !== safeProviderId),
+    providerRecord
+  ].sort((a, b) => String(a.provider_id).localeCompare(String(b.provider_id)));
+  const bundle = {
+    schema_version: 1,
+    updated_at: now,
+    updated_by: actor,
+    providers: nextProviders
+  };
+  await writeJsonFile(trustPath, bundle);
+  return {
+    status: providerRecord.status,
+    provider_id: safeProviderId,
+    endpoint_origin: normalizedEndpointOrigin,
+    signer: providerRecord.signer,
+    algorithms: providerRecord.algorithms,
+    trust_path: trustPath
+  };
+}
+
 export async function installPackage({
   root,
   packageId,
@@ -615,8 +679,9 @@ export async function generateGovernanceAuditReport({
 }) {
   await initWorkspace({ root });
   const harnessRoot = harnessPath(root);
-  const registry = await collectRegistryAuditReport(harnessRoot);
-  const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot);
+  const anchorProviderTrust = await readAnchorProviderTrustBundle(harnessRoot);
+  const registry = await collectRegistryAuditReport(harnessRoot, anchorProviderTrust);
+  const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProviderTrust);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -642,6 +707,7 @@ export async function generateGovernanceAuditReport({
     },
     registry,
     report_anchors: reportAnchors,
+    anchor_provider_trust: summarizeAnchorProviderTrustBundle(anchorProviderTrust),
     instances,
     runs,
     findings,
@@ -4204,6 +4270,34 @@ function packagePinPath(root, scope, packageId) {
   return join(harnessPath(root), 'registry', 'pins', ...scope.split('/'), `${packageId}.json`);
 }
 
+function anchorProviderTrustPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-providers.json');
+}
+
+function normalizeEndpointOrigin(value) {
+  const raw = requireNonEmptyString(value, 'anchor provider endpoint origin');
+  try {
+    return new URL(raw).origin;
+  } catch (error) {
+    throw new Error(`Invalid anchor provider endpoint origin: ${raw}`);
+  }
+}
+
+function normalizeAnchorProviderTrustStatus(value) {
+  const status = stringOrDefault(value, 'trusted');
+  if (!['trusted', 'untrusted', 'disabled'].includes(status)) {
+    throw new Error(`Invalid anchor provider trust status: ${status}`);
+  }
+  return status;
+}
+
+function requireNonEmptyString(value, label) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`Missing ${label}`);
+  }
+  return value.trim();
+}
+
 function normalizeScopePath(scope, label) {
   const parts = String(scope ?? '')
     .split(/[\\/]+/)
@@ -4538,7 +4632,7 @@ function assertRegistryRecordSignature(record) {
   }
 }
 
-async function collectRegistryAuditReport(harnessRoot) {
+async function collectRegistryAuditReport(harnessRoot, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
   const registryRoot = join(harnessRoot, 'registry');
   const eventsPath = join(registryRoot, 'events.jsonl');
   const events = await readEventsOrEmpty(eventsPath);
@@ -4552,7 +4646,7 @@ async function collectRegistryAuditReport(harnessRoot) {
   for (const fileName of anchorFiles) {
     const anchor = await readJsonFile(join(registryRoot, 'audit-anchors', fileName), null);
     if (anchor) {
-      anchors.push(summarizeAnchorAuditRecord(anchor, 'registry_audit_log'));
+      anchors.push(summarizeAnchorAuditRecord(anchor, 'registry_audit_log', anchorProviderTrust));
     }
   }
   const packageSnapshots = await collectPackagePolicyAuditSnapshots(registryRoot);
@@ -4567,13 +4661,15 @@ async function collectRegistryAuditReport(harnessRoot) {
       failures: validation.failures
     },
     latest_anchor: latestAnchor
-      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'registry_audit_log')
+      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'registry_audit_log', anchorProviderTrust)
       : null,
     anchor_count: anchorFiles.length,
     anchors: anchors.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? ''))),
     verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
     failed_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'failed').length,
     unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length,
+    trusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'trusted').length,
+    untrusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'untrusted').length,
     package_events: events
       .filter((event) => event.type?.startsWith('package.'))
       .map((event) => ({
@@ -4592,7 +4688,7 @@ async function collectRegistryAuditReport(harnessRoot) {
   };
 }
 
-async function collectGovernanceReportAnchorAuditReport(harnessRoot) {
+async function collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
   const anchorsDir = join(harnessRoot, 'reports', 'governance-audit', 'anchors');
   const latestAnchor = await readJsonFile(join(anchorsDir, 'latest.json'), null);
   const anchorFiles = (await listFileNames(anchorsDir))
@@ -4601,23 +4697,25 @@ async function collectGovernanceReportAnchorAuditReport(harnessRoot) {
   for (const fileName of anchorFiles) {
     const anchor = await readJsonFile(join(anchorsDir, fileName), null);
     if (anchor) {
-      anchors.push(summarizeAnchorAuditRecord(anchor, 'governance_audit_report'));
+      anchors.push(summarizeAnchorAuditRecord(anchor, 'governance_audit_report', anchorProviderTrust));
     }
   }
   return {
     latest_anchor: latestAnchor
-      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'governance_audit_report')
+      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'governance_audit_report', anchorProviderTrust)
       : null,
     anchor_count: anchorFiles.length,
     anchors: anchors.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? ''))),
     verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
     failed_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'failed').length,
-    unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length
+    unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length,
+    trusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'trusted').length,
+    untrusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'untrusted').length
   };
 }
 
-function summarizeAnchorAuditRecord(anchor, anchorKind) {
-  const verification = verifyAnchorAuditRecord(anchor);
+function summarizeAnchorAuditRecord(anchor, anchorKind, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
+  const verification = verifyAnchorAuditRecord(anchor, anchorProviderTrust);
   return {
     anchor_kind: anchorKind,
     anchor_id: anchor.anchor_id,
@@ -4638,14 +4736,16 @@ function summarizeAnchorAuditRecord(anchor, anchorKind) {
       ? {
           ...summarizeRemoteAnchorReceipt(anchor.remote_receipt),
           verification_status: verification.remote_receipt_status,
+          provider_trust: verification.provider_trust,
           verification_failures: verification.failures.filter((failure) => failure.startsWith('remote_receipt.') || failure.startsWith('signature.'))
         }
       : null
   };
 }
 
-function verifyAnchorAuditRecord(anchor) {
+function verifyAnchorAuditRecord(anchor, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
   const failures = [];
+  let providerTrust = null;
   if (!anchor?.anchor_hash) {
     failures.push('anchor_hash.missing');
   } else {
@@ -4659,6 +4759,7 @@ function verifyAnchorAuditRecord(anchor) {
   if (anchor?.remote_receipt) {
     remoteReceiptStatus = 'verified';
     const receipt = anchor.remote_receipt;
+    providerTrust = evaluateAnchorProviderTrust(receipt, anchorProviderTrust);
     if (receipt.anchor_hash !== anchor.anchor_hash) {
       failures.push('remote_receipt.anchor_hash_mismatch');
       remoteReceiptStatus = 'failed';
@@ -4706,6 +4807,7 @@ function verifyAnchorAuditRecord(anchor) {
   return {
     status,
     remote_receipt_status: remoteReceiptStatus,
+    provider_trust: providerTrust,
     failure_count: failures.length,
     failures
   };
@@ -4718,6 +4820,140 @@ function anchorAuditHashBody(anchor) {
   delete body.signature;
   delete body.remote_receipt;
   return body;
+}
+
+async function readAnchorProviderTrustBundle(harnessRoot) {
+  const bundle = await readJsonFile(join(harnessRoot, 'governance', 'anchor-providers.json'), null);
+  if (!bundle) {
+    return defaultAnchorProviderTrustBundle();
+  }
+  const providers = Array.isArray(bundle.providers) ? bundle.providers : [];
+  return {
+    schema_version: bundle.schema_version ?? 1,
+    updated_at: bundle.updated_at ?? null,
+    updated_by: bundle.updated_by ?? null,
+    providers: providers.map(normalizeAnchorProviderTrustRecord).filter(Boolean)
+  };
+}
+
+function defaultAnchorProviderTrustBundle() {
+  return {
+    schema_version: 1,
+    updated_at: null,
+    updated_by: null,
+    providers: []
+  };
+}
+
+function summarizeAnchorProviderTrustBundle(bundle) {
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  return {
+    schema_version: bundle?.schema_version ?? 1,
+    updated_at: bundle?.updated_at ?? null,
+    updated_by: bundle?.updated_by ?? null,
+    provider_count: providers.length,
+    trusted_provider_count: providers.filter((provider) => provider.status === 'trusted').length,
+    providers: providers.map((provider) => ({
+      provider_id: provider.provider_id,
+      endpoint_origin: provider.endpoint_origin,
+      endpoint_hash: provider.endpoint_hash ?? null,
+      signer: provider.signer,
+      algorithms: provider.algorithms ?? [],
+      status: provider.status ?? 'untrusted',
+      key_id: provider.key_id ?? null,
+      public_key_hash: provider.public_key_hash ?? null,
+      valid_from: provider.valid_from ?? null,
+      valid_until: provider.valid_until ?? null,
+      updated_at: provider.updated_at ?? null
+    }))
+  };
+}
+
+function normalizeAnchorProviderTrustRecord(provider) {
+  if (!provider || typeof provider !== 'object') {
+    return null;
+  }
+  const providerId = typeof provider.provider_id === 'string' ? provider.provider_id.trim() : '';
+  const endpointOrigin = typeof provider.endpoint_origin === 'string' ? provider.endpoint_origin.trim() : '';
+  const signer = typeof provider.signer === 'string' ? provider.signer.trim() : '';
+  if (!providerId || !endpointOrigin || !signer) {
+    return null;
+  }
+  const algorithms = Array.isArray(provider.algorithms)
+    ? provider.algorithms.filter((algorithm) => typeof algorithm === 'string' && algorithm.trim() !== '')
+    : typeof provider.algorithm === 'string'
+      ? [provider.algorithm]
+      : [];
+  return {
+    ...provider,
+    provider_id: providerId,
+    endpoint_origin: endpointOrigin,
+    endpoint_hash: provider.endpoint_hash ?? sha256Hex({ endpoint_origin: endpointOrigin }),
+    signer,
+    algorithms,
+    status: normalizeAnchorProviderTrustStatus(provider.status ?? 'untrusted')
+  };
+}
+
+function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
+  const signature = receipt?.signature ?? null;
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  const base = {
+    status: 'untrusted',
+    reason: 'provider_not_registered',
+    provider_id: null,
+    endpoint_origin: receipt?.endpoint_origin ?? null,
+    signer: signature?.signer ?? null,
+    algorithm: signature?.algorithm ?? null,
+    key_id: null
+  };
+  if (!receipt) {
+    return { ...base, status: 'not_present', reason: 'remote_receipt_not_present' };
+  }
+  const matched = providers.find((provider) => {
+    const algorithms = Array.isArray(provider.algorithms) ? provider.algorithms : [];
+    const endpointMatches = provider.endpoint_origin === receipt.endpoint_origin;
+    const endpointHashMatches = !provider.endpoint_hash || provider.endpoint_hash === receipt.endpoint_hash || provider.endpoint_hash === sha256Hex({ endpoint_origin: receipt.endpoint_origin });
+    const signerMatches = provider.signer === signature?.signer;
+    const algorithmMatches = algorithms.includes(signature?.algorithm);
+    return endpointMatches && endpointHashMatches && signerMatches && algorithmMatches;
+  });
+  if (!matched) {
+    return base;
+  }
+  const validFrom = matched.valid_from ? Date.parse(matched.valid_from) : null;
+  const validUntil = matched.valid_until ? Date.parse(matched.valid_until) : null;
+  const nowMs = now.getTime();
+  const trusted = {
+    ...base,
+    status: 'trusted',
+    reason: 'provider_trusted',
+    provider_id: matched.provider_id,
+    key_id: matched.key_id ?? null,
+    public_key_hash: matched.public_key_hash ?? null
+  };
+  if (matched.status !== 'trusted') {
+    return {
+      ...trusted,
+      status: 'untrusted',
+      reason: `provider_status_${matched.status}`
+    };
+  }
+  if (validFrom && Number.isFinite(validFrom) && validFrom > nowMs) {
+    return {
+      ...trusted,
+      status: 'untrusted',
+      reason: 'provider_not_yet_valid'
+    };
+  }
+  if (validUntil && Number.isFinite(validUntil) && validUntil < nowMs) {
+    return {
+      ...trusted,
+      status: 'untrusted',
+      reason: 'provider_expired'
+    };
+  }
+  return trusted;
 }
 
 async function collectPackagePolicyAuditSnapshots(registryRoot) {
@@ -4981,6 +5217,22 @@ function summarizeAuditFindings({ registry, reportAnchors, runs }) {
         }
       });
     }
+    if (anchor.remote_receipt?.provider_trust?.status === 'untrusted') {
+      findings.push({
+        severity: 'warning',
+        subject: 'registry.audit_anchor',
+        reason: 'registry_anchor_provider_untrusted',
+        detail: anchor.remote_receipt.provider_trust.reason,
+        refs: {
+          anchor_id: anchor.anchor_id,
+          anchor_hash: anchor.anchor_hash,
+          receipt_id: anchor.remote_receipt?.receipt_id ?? null,
+          endpoint_origin: anchor.remote_receipt.provider_trust.endpoint_origin,
+          signer: anchor.remote_receipt.provider_trust.signer,
+          algorithm: anchor.remote_receipt.provider_trust.algorithm
+        }
+      });
+    }
   }
   for (const anchor of reportAnchors.anchors ?? []) {
     if (anchor.verification?.status === 'failed') {
@@ -5011,6 +5263,24 @@ function summarizeAuditFindings({ registry, reportAnchors, runs }) {
           report_hash: anchor.report_hash,
           receipt_id: anchor.remote_receipt?.receipt_id ?? null,
           verification_failures: anchor.verification.failures
+        }
+      });
+    }
+    if (anchor.remote_receipt?.provider_trust?.status === 'untrusted') {
+      findings.push({
+        severity: 'warning',
+        subject: 'governance.audit_report_anchor',
+        reason: 'report_anchor_provider_untrusted',
+        detail: anchor.remote_receipt.provider_trust.reason,
+        refs: {
+          anchor_id: anchor.anchor_id,
+          anchor_hash: anchor.anchor_hash,
+          report_id: anchor.report_id,
+          report_hash: anchor.report_hash,
+          receipt_id: anchor.remote_receipt?.receipt_id ?? null,
+          endpoint_origin: anchor.remote_receipt.provider_trust.endpoint_origin,
+          signer: anchor.remote_receipt.provider_trust.signer,
+          algorithm: anchor.remote_receipt.provider_trust.algorithm
         }
       });
     }
@@ -5272,10 +5542,14 @@ function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count
     registry_anchor_receipt_verified_count: registry.verified_receipt_count ?? 0,
     registry_anchor_receipt_failed_count: registry.failed_receipt_count ?? 0,
     registry_anchor_receipt_unsupported_count: registry.unsupported_receipt_count ?? 0,
+    registry_anchor_receipt_trusted_count: registry.trusted_receipt_count ?? 0,
+    registry_anchor_receipt_untrusted_count: registry.untrusted_receipt_count ?? 0,
     report_anchor_count: reportAnchors.anchor_count ?? 0,
     report_anchor_receipt_verified_count: reportAnchors.verified_receipt_count ?? 0,
     report_anchor_receipt_failed_count: reportAnchors.failed_receipt_count ?? 0,
     report_anchor_receipt_unsupported_count: reportAnchors.unsupported_receipt_count ?? 0,
+    report_anchor_receipt_trusted_count: reportAnchors.trusted_receipt_count ?? 0,
+    report_anchor_receipt_untrusted_count: reportAnchors.untrusted_receipt_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,

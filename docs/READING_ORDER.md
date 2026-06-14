@@ -3,23 +3,24 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-14-anchor-receipt-verification.md`
-3. `docs/trace/2026-06-14-remote-anchor-provider.md`
-4. `docs/trace/2026-06-14-governance-report-anchor.md`
-5. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
-6. `docs/trace/2026-06-14-contract-review-explainability.md`
-7. `docs/trace/2026-06-14-contract-publication-governance-review.md`
-8. `docs/trace/2026-06-14-governance-audit-drilldown.md`
-9. `docs/trace/2026-06-14-promoted-context-governance.md`
-10. `docs/trace/2026-06-14-governance-audit-report.md`
-11. `docs/trace/2026-06-14-context-drift-validation.md`
-12. `docs/trace/2026-06-14-context-lifecycle-actions.md`
-13. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
-14. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
-15. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
-16. `docs/trace/2026-06-14-workbench-governance-audit.md`
-17. `docs/review/2026-06-14-product-completion-gap-matrix.md`
-18. `docs/design/harness-next-product-architecture.md`
+2. `docs/trace/2026-06-14-provider-trust-bundle.md`
+3. `docs/trace/2026-06-14-anchor-receipt-verification.md`
+4. `docs/trace/2026-06-14-remote-anchor-provider.md`
+5. `docs/trace/2026-06-14-governance-report-anchor.md`
+6. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
+7. `docs/trace/2026-06-14-contract-review-explainability.md`
+8. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+9. `docs/trace/2026-06-14-governance-audit-drilldown.md`
+10. `docs/trace/2026-06-14-promoted-context-governance.md`
+11. `docs/trace/2026-06-14-governance-audit-report.md`
+12. `docs/trace/2026-06-14-context-drift-validation.md`
+13. `docs/trace/2026-06-14-context-lifecycle-actions.md`
+14. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
+15. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+16. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+17. `docs/trace/2026-06-14-workbench-governance-audit.md`
+18. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+19. `docs/design/harness-next-product-architecture.md`
 
 ## 核心路径
 
@@ -73,6 +74,7 @@
 40. `docs/trace/2026-06-14-governance-report-anchor.md`
 41. `docs/trace/2026-06-14-remote-anchor-provider.md`
 42. `docs/trace/2026-06-14-anchor-receipt-verification.md`
+43. `docs/trace/2026-06-14-provider-trust-bundle.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`

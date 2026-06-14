@@ -1011,6 +1011,42 @@ test('package registry audit anchors can publish remote append-only receipts', a
     assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
     assert.equal(auditReport.coverage.registry_anchor_receipt_failed_count, 0);
     assert.equal(auditReport.coverage.registry_anchor_receipt_unsupported_count, 0);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_trusted_count, 0);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_untrusted_count, 1);
+    const untrustedReport = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+    assert.equal(untrustedReport.findings.some((finding) => finding.reason === 'registry_anchor_provider_untrusted'), true);
+
+    const trusted = await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'local-remote-anchor',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'remote-anchor-provider',
+      '--algorithm',
+      'sha256-remote-receipt',
+      '--key-id',
+      'local-test-key',
+      '--public-key',
+      'local-test-public-key',
+      '--actor',
+      'security-admin'
+    ]);
+    const trustedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'registry-receipt-audit']);
+    const trustedReport = JSON.parse(await readFile(trustedAuditReport.report_path, 'utf8'));
+    const trustBundle = JSON.parse(await readFile(join(root, '.harness', 'governance', 'anchor-providers.json'), 'utf8'));
+    assert.equal(trusted.provider_id, 'local-remote-anchor');
+    assert.equal(trustBundle.providers[0].status, 'trusted');
+    assert.equal(trustedAuditReport.coverage.registry_anchor_receipt_trusted_count, 1);
+    assert.equal(trustedAuditReport.coverage.registry_anchor_receipt_untrusted_count, 0);
+    assert.equal(trustedReport.anchor_provider_trust.trusted_provider_count, 1);
+    assert.equal(trustedReport.findings.some((finding) => finding.reason === 'registry_anchor_provider_untrusted'), false);
+    assert.equal(trustedReport.registry.anchors[0].remote_receipt.provider_trust.provider_id, 'local-remote-anchor');
+
     anchor.remote_receipt.receipt_hash = '0'.repeat(64);
     await writeFile(anchored.anchor_path, JSON.stringify(anchor, null, 2), 'utf8');
     const failedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'registry-receipt-audit']);

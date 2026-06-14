@@ -1,5 +1,39 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider Trust Bundle
+
+更新时间：2026-06-14 22:45:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 remote anchor receipt 从“内容完整性可验证”推进为“来源身份可治理”，让 Governance Audit Report 能区分 receipt verified 与 provider trusted。
+
+已完成：
+
+- 用户项目初始化新增 `.harness/governance/`。
+- 新增 `.harness/governance/anchor-providers.json` 作为项目级 anchor provider 可信根。
+- Runtime 新增 `upsertAnchorProviderTrust()`，可写入 provider id、endpoint origin、signer、algorithm、key id、公钥材料摘要、可信窗口和状态。
+- CLI 新增 `trust provider-add`。
+- Governance Audit Report 生成时读取 provider trust bundle。
+- `registry.anchors[]` 与 `report_anchors.anchors[]` 的 remote receipt 新增 `provider_trust` 摘要。
+- provider trust 匹配 endpoint origin、signer、algorithm、status 和有效期。
+- 新增 finding：`registry_anchor_provider_untrusted`、`report_anchor_provider_untrusted`。
+- Coverage 新增 registry/report anchor receipt trusted / untrusted 计数。
+- Workbench Governance Audit Report 卡片和详情页展示 receipt verified、trusted、untrusted、failed。
+- 测试覆盖未登记 provider 的 warning、登记 provider 后 trusted count、trust bundle 持久化、CLI 参数解析和 Workbench 回归。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-provider-trust-bundle.md
+```
+
+下一步优先级：
+
+1. 真实公钥 / 证书链验签和 key rotation。
+2. 透明日志 inclusion proof 与 receipt 在线重新验证入口。
+3. Governance Console 的 provider 管理视图。
+4. 远端 Git / CI provider 与长会话 MCP provider。
+
 ## 最新增量：Anchor Receipt Verification
 
 更新时间：2026-06-14 22:05:00 +08:00
@@ -688,7 +722,7 @@ docs/trace/2026-06-14-instance-scope-freeze.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation、安装事件账本和 audit anchor。 |
-| Governance / Audit | 已具备首批治理能力 | 支持 Registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、远端 append-only receipt、receipt 确定性签名验证、Workbench 展示和发布前审查门；provider trust bundle、透明日志查询和 receipt drilldown 仍需深化。 |
+| Governance / Audit | 已具备首批治理能力 | 支持 Registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、远端 append-only receipt、receipt 确定性签名验证、provider trust bundle、Workbench 展示和发布前审查门；真实公钥验签、透明日志查询和 receipt drilldown 仍需深化。 |
 | Instance Lock | 已深化冻结范围 | InstanceLock 已冻结 repo set、branch、workspace、target path、environment、actor、approver、permission、adapter binding、secret profile、policy override 和 delivery setting，并纳入 `instance_hash`。 |
 | Workbench UI | 已进入可操作阶段 | 支持中文主文案、Design Studio、Contract Editor、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace、Trace Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
@@ -887,7 +921,7 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化 provider trust bundle，把真实公钥/证书、key rotation 和 provider identity 接入 receipt verify。
+1. 深化真实公钥/证书验签、key rotation 和 provider identity，把 trust bundle 从身份登记推进到密码学验签。
 2. 深化透明日志查询与 receipt inclusion proof。
 3. 深化 report anchor chain drilldown 和 receipt 重新验证入口。
 

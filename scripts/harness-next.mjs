@@ -14,6 +14,7 @@ import {
   pinPackage,
   unpinPackage,
   checkPackageCompatibility,
+  upsertAnchorProviderTrust,
   installPackage,
   anchorRegistryAuditLog,
   anchorGovernanceAuditReport,
@@ -54,7 +55,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit'].includes(command)) {
+  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit', 'trust'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -172,6 +173,30 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--provider-url') {
       parsed.providerUrl = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--provider-id') {
+      parsed.providerId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--endpoint-origin') {
+      parsed.endpointOrigin = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--signer') {
+      parsed.signer = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--algorithm') {
+      parsed.algorithm = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--key-id') {
+      parsed.keyId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--public-key') {
+      parsed.publicKey = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--valid-from') {
+      parsed.validFrom = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--valid-until') {
+      parsed.validUntil = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--from') {
       parsed.from = requireOptionValue(args, index, token);
@@ -338,6 +363,21 @@ export async function runCli(argv = process.argv.slice(2)) {
       runtimeSchemaVersion: args.runtimeSchemaVersion ?? 1,
       scope: args.scope ?? null,
       allowDeprecated: args.allowDeprecated ?? false
+    });
+  }
+  if (command === 'trust' && args.subcommand === 'provider-add') {
+    return upsertAnchorProviderTrust({
+      root: args.root,
+      providerId: args.providerId,
+      endpointOrigin: args.endpointOrigin,
+      signer: args.signer,
+      algorithm: args.algorithm ?? 'sha256-remote-receipt',
+      status: args.status ?? 'trusted',
+      keyId: args.keyId ?? null,
+      publicKey: args.publicKey ?? null,
+      validFrom: args.validFrom ?? null,
+      validUntil: args.validUntil ?? null,
+      actor: args.actor ?? 'cli'
     });
   }
   if (command === 'package' && args.subcommand === 'install') {

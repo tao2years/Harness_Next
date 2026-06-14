@@ -380,6 +380,7 @@ function summarizeRemoteAnchorReceipt(receipt) {
     receipt_hash: receipt.receipt_hash,
     log_index: receipt.log_index ?? null,
     committed_at: receipt.committed_at,
+    provider_trust: receipt.provider_trust ?? null,
     signature: receipt.signature
       ? {
           status: receipt.signature.status,

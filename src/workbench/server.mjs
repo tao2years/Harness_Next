@@ -2122,7 +2122,7 @@ function renderGovernanceAudit(audit) {
     ? '最新锚点：' + escapeHtml(latestAnchor.anchor_id) + ' · ' + escapeHtml(latestAnchor.provider) + ' · 事件 ' + escapeHtml(latestAnchor.event_count)
     : '最新锚点：无';
   const latestAnchorReceiptLine = latestAnchor?.remote_receipt
-    ? '<div class="muted">remote receipt ' + escapeHtml(latestAnchor.remote_receipt.receipt_id) + ' · log ' + escapeHtml(latestAnchor.remote_receipt.log_index ?? 'n/a') + '</div>'
+    ? '<div class="muted">remote receipt ' + escapeHtml(latestAnchor.remote_receipt.receipt_id) + ' · log ' + escapeHtml(latestAnchor.remote_receipt.log_index ?? 'n/a') + renderReceiptTrustSuffix(latestAnchor.remote_receipt) + '</div>'
     : '';
   const packageEvents = (audit.package_events ?? []).slice(-6).map((event) => {
     const targetPackage = event.package_id ? event.package_id + '@' + (event.resolved_version ?? event.requested_version ?? 'unknown') : 'unknown';
@@ -2152,10 +2152,10 @@ function renderGovernanceAudit(audit) {
     ? '<div class="muted">report anchor ' + escapeHtml(reportAnchor.anchor_id) + ' · ' + escapeHtml(reportAnchor.provider) + ' · ' + escapeHtml(reportAnchor.anchor_hash?.slice(0, 16) ?? '') + '</div>'
     : '<div class="muted">report anchor 未锁定</div>';
   const reportAnchorReceiptLine = reportAnchor?.remote_receipt
-    ? '<div class="muted">remote receipt ' + escapeHtml(reportAnchor.remote_receipt.receipt_id) + ' · log ' + escapeHtml(reportAnchor.remote_receipt.log_index ?? 'n/a') + '</div>'
+    ? '<div class="muted">remote receipt ' + escapeHtml(reportAnchor.remote_receipt.receipt_id) + ' · log ' + escapeHtml(reportAnchor.remote_receipt.log_index ?? 'n/a') + renderReceiptTrustSuffix(reportAnchor.remote_receipt) + '</div>'
     : '';
   const reportReceiptVerificationLine = report
-    ? '<div class="muted">receipt verified registry/report ' + escapeHtml(report.coverage?.registry_anchor_receipt_verified_count ?? 0) + '/' + escapeHtml(report.coverage?.report_anchor_receipt_verified_count ?? 0) + ' · failed ' + escapeHtml((report.coverage?.registry_anchor_receipt_failed_count ?? 0) + (report.coverage?.report_anchor_receipt_failed_count ?? 0)) + '</div>'
+    ? '<div class="muted">receipt verified registry/report ' + escapeHtml(report.coverage?.registry_anchor_receipt_verified_count ?? 0) + '/' + escapeHtml(report.coverage?.report_anchor_receipt_verified_count ?? 0) + ' · trusted ' + escapeHtml(report.coverage?.registry_anchor_receipt_trusted_count ?? 0) + '/' + escapeHtml(report.coverage?.report_anchor_receipt_trusted_count ?? 0) + ' · untrusted ' + escapeHtml((report.coverage?.registry_anchor_receipt_untrusted_count ?? 0) + (report.coverage?.report_anchor_receipt_untrusted_count ?? 0)) + ' · failed ' + escapeHtml((report.coverage?.registry_anchor_receipt_failed_count ?? 0) + (report.coverage?.report_anchor_receipt_failed_count ?? 0)) + '</div>'
     : '';
   const reportCard = report
     ? '<article class="item-card detail-link" tabindex="0"' + reportAttrs + '><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">' + escapeHtml(report.report_id) + ' · ' + escapeHtml(report.report_hash?.slice(0, 16) ?? '') + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">findings ' + escapeHtml(report.finding_count ?? 0) + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + ' · evidence ' + escapeHtml(report.coverage?.evidence_count ?? 0) + ' · trace ' + escapeHtml(report.coverage?.trace_count ?? 0) + ' · context drift failures ' + escapeHtml(report.coverage?.context_drift_failure_count ?? 0) + '</div><div class="muted">context governance approved ' + escapeHtml(report.coverage?.context_governance_approved_count ?? 0) + ' · rejected ' + escapeHtml(report.coverage?.context_governance_rejected_count ?? 0) + ' · unreviewed ' + escapeHtml(report.coverage?.unreviewed_promoted_context_count ?? 0) + '</div>' + reportReceiptVerificationLine + reportAnchorLine + reportAnchorReceiptLine + '<div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>'
@@ -2196,7 +2196,7 @@ function renderAuditReportDetail(detail) {
     ? '<div class="muted">report anchor ' + escapeHtml(report.latest_anchor.anchor_id) + ' · ' + escapeHtml(report.latest_anchor.provider) + ' · ' + escapeHtml(report.latest_anchor.anchor_hash) + '</div>'
     : '<div class="muted">report anchor 未锁定</div>';
   const reportAnchorReceipt = report.latest_anchor?.remote_receipt
-    ? '<div class="muted">remote receipt ' + escapeHtml(report.latest_anchor.remote_receipt.receipt_id) + ' · log ' + escapeHtml(report.latest_anchor.remote_receipt.log_index ?? 'n/a') + ' · ' + escapeHtml(report.latest_anchor.remote_receipt.receipt_hash) + '</div>'
+    ? '<div class="muted">remote receipt ' + escapeHtml(report.latest_anchor.remote_receipt.receipt_id) + ' · log ' + escapeHtml(report.latest_anchor.remote_receipt.log_index ?? 'n/a') + renderReceiptTrustSuffix(report.latest_anchor.remote_receipt) + ' · ' + escapeHtml(report.latest_anchor.remote_receipt.receipt_hash) + '</div>'
     : '';
   const findings = (detail.findings ?? []).map((finding) => {
     const selected = detail.selected_finding?.index === finding.index ? ' current' : '';
@@ -2211,7 +2211,7 @@ function renderAuditReportDetail(detail) {
     ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry 关联事实</div><div class="muted">' + escapeHtml(detail.related_registry.event_log?.path ?? '') + '</div></div><span class="badge ' + className(detail.related_registry.event_log?.status) + '">' + escapeHtml(detail.related_registry.event_log?.status ?? 'unknown') + '</span></div><div class="muted">events ' + escapeHtml(detail.related_registry.event_log?.event_count ?? 0) + ' · anchors ' + escapeHtml(detail.related_registry.latest_anchor?.anchor_id ?? 'none') + ' · package policies ' + escapeHtml(detail.related_registry.package_policy_count ?? 0) + '</div></article>'
     : '';
   target.innerHTML =
-    '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(report.report_id) + '</div><div class="muted">' + escapeHtml(report.report_hash) + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">生成时间 ' + escapeHtml(report.generated_at ?? '') + ' · actor ' + escapeHtml(report.actor ?? 'unknown') + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + '</div><div class="muted">coverage evidence ' + escapeHtml(coverage.evidence_count ?? 0) + ' · trace ' + escapeHtml(coverage.trace_count ?? 0) + ' · recovery ' + escapeHtml(coverage.recovery_plan_count ?? 0) + ' · findings ' + escapeHtml(report.finding_count ?? 0) + '</div><div class="muted">receipt verified registry/report ' + escapeHtml(coverage.registry_anchor_receipt_verified_count ?? 0) + '/' + escapeHtml(coverage.report_anchor_receipt_verified_count ?? 0) + ' · failed ' + escapeHtml((coverage.registry_anchor_receipt_failed_count ?? 0) + (coverage.report_anchor_receipt_failed_count ?? 0)) + ' · unsupported ' + escapeHtml((coverage.registry_anchor_receipt_unsupported_count ?? 0) + (coverage.report_anchor_receipt_unsupported_count ?? 0)) + '</div>' + reportAnchor + reportAnchorReceipt + '<div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(report.report_id) + '</div><div class="muted">' + escapeHtml(report.report_hash) + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">生成时间 ' + escapeHtml(report.generated_at ?? '') + ' · actor ' + escapeHtml(report.actor ?? 'unknown') + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + '</div><div class="muted">coverage evidence ' + escapeHtml(coverage.evidence_count ?? 0) + ' · trace ' + escapeHtml(coverage.trace_count ?? 0) + ' · recovery ' + escapeHtml(coverage.recovery_plan_count ?? 0) + ' · findings ' + escapeHtml(report.finding_count ?? 0) + '</div><div class="muted">receipt verified registry/report ' + escapeHtml(coverage.registry_anchor_receipt_verified_count ?? 0) + '/' + escapeHtml(coverage.report_anchor_receipt_verified_count ?? 0) + ' · trusted ' + escapeHtml(coverage.registry_anchor_receipt_trusted_count ?? 0) + '/' + escapeHtml(coverage.report_anchor_receipt_trusted_count ?? 0) + ' · untrusted ' + escapeHtml((coverage.registry_anchor_receipt_untrusted_count ?? 0) + (coverage.report_anchor_receipt_untrusted_count ?? 0)) + ' · failed ' + escapeHtml((coverage.registry_anchor_receipt_failed_count ?? 0) + (coverage.report_anchor_receipt_failed_count ?? 0)) + ' · unsupported ' + escapeHtml((coverage.registry_anchor_receipt_unsupported_count ?? 0) + (coverage.report_anchor_receipt_unsupported_count ?? 0)) + '</div>' + reportAnchor + reportAnchorReceipt + '<div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Finding 列表</div><div class="muted">按 finding 进入关联 Run / Registry 事实</div></div><span class="badge event">' + escapeHtml((detail.findings ?? []).length) + '</span></div><div class="stage-list">' + (findings || '<div class="empty">暂无 finding</div>') + '</div></article>' +
     selected +
     run +
@@ -2622,6 +2622,14 @@ function className(value) {
 
 function shortHash(value) {
   return value ? String(value).slice(0, 12) : 'none';
+}
+
+function renderReceiptTrustSuffix(receipt) {
+  const trust = receipt?.provider_trust;
+  if (!trust) {
+    return '';
+  }
+  return ' · trust ' + escapeHtml(trust.status ?? 'unknown') + ' (' + escapeHtml(trust.reason ?? trust.provider_id ?? 'unknown') + ')';
 }
 
 function escapeHtml(value) {
