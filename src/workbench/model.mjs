@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
+import { sha256Hex } from '../core/hash.mjs';
 import { loadAdapterRegistry } from '../runtime/adapter-registry.mjs';
 import { listEvidence, listPackages, listTemplates } from '../runtime/kernel.mjs';
 import { readEvents, validateEventChain } from '../runtime/events.mjs';
@@ -387,7 +388,9 @@ function summarizeRemoteAnchorReceipt(receipt) {
       ? {
           status: receipt.signature.status,
           algorithm: receipt.signature.algorithm,
-          signer: receipt.signature.signer ?? null
+          signer: receipt.signature.signer ?? null,
+          key_id: receipt.signature.key_id ?? null,
+          signature_hash: receipt.signature.signature_hash ?? (receipt.signature.signature_value ? sha256Hex(receipt.signature.signature_value) : null)
         }
       : null
   };

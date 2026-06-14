@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider Ed25519 真实验签
+
+更新时间：2026-06-14
+
+Remote anchor provider trust 已经从登记匹配推进到真实公钥验签：
+
+- 新增 `ed25519-remote-receipt`。
+- Provider trust record 保存规范化 public key。
+- 摘要视图仍展示 `public_key_hash`，避免重复暴露完整 key。
+- CLI `trust provider-add --public-key` 支持 PEM。
+- Remote receipt signature 支持 `key_id` 和 `signature_value`。
+- Audit 验证时会用 trust bundle public key 验证 receipt hash 的 Ed25519 签名。
+- Anchor 摘要新增 `signature_verification_status`。
+- Audit coverage 新增 cryptographic receipt count。
+- Workbench remote receipt 摘要显示 key id 与签名摘要。
+
+当前仍待深化：
+
+- Provider key rotation。
+- 证书链 / JWK trust material。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+- 远端 Git / CI provider 与长会话 MCP provider 的统一 provider identity。
+
 ## 最新记忆：Template Registry 治理操作
 
 更新时间：2026-06-14

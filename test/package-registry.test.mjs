@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign as signPayload } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { sha256Hex } from '../src/core/hash.mjs';
 import { compilePackage } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 
@@ -1053,6 +1055,147 @@ test('package registry audit anchors can publish remote append-only receipts', a
     const failedReport = JSON.parse(await readFile(failedAuditReport.report_path, 'utf8'));
     assert.equal(failedAuditReport.coverage.registry_anchor_receipt_failed_count, 1);
     assert.equal(failedReport.findings.some((finding) => finding.reason === 'registry_anchor_receipt_invalid'), true);
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
+test('package registry audit verifies ed25519 signed remote receipts from trusted providers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-ed25519-anchor-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-ed25519-anchor',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-ed25519-anchor',
+    '--version',
+    'latest',
+    '--request',
+    'install ed25519 audited package'
+  ]);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
+  const requests = [];
+  let port = null;
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    const responseBody = {
+      receipt_id: `ed25519-registry-${requests.length}`,
+      anchor_hash: payload.anchor_hash,
+      log_index: requests.length - 1,
+      committed_at: '2026-06-14T12:20:00.000Z'
+    };
+    const endpointOrigin = `http://127.0.0.1:${port}`;
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: endpointOrigin,
+      endpoint_hash: sha256Hex({
+        protocol: 'http:',
+        host: `127.0.0.1:${port}`,
+        pathname: '/anchors'
+      }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: responseBody.log_index,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signatureValue = signPayload(null, Buffer.from(receiptHash, 'utf8'), privateKey).toString('base64');
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      ...responseBody,
+      receipt_hash: receiptHash,
+      signature: {
+        status: 'signed',
+        algorithm: 'ed25519-remote-receipt',
+        signer: 'ed25519-provider',
+        key_id: 'ed25519-test-key',
+        payload_hash: receiptHash,
+        signature_value: signatureValue,
+        signed_at: responseBody.committed_at
+      }
+    }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'ed25519-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'ed25519-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'ed25519-test-key',
+      '--public-key',
+      publicKeyPem,
+      '--actor',
+      'security-admin'
+    ]);
+    const anchored = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const anchor = JSON.parse(await readFile(anchored.anchor_path, 'utf8'));
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'ed25519-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+
+    assert.equal(requests.length, 1);
+    assert.equal(anchor.remote_receipt.signature.algorithm, 'ed25519-remote-receipt');
+    assert.equal(anchor.remote_receipt.signature.key_id, 'ed25519-test-key');
+    assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_cryptographic_count, 1);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_trusted_count, 1);
+    assert.equal(report.registry.anchors[0].remote_receipt.signature_verification_status, 'verified');
+    assert.equal(report.findings.some((finding) => finding.reason === 'registry_anchor_receipt_invalid'), false);
+
+    anchor.remote_receipt.signature.signature_value = Buffer.from('invalid-signature').toString('base64');
+    await writeFile(anchored.anchor_path, JSON.stringify(anchor, null, 2), 'utf8');
+    const failedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'ed25519-audit']);
+    const failedReport = JSON.parse(await readFile(failedAuditReport.report_path, 'utf8'));
+    assert.equal(failedAuditReport.coverage.registry_anchor_receipt_failed_count, 1);
+    assert.equal(failedReport.findings.some((finding) => finding.reason === 'registry_anchor_receipt_invalid'), true);
+    assert.equal(
+      failedReport.registry.anchors[0].remote_receipt.verification_failures.some((failure) => failure.startsWith('signature.ed25519')),
+      true
+    );
   } finally {
     await closeHttp(remote);
   }

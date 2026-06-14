@@ -407,6 +407,31 @@ test('parseCliArgs dispatches supported harness commands', () => {
     publicKey: 'public-key-material',
     actor: 'security-admin'
   });
+  assert.deepEqual(parseCliArgs([
+    'trust',
+    'provider-add',
+    '--root',
+    'D:/repo',
+    '--provider-id',
+    'ed25519-provider',
+    '--endpoint-origin',
+    'https://anchor.example.test/v1/anchors',
+    '--signer',
+    'ed25519-provider',
+    '--algorithm',
+    'ed25519-remote-receipt',
+    '--public-key',
+    '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----'
+  ]), {
+    command: 'trust',
+    subcommand: 'provider-add',
+    root: 'D:/repo',
+    providerId: 'ed25519-provider',
+    endpointOrigin: 'https://anchor.example.test/v1/anchors',
+    signer: 'ed25519-provider',
+    algorithm: 'ed25519-remote-receipt',
+    publicKey: '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----'
+  });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',
     subcommand: 'attach',

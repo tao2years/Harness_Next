@@ -242,7 +242,7 @@ export function parseCliArgs(argv) {
       parsed.keyId = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--public-key') {
-      parsed.publicKey = requireOptionValue(args, index, token);
+      parsed.publicKey = requireOptionValue(args, index, token, { allowLeadingDash: true });
       index += 1;
     } else if (token === '--valid-from') {
       parsed.validFrom = requireOptionValue(args, index, token);
@@ -718,9 +718,9 @@ export async function runCli(argv = process.argv.slice(2)) {
   throw new Error(`Unsupported harness command: ${command}`);
 }
 
-function requireOptionValue(args, index, token) {
+function requireOptionValue(args, index, token, { allowLeadingDash = false } = {}) {
   const value = args[index + 1];
-  if (value === undefined || value === '' || value.startsWith('--')) {
+  if (value === undefined || value === '' || (!allowLeadingDash && value.startsWith('--'))) {
     throw new Error(`Missing value for ${token}`);
   }
   return value;

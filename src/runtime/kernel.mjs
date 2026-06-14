@@ -1,5 +1,6 @@
 import { access, copyFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { createPublicKey, timingSafeEqual, verify as verifySignature } from 'node:crypto';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
 import { appendEvent, readEvents, validateEventChain } from './events.mjs';
@@ -1035,6 +1036,8 @@ export async function upsertAnchorProviderTrust({
   const now = new Date().toISOString();
   const existing = await readJsonFile(trustPath, null);
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
+  const existingProvider = providers.find((provider) => provider.provider_id === safeProviderId);
+  const normalizedPublicKey = publicKey ? normalizePublicKeyMaterial(publicKey) : existingProvider?.public_key ?? null;
   const providerRecord = {
     schema_version: 1,
     provider_id: safeProviderId,
@@ -1044,12 +1047,13 @@ export async function upsertAnchorProviderTrust({
     algorithms: [
       ...new Set([
         normalizedAlgorithm,
-        ...((providers.find((provider) => provider.provider_id === safeProviderId)?.algorithms) ?? [])
+        ...((existingProvider?.algorithms) ?? [])
       ])
     ],
     status: normalizedStatus,
     key_id: keyId ?? null,
-    public_key_hash: publicKey ? sha256Hex(String(publicKey)) : null,
+    public_key_hash: normalizedPublicKey ? sha256Hex(normalizedPublicKey) : null,
+    public_key: normalizedPublicKey,
     valid_from: validFrom ?? now,
     valid_until: validUntil ?? null,
     updated_by: actor,
@@ -5894,6 +5898,7 @@ async function collectRegistryAuditReport(harnessRoot, anchorProviderTrust = def
     verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
     failed_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'failed').length,
     unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length,
+    cryptographic_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.signature_verification_status === 'verified').length,
     trusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'trusted').length,
     untrusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'untrusted').length,
     package_events: events
@@ -5935,6 +5940,7 @@ async function collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProvi
     verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
     failed_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'failed').length,
     unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length,
+    cryptographic_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.signature_verification_status === 'verified').length,
     trusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'trusted').length,
     untrusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'untrusted').length
   };
@@ -5962,6 +5968,7 @@ function summarizeAnchorAuditRecord(anchor, anchorKind, anchorProviderTrust = de
       ? {
           ...summarizeRemoteAnchorReceipt(anchor.remote_receipt),
           verification_status: verification.remote_receipt_status,
+          signature_verification_status: verification.signature_verification_status,
           provider_trust: verification.provider_trust,
           verification_failures: verification.failures.filter((failure) => failure.startsWith('remote_receipt.') || failure.startsWith('signature.'))
         }
@@ -5972,6 +5979,7 @@ function summarizeAnchorAuditRecord(anchor, anchorKind, anchorProviderTrust = de
 function verifyAnchorAuditRecord(anchor, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
   const failures = [];
   let providerTrust = null;
+  let signatureVerificationStatus = 'not_present';
   if (!anchor?.anchor_hash) {
     failures.push('anchor_hash.missing');
   } else {
@@ -6001,27 +6009,30 @@ function verifyAnchorAuditRecord(anchor, anchorProviderTrust = defaultAnchorProv
     if (!receipt.signature) {
       failures.push('signature.missing');
       remoteReceiptStatus = 'failed';
+      signatureVerificationStatus = 'failed';
     } else {
       const signature = receipt.signature;
       if (signature.payload_hash !== receipt.receipt_hash) {
         failures.push('signature.payload_hash_mismatch');
         remoteReceiptStatus = 'failed';
+        signatureVerificationStatus = 'failed';
       }
       if (signature.algorithm !== 'sha256-remote-receipt') {
-        failures.push('signature.unsupported_algorithm');
-        if (remoteReceiptStatus !== 'failed') {
+        const matchedProvider = findAnchorProviderTrustRecord(receipt, anchorProviderTrust);
+        const signatureVerification = verifyRemoteReceiptSignature({ signature, payloadHash: receipt.receipt_hash, provider: matchedProvider });
+        signatureVerificationStatus = signatureVerification.status;
+        failures.push(...signatureVerification.failures);
+        if (signatureVerification.status === 'unsupported' && remoteReceiptStatus !== 'failed') {
           remoteReceiptStatus = 'unsupported';
-        }
-      } else {
-        const expectedSignatureHash = sha256Hex({
-          algorithm: signature.algorithm,
-          payload_hash: signature.payload_hash,
-          signer: signature.signer
-        });
-        if (signature.signature_hash !== expectedSignatureHash) {
-          failures.push('signature.signature_hash_mismatch');
+        } else if (signatureVerification.status === 'failed') {
           remoteReceiptStatus = 'failed';
         }
+      } else if (!verifyDeterministicRemoteReceiptSignature(signature)) {
+        signatureVerificationStatus = 'failed';
+        failures.push('signature.signature_hash_mismatch');
+        remoteReceiptStatus = 'failed';
+      } else {
+        signatureVerificationStatus = 'deterministic_verified';
       }
     }
   }
@@ -6033,6 +6044,7 @@ function verifyAnchorAuditRecord(anchor, anchorProviderTrust = defaultAnchorProv
   return {
     status,
     remote_receipt_status: remoteReceiptStatus,
+    signature_verification_status: signatureVerificationStatus,
     provider_trust: providerTrust,
     failure_count: failures.length,
     failures
@@ -6117,13 +6129,13 @@ function normalizeAnchorProviderTrustRecord(provider) {
     endpoint_hash: provider.endpoint_hash ?? sha256Hex({ endpoint_origin: endpointOrigin }),
     signer,
     algorithms,
-    status: normalizeAnchorProviderTrustStatus(provider.status ?? 'untrusted')
+    status: normalizeAnchorProviderTrustStatus(provider.status ?? 'untrusted'),
+    public_key: provider.public_key ? normalizePublicKeyMaterial(provider.public_key) : null
   };
 }
 
 function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
   const signature = receipt?.signature ?? null;
-  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
   const base = {
     status: 'untrusted',
     reason: 'provider_not_registered',
@@ -6136,14 +6148,7 @@ function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
   if (!receipt) {
     return { ...base, status: 'not_present', reason: 'remote_receipt_not_present' };
   }
-  const matched = providers.find((provider) => {
-    const algorithms = Array.isArray(provider.algorithms) ? provider.algorithms : [];
-    const endpointMatches = provider.endpoint_origin === receipt.endpoint_origin;
-    const endpointHashMatches = !provider.endpoint_hash || provider.endpoint_hash === receipt.endpoint_hash || provider.endpoint_hash === sha256Hex({ endpoint_origin: receipt.endpoint_origin });
-    const signerMatches = provider.signer === signature?.signer;
-    const algorithmMatches = algorithms.includes(signature?.algorithm);
-    return endpointMatches && endpointHashMatches && signerMatches && algorithmMatches;
-  });
+  const matched = findAnchorProviderTrustRecord(receipt, bundle);
   if (!matched) {
     return base;
   }
@@ -6180,6 +6185,73 @@ function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
     };
   }
   return trusted;
+}
+
+function findAnchorProviderTrustRecord(receipt, bundle) {
+  const signature = receipt?.signature ?? null;
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  return providers.find((provider) => {
+    const algorithms = Array.isArray(provider.algorithms) ? provider.algorithms : [];
+    const endpointMatches = provider.endpoint_origin === receipt.endpoint_origin;
+    const endpointHashMatches = !provider.endpoint_hash ||
+      provider.endpoint_hash === receipt.endpoint_hash ||
+      provider.endpoint_hash === sha256Hex({ endpoint_origin: receipt.endpoint_origin });
+    const signerMatches = provider.signer === signature?.signer;
+    const algorithmMatches = algorithms.includes(signature?.algorithm);
+    return endpointMatches && endpointHashMatches && signerMatches && algorithmMatches;
+  }) ?? null;
+}
+
+function verifyDeterministicRemoteReceiptSignature(signature) {
+  const expectedSignatureHash = sha256Hex({
+    algorithm: signature.algorithm,
+    payload_hash: signature.payload_hash,
+    signer: signature.signer
+  });
+  return constantTimeStringEqual(signature.signature_hash, expectedSignatureHash);
+}
+
+function verifyRemoteReceiptSignature({ signature, payloadHash, provider }) {
+  if (signature.algorithm === 'ed25519-remote-receipt') {
+    if (!provider?.public_key) {
+      return { status: 'failed', failures: ['signature.public_key_missing'] };
+    }
+    const signatureValue = signature.signature ?? signature.signature_value ?? signature.signature_hash;
+    if (!signatureValue) {
+      return { status: 'failed', failures: ['signature.value_missing'] };
+    }
+    try {
+      const publicKey = createPublicKey(provider.public_key);
+      const ok = verifySignature(
+        null,
+        Buffer.from(payloadHash, 'utf8'),
+        publicKey,
+        Buffer.from(signatureValue, 'base64')
+      );
+      return ok
+        ? { status: 'verified', failures: [] }
+        : { status: 'failed', failures: ['signature.ed25519_invalid'] };
+    } catch (error) {
+      return { status: 'failed', failures: [`signature.ed25519_error:${error.message}`] };
+    }
+  }
+  return { status: 'unsupported', failures: ['signature.unsupported_algorithm'] };
+}
+
+function constantTimeStringEqual(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string') {
+    return false;
+  }
+  const leftBuffer = Buffer.from(left, 'utf8');
+  const rightBuffer = Buffer.from(right, 'utf8');
+  if (leftBuffer.length !== rightBuffer.length) {
+    return false;
+  }
+  return timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function normalizePublicKeyMaterial(publicKey) {
+  return String(publicKey).replace(/\\n/g, '\n');
 }
 
 async function collectPackagePolicyAuditSnapshots(registryRoot) {
@@ -6673,6 +6745,9 @@ async function publishAnchorToRemoteProvider({ providerUrl, anchorKind, anchor, 
   if (body.anchor_hash && body.anchor_hash !== anchor.anchor_hash) {
     throw new Error(`Remote anchor provider receipt hash mismatch for ${anchor.anchor_id}`);
   }
+  const responseHashBody = { ...body };
+  delete responseHashBody.receipt_hash;
+  delete responseHashBody.signature;
   const receiptBody = {
     schema_version: 1,
     provider_kind: 'remote_append_only_http',
@@ -6689,7 +6764,7 @@ async function publishAnchorToRemoteProvider({ providerUrl, anchorKind, anchor, 
     anchor_hash: anchor.anchor_hash,
     committed_at: body.committed_at ?? body.timestamp ?? publishedAt,
     published_at: publishedAt,
-    response_hash: sha256Hex(body)
+    response_hash: sha256Hex(responseHashBody)
   };
   const receiptHash = body.receipt_hash ?? sha256Hex(receiptBody);
   return {
@@ -6700,8 +6775,10 @@ async function publishAnchorToRemoteProvider({ providerUrl, anchorKind, anchor, 
           status: body.signature.status ?? 'signed',
           algorithm: body.signature.algorithm ?? null,
           signer: body.signature.signer ?? null,
+          key_id: body.signature.key_id ?? null,
           payload_hash: body.signature.payload_hash ?? receiptHash,
           signature_hash: body.signature.signature_hash ?? null,
+          signature_value: body.signature.signature_value ?? body.signature.signature ?? null,
           signed_at: body.signature.signed_at ?? receiptBody.committed_at
         }
       : {
@@ -6731,7 +6808,9 @@ function summarizeRemoteAnchorReceipt(receipt) {
       ? {
           status: receipt.signature.status,
           algorithm: receipt.signature.algorithm,
-          signer: receipt.signature.signer ?? null
+          signer: receipt.signature.signer ?? null,
+          key_id: receipt.signature.key_id ?? null,
+          signature_hash: receipt.signature.signature_hash ?? (receipt.signature.signature_value ? sha256Hex(receipt.signature.signature_value) : null)
         }
       : null
   };
@@ -6754,7 +6833,7 @@ function summarizeGovernanceReportAnchor(anchor) {
   };
 }
 
-function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0 }, instances, runs, findings }) {
+function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 }, instances, runs, findings }) {
   const severityCounts = {
     critical: findings.filter((finding) => finding.severity === 'critical').length,
     error: findings.filter((finding) => finding.severity === 'error').length,
@@ -6768,12 +6847,14 @@ function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count
     registry_anchor_receipt_verified_count: registry.verified_receipt_count ?? 0,
     registry_anchor_receipt_failed_count: registry.failed_receipt_count ?? 0,
     registry_anchor_receipt_unsupported_count: registry.unsupported_receipt_count ?? 0,
+    registry_anchor_receipt_cryptographic_count: registry.cryptographic_receipt_count ?? 0,
     registry_anchor_receipt_trusted_count: registry.trusted_receipt_count ?? 0,
     registry_anchor_receipt_untrusted_count: registry.untrusted_receipt_count ?? 0,
     report_anchor_count: reportAnchors.anchor_count ?? 0,
     report_anchor_receipt_verified_count: reportAnchors.verified_receipt_count ?? 0,
     report_anchor_receipt_failed_count: reportAnchors.failed_receipt_count ?? 0,
     report_anchor_receipt_unsupported_count: reportAnchors.unsupported_receipt_count ?? 0,
+    report_anchor_receipt_cryptographic_count: reportAnchors.cryptographic_receipt_count ?? 0,
     report_anchor_receipt_trusted_count: reportAnchors.trusted_receipt_count ?? 0,
     report_anchor_receipt_untrusted_count: reportAnchors.untrusted_receipt_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,

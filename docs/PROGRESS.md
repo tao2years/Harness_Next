@@ -1,5 +1,49 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider Ed25519 真实验签
+
+更新时间：2026-06-14 22:38:36 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 remote anchor receipt 的 provider trust 从“登记与字段匹配”推进到“真实公钥验签”，让 Governance Audit 能区分 receipt hash 验证、provider trusted 和 cryptographic signature verified。
+
+已完成：
+
+- 新增 `ed25519-remote-receipt` 签名算法。
+- Provider trust record 保存规范化 public key，并继续对外展示 `public_key_hash`。
+- CLI `trust provider-add --public-key` 支持 PEM 公钥。
+- 修复 PEM 公钥以 `-----BEGIN` 开头时被 CLI 误判为缺失参数的问题。
+- Remote receipt signature 支持 `key_id` 与 `signature_value`。
+- Runtime 使用 trust bundle public key 验证 Ed25519 签名。
+- Governance Audit 的 anchor remote receipt 摘要新增 `signature_verification_status`。
+- Governance Audit coverage 新增 registry/report anchor cryptographic receipt count。
+- Workbench remote receipt 摘要展示 `key_id` 与签名摘要。
+- Remote receipt 的 `response_hash` 排除 `receipt_hash` 与 `signature`，避免循环哈希，使远端 provider 可以预先计算 receipt hash 并签名。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-provider-ed25519-verification.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/model.mjs
+node --check scripts/harness-next.mjs
+node --test test/package-registry.test.mjs --test-name-pattern "remote|ed25519|provider"
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+```
+
+下一步优先级：
+
+1. Provider key rotation：多 key、key 生效窗口、旧 key 留存验证。
+2. 证书链 / JWK trust material。
+3. Receipt 在线重新验证入口。
+4. 透明日志 inclusion proof。
+5. 远端 Git / CI provider 与长会话 MCP provider 生命周期。
+
 ## 最新增量：Template Registry 治理操作
 
 更新时间：2026-06-14 22:17:38 +08:00
@@ -1145,6 +1189,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-14-provider-ed25519-verification.md`
 7. `docs/trace/2026-06-14-template-registry-governance.md`
 7. `docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md`
 8. `docs/trace/2026-06-14-adapter-manifest-registry.md`

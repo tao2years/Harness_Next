@@ -1,5 +1,28 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider Ed25519 真实验签
+
+更新时间：2026-06-14 22:38:36 +08:00
+
+本轮关闭控制面可信性的一个关键缺口：remote anchor receipt 不再只依赖 provider 登记与确定性摘要签名，已经可以用 trust bundle 中的 public key 验证真实 Ed25519 签名。
+
+已完成：
+
+- Runtime 支持 `ed25519-remote-receipt`。
+- Provider trust record 保存 public key，并输出 public key hash。
+- CLI 支持 PEM public key。
+- Remote receipt signature 支持 key id 与 signature value。
+- Governance Audit 输出 `signature_verification_status`。
+- Governance Audit coverage 输出 cryptographic receipt count。
+- 篡改 Ed25519 signature 会产生 receipt invalid finding。
+- Workbench 摘要显示 key id 与签名摘要。
+
+剩余缺口更新：
+
+- Provider 真实验签首批能力已落地。
+- 仍需补 key rotation、证书链 / JWK trust material、receipt 在线重新验证和透明日志 inclusion proof。
+- 远端 Git / CI provider 与长会话 MCP provider 后续应复用同一 provider identity 与 trust bundle 模型。
+
 ## 最新更新：Template Registry 治理操作
 
 更新时间：2026-06-14 22:17:38 +08:00
