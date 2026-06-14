@@ -1332,6 +1332,179 @@ test('package registry audit verifies ed25519 signed remote receipts from JWK tr
   }
 });
 
+test('package registry audit fetches and refreshes remote JWKS trust material without storing URL secrets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-ed25519-remote-jwks-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-ed25519-remote-jwks',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-ed25519-remote-jwks',
+    '--version',
+    'latest',
+    '--request',
+    'install remote jwks audited package'
+  ]);
+  const firstPair = generateKeyPairSync('ed25519');
+  const secondPair = generateKeyPairSync('ed25519');
+  let activeKey = {
+    keyId: 'remote-jwks-key',
+    privateKey: firstPair.privateKey,
+    publicJwk: { ...firstPair.publicKey.export({ format: 'jwk' }), kid: 'remote-jwks-key' }
+  };
+  let jwksRequests = 0;
+  const anchorRequests = [];
+  let port = null;
+  const remote = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url.startsWith('/jwks')) {
+      jwksRequests += 1;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ keys: [activeKey.publicJwk] }));
+      return;
+    }
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    anchorRequests.push(payload);
+    const responseBody = {
+      receipt_id: 'remote-jwks-registry-receipt-1',
+      anchor_hash: payload.anchor_hash,
+      log_index: 0,
+      committed_at: '2026-06-14T12:45:00.000Z'
+    };
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: `http://127.0.0.1:${port}`,
+      endpoint_hash: sha256Hex({
+        protocol: 'http:',
+        host: `127.0.0.1:${port}`,
+        pathname: '/anchors'
+      }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: responseBody.log_index,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signatureValue = signPayload(null, Buffer.from(receiptHash, 'utf8'), activeKey.privateKey).toString('base64');
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      ...responseBody,
+      receipt_hash: receiptHash,
+      signature: {
+        status: 'signed',
+        algorithm: 'ed25519-remote-receipt',
+        signer: 'remote-jwks-provider',
+        key_id: activeKey.keyId,
+        payload_hash: receiptHash,
+        signature_value: signatureValue,
+        signed_at: responseBody.committed_at
+      }
+    }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'remote-jwks-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'remote-jwks-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'remote-jwks-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--actor',
+      'security-admin'
+    ]);
+    activeKey = {
+      keyId: 'remote-jwks-key',
+      privateKey: secondPair.privateKey,
+      publicJwk: { ...secondPair.publicKey.export({ format: 'jwk' }), kid: 'remote-jwks-key' }
+    };
+    const refreshed = await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'remote-jwks-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'remote-jwks-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'remote-jwks-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--actor',
+      'security-admin'
+    ]);
+    await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const trustBundleRaw = await readFile(join(root, '.harness', 'governance', 'anchor-providers.json'), 'utf8');
+    const trustBundle = JSON.parse(trustBundleRaw);
+    const keyRecord = trustBundle.providers[0].keys[0];
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'remote-jwks-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+
+    assert.equal(jwksRequests, 2);
+    assert.equal(anchorRequests.length, 1);
+    assert.equal(refreshed.key_id, 'remote-jwks-key');
+    assert.equal(JSON.parse(keyRecord.public_key).x, activeKey.publicJwk.x);
+    assert.equal(keyRecord.public_key_source.kind, 'remote_jwks');
+    assert.equal(keyRecord.public_key_source.endpoint_origin, `http://127.0.0.1:${port}`);
+    assert.equal(keyRecord.public_key_source.selected_kid, 'remote-jwks-key');
+    assert.equal(trustBundleRaw.includes('secret-token'), false);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_cryptographic_count, 1);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_trusted_count, 1);
+    assert.equal(report.registry.anchors[0].remote_receipt.signature_verification_status, 'verified');
+    assert.equal(report.registry.anchors[0].remote_receipt.provider_trust.key_id, 'remote-jwks-key');
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
 test('package registry audit keeps historical ed25519 keys during provider rotation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-ed25519-rotation-'));
   const compiled = await compilePackage({

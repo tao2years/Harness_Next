@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider Remote JWKS Refresh
+
+更新时间：2026-06-15
+
+Provider Trust Bundle 已支持远程 JWKS URL 拉取和刷新：
+
+- CLI 入口为 `trust provider-add --public-key-jwks-url <url>`。
+- Runtime 拉取远程 JWKS 并校验 `keys[]`。
+- Runtime 按 `key_id / kid` 选择单把 JWK 写入 key ring。
+- key ring 内仍持久化 canonical JWK，不保存完整 JWKS。
+- key record 保存 `public_key_source`，记录 `remote_jwks`、origin、endpoint hash、key count、selected kid 和 fetched time。
+- 再次执行同一 provider/key 的 provider-add 会重新拉取并刷新 key material。
+- 治理文件不保存完整 JWKS URL，避免 query token 落盘。
+- 刷新后的远程 JWKS key 能完成 Ed25519 remote receipt 验签。
+
+当前仍待深化：
+
+- JWKS pinning 策略。
+- JWKS missing kid finding。
+- JWKS stale cache / refresh failure finding。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider JWK Trust Material
 
 更新时间：2026-06-15

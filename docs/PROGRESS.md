@@ -1,5 +1,48 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider Remote JWKS Refresh
+
+更新时间：2026-06-15 00:16:48 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Provider Trust Bundle 从本地 JWK / JWKS 输入推进到远程 JWKS URL 拉取和刷新，使 provider key material 可以从组织级 JWKS 端点进入治理事实链。
+
+已完成：
+
+- CLI 新增 `trust provider-add --public-key-jwks-url <url>`。
+- Runtime 支持拉取远程 JWKS。
+- Runtime 校验远程响应必须是包含 `keys[]` 的 JWKS JSON。
+- Runtime 按 `key_id / kid` 从 JWKS 中选择单把 JWK。
+- key ring 仍保存选中的 canonical JWK，不保存完整 JWKS。
+- key record 新增 `public_key_source`。
+- `public_key_source` 摘要进入 provider trust bundle summary。
+- 再次执行同一 provider/key 的 `provider-add --public-key-jwks-url` 会重新拉取并刷新 key material。
+- 治理文件不保存完整 JWKS URL，避免 query token 落盘。
+- 远程 JWKS 刷新后的 key 可以完成 Ed25519 remote receipt 验签。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-remote-jwks-refresh.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|JWK|ed25519"
+```
+
+下一步优先级：
+
+1. JWKS pinning 策略。
+2. JWKS missing kid finding。
+3. JWKS stale cache / refresh failure finding。
+4. X.509 证书链验证。
+5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Provider JWK Trust Material
 
 更新时间：2026-06-15 00:01:11 +08:00
@@ -1298,7 +1341,7 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化远程 JWKS URL 拉取、缓存、刷新和 pinning 策略。
+1. 深化 JWKS pinning、missing kid finding 和 stale cache finding。
 2. 深化 X.509 证书链验证。
 3. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
 
@@ -1312,6 +1355,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-15-provider-remote-jwks-refresh.md`
 7. `docs/trace/2026-06-15-provider-jwk-trust-material.md`
 7. `docs/trace/2026-06-15-provider-key-status-governance.md`
 7. `docs/trace/2026-06-14-provider-key-rotation.md`

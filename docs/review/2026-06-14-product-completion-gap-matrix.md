@@ -1,5 +1,29 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider Remote JWKS Refresh
+
+更新时间：2026-06-15 00:16:48 +08:00
+
+本轮关闭 provider trust material 的远程 JWKS 首批缺口：provider key material 可以从远程 JWKS URL 拉取，并通过再次 provider-add 刷新。
+
+已完成：
+
+- CLI 支持 `--public-key-jwks-url`。
+- Runtime 支持远程 JWKS 拉取和 `keys[]` 校验。
+- Runtime 支持按 `kid` 选择 key。
+- key ring 保存选中 canonical JWK。
+- key record 保存 `public_key_source`。
+- 再次 provider-add 可以刷新同一 key 的 key material。
+- 完整 JWKS URL 不落盘，query token 不进入治理文件。
+- Governance Audit 能使用刷新后的 remote JWKS key 完成 Ed25519 receipt 验签。
+
+剩余缺口更新：
+
+- 远程 JWKS 拉取与刷新首批能力已落地。
+- JWKS pinning、missing kid finding、stale cache finding 仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider JWK Trust Material
 
 更新时间：2026-06-15 00:01:11 +08:00

@@ -1023,6 +1023,7 @@ export async function upsertAnchorProviderTrust({
   status = 'trusted',
   keyId = null,
   publicKey = null,
+  publicKeyJwksUrl = null,
   validFrom = null,
   validUntil = null,
   actor = 'cli'
@@ -1037,12 +1038,16 @@ export async function upsertAnchorProviderTrust({
   const existing = await readJsonFile(trustPath, null);
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
   const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
-  const normalizedPublicKey = publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null;
+  const remoteJwks = publicKeyJwksUrl
+    ? await fetchRemoteJwksMaterial(publicKeyJwksUrl, { keyId, fetchedAt: now })
+    : null;
+  const normalizedPublicKey = remoteJwks?.publicKey ?? (publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null);
   const keyRing = upsertProviderKeyRing({
     existingProvider,
     algorithm: normalizedAlgorithm,
     keyId,
     publicKey: normalizedPublicKey,
+    publicKeySource: remoteJwks?.source ?? null,
     status: normalizedStatus,
     validFrom: validFrom ?? now,
     validUntil,
@@ -1066,6 +1071,7 @@ export async function upsertAnchorProviderTrust({
     key_id: activeKey?.key_id ?? keyId ?? null,
     public_key_hash: activeKey?.public_key_hash ?? (normalizedPublicKey ? sha256Hex(normalizedPublicKey) : null),
     public_key: activeKey?.public_key ?? normalizedPublicKey,
+    public_key_source: activeKey?.public_key_source ?? remoteJwks?.source ?? existingProvider?.public_key_source ?? null,
     keys: keyRing.keys,
     valid_from: validFrom ?? now,
     valid_until: validUntil ?? null,
@@ -6186,6 +6192,7 @@ function summarizeAnchorProviderTrustBundle(bundle) {
       status: provider.status ?? 'untrusted',
       key_id: provider.key_id ?? null,
       public_key_hash: provider.public_key_hash ?? null,
+      public_key_source: summarizePublicKeySource(provider.public_key_source ?? null),
       key_count: provider.keys?.length ?? (provider.public_key_hash ? 1 : 0),
       keys: (provider.keys ?? []).map((key) => ({
         key_id: key.key_id ?? null,
@@ -6193,6 +6200,7 @@ function summarizeAnchorProviderTrustBundle(bundle) {
         status: key.status ?? 'trusted',
         status_reason: key.status_reason ?? null,
         public_key_hash: key.public_key_hash ?? null,
+        public_key_source: summarizePublicKeySource(key.public_key_source ?? null),
         valid_from: key.valid_from ?? null,
         valid_until: key.valid_until ?? null,
         status_updated_at: key.status_updated_at ?? null,
@@ -6202,6 +6210,20 @@ function summarizeAnchorProviderTrustBundle(bundle) {
       valid_until: provider.valid_until ?? null,
       updated_at: provider.updated_at ?? null
     }))
+  };
+}
+
+function summarizePublicKeySource(source) {
+  if (!source || typeof source !== 'object') {
+    return null;
+  }
+  return {
+    kind: source.kind ?? null,
+    endpoint_origin: source.endpoint_origin ?? null,
+    endpoint_hash: source.endpoint_hash ?? null,
+    key_count: source.key_count ?? null,
+    selected_kid: source.selected_kid ?? null,
+    fetched_at: source.fetched_at ?? null
   };
 }
 
@@ -6225,6 +6247,7 @@ function normalizeAnchorProviderTrustRecord(provider) {
     keyId: provider.key_id ?? null,
     publicKey: provider.public_key ?? null,
     publicKeyHash: provider.public_key_hash ?? null,
+    publicKeySource: provider.public_key_source ?? null,
     status: provider.status ?? 'untrusted',
     statusReason: provider.status_reason ?? null,
     validFrom: provider.valid_from ?? null,
@@ -6243,6 +6266,7 @@ function normalizeAnchorProviderTrustRecord(provider) {
     key_id: activeKey?.key_id ?? provider.key_id ?? null,
     public_key_hash: activeKey?.public_key_hash ?? provider.public_key_hash ?? null,
     public_key: activeKey?.public_key ?? (provider.public_key ? normalizePublicKeyMaterial(provider.public_key, { keyId: provider.key_id ?? null }) : null),
+    public_key_source: activeKey?.public_key_source ?? normalizePublicKeySource(provider.public_key_source ?? null),
     keys
   };
 }
@@ -6252,6 +6276,7 @@ function upsertProviderKeyRing({
   algorithm,
   keyId = null,
   publicKey = null,
+  publicKeySource = null,
   status = 'trusted',
   validFrom = null,
   validUntil = null,
@@ -6271,6 +6296,7 @@ function upsertProviderKeyRing({
     status,
     public_key_hash: sha256Hex(normalizedPublicKey),
     public_key: normalizedPublicKey,
+    public_key_source: publicKeySource,
     valid_from: validFrom,
     valid_until: validUntil ?? null,
     updated_by: actor,
@@ -6298,6 +6324,7 @@ function normalizeProviderKeys(provider, fallback = {}) {
         status_reason: key.status_reason ?? fallback.statusReason ?? null,
         public_key_hash: key.public_key_hash ?? (publicKey ? sha256Hex(publicKey) : null),
         public_key: publicKey,
+        public_key_source: normalizePublicKeySource(key.public_key_source ?? fallback.publicKeySource ?? null),
         valid_from: key.valid_from ?? fallback.validFrom ?? null,
         valid_until: key.valid_until ?? fallback.validUntil ?? null,
         status_updated_at: key.status_updated_at ?? null,
@@ -6315,6 +6342,7 @@ function normalizeProviderKeys(provider, fallback = {}) {
       status_reason: fallback.statusReason ?? null,
       public_key_hash: fallback.publicKeyHash ?? (publicKey ? sha256Hex(publicKey) : null),
       public_key: publicKey,
+      public_key_source: normalizePublicKeySource(fallback.publicKeySource ?? null),
       valid_from: fallback.validFrom ?? null,
       valid_until: fallback.validUntil ?? null,
       status_updated_at: null,
@@ -6484,6 +6512,56 @@ function verifyRemoteReceiptSignature({ signature, payloadHash, provider }) {
   return { status: 'unsupported', failures: ['signature.unsupported_algorithm'] };
 }
 
+async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, fetchedAt = new Date().toISOString() } = {}) {
+  const url = new URL(requireNonEmptyString(jwksUrl, 'JWKS URL'));
+  if (!['https:', 'http:'].includes(url.protocol)) {
+    throw new Error(`Unsupported JWKS URL protocol: ${url.protocol}`);
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { accept: 'application/json' },
+      signal: controller.signal
+    });
+  } catch (error) {
+    throw new Error(`Failed to fetch JWKS: ${error.message}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to fetch JWKS: HTTP ${response.status}`);
+  }
+  const body = await response.text();
+  let jwks;
+  try {
+    jwks = JSON.parse(body);
+  } catch (error) {
+    throw new Error(`Invalid JWKS JSON: ${error.message}`);
+  }
+  if (!Array.isArray(jwks.keys) || jwks.keys.length === 0) {
+    throw new Error('Invalid JWKS JSON: keys array is required');
+  }
+  const publicKey = normalizePublicKeyMaterial(JSON.stringify(jwks), { keyId });
+  const selectedJwk = parsePublicKeyJson(publicKey);
+  return {
+    publicKey,
+    source: {
+      kind: 'remote_jwks',
+      endpoint_origin: url.origin,
+      endpoint_hash: sha256Hex({
+        protocol: url.protocol,
+        host: url.host,
+        pathname: url.pathname
+      }),
+      key_count: jwks.keys.length,
+      selected_kid: selectedJwk?.kid ?? keyId ?? null,
+      fetched_at: fetchedAt
+    }
+  };
+}
+
 function constantTimeStringEqual(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') {
     return false;
@@ -6540,6 +6618,20 @@ function parsePublicKeyJson(publicKey) {
   } catch {
     return null;
   }
+}
+
+function normalizePublicKeySource(source) {
+  if (!source || typeof source !== 'object') {
+    return null;
+  }
+  return {
+    kind: typeof source.kind === 'string' ? source.kind : null,
+    endpoint_origin: typeof source.endpoint_origin === 'string' ? source.endpoint_origin : null,
+    endpoint_hash: typeof source.endpoint_hash === 'string' ? source.endpoint_hash : null,
+    key_count: Number.isInteger(source.key_count) ? source.key_count : null,
+    selected_kid: typeof source.selected_kid === 'string' ? source.selected_kid : null,
+    fetched_at: typeof source.fetched_at === 'string' ? source.fetched_at : null
+  };
 }
 
 async function collectPackagePolicyAuditSnapshots(registryRoot) {
