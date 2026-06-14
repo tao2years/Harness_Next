@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { sha256Hex } from '../src/core/hash.mjs';
+import { canonicalJson, sha256Hex } from '../src/core/hash.mjs';
 import { compilePackage } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 
@@ -1422,6 +1422,7 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
   await listenHttp(remote);
   try {
     port = remote.address().port;
+    const firstPinHash = sha256Hex(canonicalJson(activeKey.publicJwk));
     await runCli([
       'trust',
       'provider-add',
@@ -1439,6 +1440,8 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
       'remote-jwks-key',
       '--public-key-jwks-url',
       `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--public-key-pin-sha256',
+      firstPinHash,
       '--actor',
       'security-admin'
     ]);
@@ -1447,6 +1450,33 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
       privateKey: secondPair.privateKey,
       publicJwk: { ...secondPair.publicKey.export({ format: 'jwk' }), kid: 'remote-jwks-key' }
     };
+    await assert.rejects(
+      () =>
+        runCli([
+          'trust',
+          'provider-add',
+          '--root',
+          root,
+          '--provider-id',
+          'remote-jwks-provider',
+          '--endpoint-origin',
+          `http://127.0.0.1:${port}`,
+          '--signer',
+          'remote-jwks-provider',
+          '--algorithm',
+          'ed25519-remote-receipt',
+          '--key-id',
+          'remote-jwks-key',
+          '--public-key-jwks-url',
+          `http://127.0.0.1:${port}/jwks?token=secret-token`,
+          '--public-key-pin-sha256',
+          'wrong-pin-hash',
+          '--actor',
+          'security-admin'
+        ]),
+      /JWKS public key pin hash mismatch/
+    );
+    const secondPinHash = sha256Hex(canonicalJson(activeKey.publicJwk));
     const refreshed = await runCli([
       'trust',
       'provider-add',
@@ -1464,6 +1494,8 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
       'remote-jwks-key',
       '--public-key-jwks-url',
       `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--public-key-pin-sha256',
+      secondPinHash,
       '--actor',
       'security-admin'
     ]);
@@ -1487,13 +1519,14 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
     const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'remote-jwks-audit']);
     const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
 
-    assert.equal(jwksRequests, 2);
+    assert.equal(jwksRequests, 3);
     assert.equal(anchorRequests.length, 1);
     assert.equal(refreshed.key_id, 'remote-jwks-key');
     assert.equal(JSON.parse(keyRecord.public_key).x, activeKey.publicJwk.x);
     assert.equal(keyRecord.public_key_source.kind, 'remote_jwks');
     assert.equal(keyRecord.public_key_source.endpoint_origin, `http://127.0.0.1:${port}`);
     assert.equal(keyRecord.public_key_source.selected_kid, 'remote-jwks-key');
+    assert.equal(keyRecord.public_key_source.pin_hash, secondPinHash);
     assert.equal(trustBundleRaw.includes('secret-token'), false);
     assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
     assert.equal(auditReport.coverage.registry_anchor_receipt_cryptographic_count, 1);

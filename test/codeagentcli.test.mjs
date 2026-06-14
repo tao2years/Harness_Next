@@ -501,7 +501,9 @@ test('parseCliArgs dispatches supported harness commands', () => {
     '--key-id',
     'remote-jwks-key',
     '--public-key-jwks-url',
-    'https://keys.example.test/.well-known/jwks.json'
+    'https://keys.example.test/.well-known/jwks.json',
+    '--public-key-pin-sha256',
+    'expected-key-hash'
   ]), {
     command: 'trust',
     subcommand: 'provider-add',
@@ -511,7 +513,8 @@ test('parseCliArgs dispatches supported harness commands', () => {
     signer: 'jwks-provider',
     algorithm: 'ed25519-remote-receipt',
     keyId: 'remote-jwks-key',
-    publicKeyJwksUrl: 'https://keys.example.test/.well-known/jwks.json'
+    publicKeyJwksUrl: 'https://keys.example.test/.well-known/jwks.json',
+    publicKeyPinHash: 'expected-key-hash'
   });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',

@@ -1024,6 +1024,7 @@ export async function upsertAnchorProviderTrust({
   keyId = null,
   publicKey = null,
   publicKeyJwksUrl = null,
+  publicKeyPinHash = null,
   validFrom = null,
   validUntil = null,
   actor = 'cli'
@@ -1039,7 +1040,7 @@ export async function upsertAnchorProviderTrust({
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
   const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
   const remoteJwks = publicKeyJwksUrl
-    ? await fetchRemoteJwksMaterial(publicKeyJwksUrl, { keyId, fetchedAt: now })
+    ? await fetchRemoteJwksMaterial(publicKeyJwksUrl, { keyId, pinHash: publicKeyPinHash, fetchedAt: now })
     : null;
   const normalizedPublicKey = remoteJwks?.publicKey ?? (publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null);
   const keyRing = upsertProviderKeyRing({
@@ -6223,6 +6224,7 @@ function summarizePublicKeySource(source) {
     endpoint_hash: source.endpoint_hash ?? null,
     key_count: source.key_count ?? null,
     selected_kid: source.selected_kid ?? null,
+    pin_hash: source.pin_hash ?? null,
     fetched_at: source.fetched_at ?? null
   };
 }
@@ -6512,7 +6514,7 @@ function verifyRemoteReceiptSignature({ signature, payloadHash, provider }) {
   return { status: 'unsupported', failures: ['signature.unsupported_algorithm'] };
 }
 
-async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, fetchedAt = new Date().toISOString() } = {}) {
+async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, pinHash = null, fetchedAt = new Date().toISOString() } = {}) {
   const url = new URL(requireNonEmptyString(jwksUrl, 'JWKS URL'));
   if (!['https:', 'http:'].includes(url.protocol)) {
     throw new Error(`Unsupported JWKS URL protocol: ${url.protocol}`);
@@ -6544,6 +6546,11 @@ async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, fetchedAt = new 
     throw new Error('Invalid JWKS JSON: keys array is required');
   }
   const publicKey = normalizePublicKeyMaterial(JSON.stringify(jwks), { keyId });
+  const actualHash = sha256Hex(publicKey);
+  const normalizedPinHash = typeof pinHash === 'string' && pinHash.trim() !== '' ? pinHash.trim() : null;
+  if (normalizedPinHash && normalizedPinHash !== actualHash) {
+    throw new Error(`JWKS public key pin hash mismatch: expected ${normalizedPinHash} but got ${actualHash}`);
+  }
   const selectedJwk = parsePublicKeyJson(publicKey);
   return {
     publicKey,
@@ -6557,6 +6564,7 @@ async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, fetchedAt = new 
       }),
       key_count: jwks.keys.length,
       selected_kid: selectedJwk?.kid ?? keyId ?? null,
+      pin_hash: normalizedPinHash,
       fetched_at: fetchedAt
     }
   };
@@ -6630,6 +6638,7 @@ function normalizePublicKeySource(source) {
     endpoint_hash: typeof source.endpoint_hash === 'string' ? source.endpoint_hash : null,
     key_count: Number.isInteger(source.key_count) ? source.key_count : null,
     selected_kid: typeof source.selected_kid === 'string' ? source.selected_kid : null,
+    pin_hash: typeof source.pin_hash === 'string' ? source.pin_hash : null,
     fetched_at: typeof source.fetched_at === 'string' ? source.fetched_at : null
   };
 }

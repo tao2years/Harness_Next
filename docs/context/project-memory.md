@@ -1,5 +1,27 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWKS Pinning
+
+更新时间：2026-06-15
+
+Provider Trust Bundle 已支持远程 JWKS public key hash pinning：
+
+- CLI 入口为 `--public-key-pin-sha256 <hash>`。
+- pin 只作用于远程 JWKS 拉取结果。
+- Runtime 先按 `key_id / kid` 选择 JWK，再按 canonical JWK 字符串计算 sha256。
+- pin hash 不一致时阻断 provider-add。
+- pin hash 校验通过后写入 `public_key_source.pin_hash`。
+- 远程 JWKS 刷新仍能完成 Ed25519 remote receipt 验签。
+
+当前仍待深化：
+
+- JWKS missing kid finding。
+- JWKS stale cache / refresh failure finding。
+- pin policy 与团队规则集联动。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider Remote JWKS Refresh
 
 更新时间：2026-06-15

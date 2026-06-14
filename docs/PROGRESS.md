@@ -1,5 +1,44 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider JWKS Pinning
+
+更新时间：2026-06-15 00:26:02 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：为远程 JWKS 拉取和刷新增加 public key hash pinning，避免从正确 URL 拉到未被预期接受的 key material 后被静默写入 trust bundle。
+
+已完成：
+
+- CLI 新增 `--public-key-pin-sha256 <hash>`。
+- Runtime 远程 JWKS 拉取后，按 `key_id / kid` 选出目标 JWK。
+- Runtime 按 canonical JWK 字符串计算 sha256。
+- pin hash 不一致时阻断 provider-add。
+- pin hash 校验通过后写入 `public_key_source.pin_hash`。
+- provider trust bundle summary 展示 `public_key_source.pin_hash`。
+- 端到端测试覆盖错误 pin 阻断、正确 pin 刷新和 Ed25519 receipt 验签。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-jwks-pinning.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS"
+```
+
+下一步优先级：
+
+1. JWKS missing kid finding。
+2. JWKS stale cache / refresh failure finding。
+3. pin policy 与团队规则集联动。
+4. X.509 证书链验证。
+5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Provider Remote JWKS Refresh
 
 更新时间：2026-06-15 00:16:48 +08:00
@@ -1341,9 +1380,10 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化 JWKS pinning、missing kid finding 和 stale cache finding。
-2. 深化 X.509 证书链验证。
-3. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
+1. 深化 JWKS missing kid finding 和 stale cache finding。
+2. 深化 pin policy 与团队规则集联动。
+3. 深化 X.509 证书链验证。
+4. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 9. 阅读顺序
 
@@ -1355,6 +1395,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-15-provider-jwks-pinning.md`
 7. `docs/trace/2026-06-15-provider-remote-jwks-refresh.md`
 7. `docs/trace/2026-06-15-provider-jwk-trust-material.md`
 7. `docs/trace/2026-06-15-provider-key-status-governance.md`

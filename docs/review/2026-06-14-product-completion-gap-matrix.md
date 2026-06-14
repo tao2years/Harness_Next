@@ -1,5 +1,27 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider JWKS Pinning
+
+更新时间：2026-06-15 00:26:02 +08:00
+
+本轮关闭远程 JWKS 的 pinning 首批缺口：管理员可以传入期望 public key hash，Runtime 在写入 trust bundle 前校验 selected JWK 是否匹配。
+
+已完成：
+
+- CLI 支持 `--public-key-pin-sha256`。
+- Runtime 基于 canonical JWK 计算 selected key hash。
+- pin hash 不一致会阻断 provider-add。
+- pin hash 校验通过后进入 `public_key_source.pin_hash`。
+- 端到端测试覆盖错误 pin、正确 pin 和 receipt 验签。
+
+剩余缺口更新：
+
+- 远程 JWKS 拉取、刷新和 pinning 首批能力已落地。
+- JWKS missing kid finding、stale cache finding 仍未完成。
+- pin policy 与团队规则集联动仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider Remote JWKS Refresh
 
 更新时间：2026-06-15 00:16:48 +08:00
