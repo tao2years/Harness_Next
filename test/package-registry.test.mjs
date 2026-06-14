@@ -975,15 +975,7 @@ test('package registry audit anchors can publish remote append-only receipts', a
       receipt_id: `remote-registry-${requests.length}`,
       anchor_hash: payload.anchor_hash,
       log_index: requests.length - 1,
-      committed_at: '2026-06-14T12:00:00.000Z',
-      signature: {
-        status: 'signed',
-        algorithm: 'test-remote-sha256',
-        signer: 'test-remote-provider',
-        payload_hash: payload.anchor_hash,
-        signature_hash: `sig-${payload.anchor_hash.slice(0, 16)}`,
-        signed_at: '2026-06-14T12:00:00.000Z'
-      }
+      committed_at: '2026-06-14T12:00:00.000Z'
     }));
   });
   await listenHttp(remote);
@@ -1012,9 +1004,19 @@ test('package registry audit anchors can publish remote append-only receipts', a
     assert.equal(requests[0].anchor_hash, anchored.anchor_hash);
     assert.equal(anchor.remote_receipt.receipt_id, 'remote-registry-1');
     assert.equal(anchor.remote_receipt.log_index, 0);
-    assert.equal(anchor.remote_receipt.signature.algorithm, 'test-remote-sha256');
+    assert.equal(anchor.remote_receipt.signature.algorithm, 'sha256-remote-receipt');
     assert.equal(latest.remote_receipt.receipt_id, 'remote-registry-1');
     assert.equal(anchored.remote_receipt.receipt_id, 'remote-registry-1');
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'registry-receipt-audit']);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_failed_count, 0);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_unsupported_count, 0);
+    anchor.remote_receipt.receipt_hash = '0'.repeat(64);
+    await writeFile(anchored.anchor_path, JSON.stringify(anchor, null, 2), 'utf8');
+    const failedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'registry-receipt-audit']);
+    const failedReport = JSON.parse(await readFile(failedAuditReport.report_path, 'utf8'));
+    assert.equal(failedAuditReport.coverage.registry_anchor_receipt_failed_count, 1);
+    assert.equal(failedReport.findings.some((finding) => finding.reason === 'registry_anchor_receipt_invalid'), true);
   } finally {
     await closeHttp(remote);
   }

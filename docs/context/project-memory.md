@@ -1,5 +1,23 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Anchor Receipt Verification
+
+更新时间：2026-06-14
+
+Remote anchor receipt 已经进入 Governance Audit Report 的验证链路：
+
+- Governance Audit Report 采集 `registry.anchors[]` 和 `report_anchors.anchors[]`。
+- Runtime 会重算 anchor hash、receipt hash，并校验 remote receipt 的 `anchor_hash`。
+- Runtime 会校验 receipt signature 的 `payload_hash`。
+- 当前支持确定性 `sha256-remote-receipt` 签名摘要验证。
+- 未知签名算法进入 `unsupported`，不会被标记为已验证。
+- 新增 finding：`registry_anchor_receipt_invalid`、`registry_anchor_signature_unsupported`、`report_anchor_receipt_invalid`、`report_anchor_signature_unsupported`。
+- Coverage 暴露 registry/report anchor receipt verified / failed / unsupported 计数。
+- Workbench Governance Audit Report 卡片和详情展示 receipt 验证计数。
+- 测试覆盖 receipt 验证成功、receipt 篡改失败 finding、report anchor receipt verified count 和发布前审查 remote receipt。
+
+当前仍待深化：provider trust bundle、真实公钥/证书验证、透明日志 inclusion proof、receipt 重新验证入口和 report anchor chain drilldown。
+
 ## 最新记忆：Remote Anchor Provider
 
 更新时间：2026-06-14
@@ -17,7 +35,7 @@ Registry audit anchor 和 Governance Audit Report anchor 已支持远端 append-
 - Workbench snapshot 和治理审计 UI 展示 remote receipt。
 - 发布前治理审查可看到 `checks.audit_report.latest_anchor.remote_receipt`。
 
-当前仍待深化：provider 公钥/证书验证、receipt signature verify、receipt 重新验证入口、report anchor chain drilldown、远端 Git / CI provider 和长会话 MCP provider。
+当前仍待深化：provider trust bundle、真实公钥/证书验证、透明日志 inclusion proof、receipt 重新验证入口、report anchor chain drilldown、远端 Git / CI provider 和长会话 MCP provider。
 
 ## 最新记忆：Governance Audit Report Hash 锁定
 

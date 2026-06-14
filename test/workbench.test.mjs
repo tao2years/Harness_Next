@@ -198,6 +198,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/audit\/report\/anchor/);
     assert.match(appScript, /api\/audit\/report\/detail/);
     assert.match(appScript, /loadAuditReportDetail/);
+    assert.match(appScript, /receipt verified registry\/report/);
     assert.match(appScript, /data-audit-finding-id/);
     assert.match(appScript, /Governance Audit Report/);
     assert.match(appScript, /renderGovernanceAudit/);
@@ -267,15 +268,7 @@ test('workbench anchors governance audit report hashes with an append-only chain
       receipt_id: `remote-report-${remoteRequests.length}`,
       anchor_hash: payload.anchor_hash,
       log_index: remoteRequests.length - 1,
-      committed_at: '2026-06-14T12:10:00.000Z',
-      signature: {
-        status: 'signed',
-        algorithm: 'test-remote-sha256',
-        signer: 'test-remote-provider',
-        payload_hash: payload.anchor_hash,
-        signature_hash: `sig-${payload.anchor_hash.slice(0, 16)}`,
-        signed_at: '2026-06-14T12:10:00.000Z'
-      }
+      committed_at: '2026-06-14T12:10:00.000Z'
     }));
   });
   await listen(remote);
@@ -378,6 +371,11 @@ test('workbench anchors governance audit report hashes with an append-only chain
     assert.equal(review.checks.audit_report.latest_anchor.anchor_id, secondAnchor.anchor_id);
     assert.equal(review.checks.audit_report.latest_anchor.remote_receipt.receipt_id, 'remote-report-2');
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_anchor_missing'), false);
+    const verificationReport = await runCli(['audit', 'report', '--root', root, '--actor', 'report-anchor-verifier']);
+    const verificationReportFile = JSON.parse(await readFile(verificationReport.report_path, 'utf8'));
+    assert.equal(verificationReport.coverage.report_anchor_receipt_verified_count, 2);
+    assert.equal(verificationReport.coverage.report_anchor_receipt_failed_count, 0);
+    assert.equal(verificationReportFile.findings.some((finding) => finding.reason === 'report_anchor_receipt_invalid'), false);
   } finally {
     await close(server);
     await close(remote);

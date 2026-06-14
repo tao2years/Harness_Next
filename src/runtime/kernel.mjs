@@ -616,6 +616,7 @@ export async function generateGovernanceAuditReport({
   await initWorkspace({ root });
   const harnessRoot = harnessPath(root);
   const registry = await collectRegistryAuditReport(harnessRoot);
+  const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -624,7 +625,7 @@ export async function generateGovernanceAuditReport({
   for (const id of runIds) {
     runs.push(await collectRunAuditReport({ root, runId: id }));
   }
-  const findings = assignAuditFindingIds(summarizeAuditFindings({ registry, runs }));
+  const findings = assignAuditFindingIds(summarizeAuditFindings({ registry, reportAnchors, runs }));
   const generatedAt = new Date().toISOString();
   const body = {
     schema_version: 1,
@@ -640,10 +641,11 @@ export async function generateGovernanceAuditReport({
       run_count: runs.length
     },
     registry,
+    report_anchors: reportAnchors,
     instances,
     runs,
     findings,
-    coverage: summarizeAuditReportCoverage({ registry, instances, runs, findings })
+    coverage: summarizeAuditReportCoverage({ registry, reportAnchors, instances, runs, findings })
   };
   const reportHash = sha256Hex(body);
   const report = {
@@ -4546,6 +4548,13 @@ async function collectRegistryAuditReport(harnessRoot) {
   const latestAnchor = await readJsonFile(join(registryRoot, 'audit-anchors', 'latest.json'), null);
   const anchorFiles = (await listFileNames(join(registryRoot, 'audit-anchors')))
     .filter((name) => name.endsWith('.json') && name !== 'latest.json');
+  const anchors = [];
+  for (const fileName of anchorFiles) {
+    const anchor = await readJsonFile(join(registryRoot, 'audit-anchors', fileName), null);
+    if (anchor) {
+      anchors.push(summarizeAnchorAuditRecord(anchor, 'registry_audit_log'));
+    }
+  }
   const packageSnapshots = await collectPackagePolicyAuditSnapshots(registryRoot);
   return {
     event_log: {
@@ -4558,17 +4567,13 @@ async function collectRegistryAuditReport(harnessRoot) {
       failures: validation.failures
     },
     latest_anchor: latestAnchor
-      ? {
-          anchor_id: latestAnchor.anchor_id,
-          anchor_hash: latestAnchor.anchor_hash,
-          provider: latestAnchor.provider,
-          subject: latestAnchor.subject,
-          event_count: latestAnchor.event_count,
-          head_event_hash: latestAnchor.head_event_hash,
-          anchored_at: latestAnchor.anchored_at
-        }
+      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'registry_audit_log')
       : null,
     anchor_count: anchorFiles.length,
+    anchors: anchors.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? ''))),
+    verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
+    failed_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'failed').length,
+    unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length,
     package_events: events
       .filter((event) => event.type?.startsWith('package.'))
       .map((event) => ({
@@ -4585,6 +4590,134 @@ async function collectRegistryAuditReport(harnessRoot) {
       })),
     package_policy_snapshots: packageSnapshots
   };
+}
+
+async function collectGovernanceReportAnchorAuditReport(harnessRoot) {
+  const anchorsDir = join(harnessRoot, 'reports', 'governance-audit', 'anchors');
+  const latestAnchor = await readJsonFile(join(anchorsDir, 'latest.json'), null);
+  const anchorFiles = (await listFileNames(anchorsDir))
+    .filter((name) => name.endsWith('.json') && name !== 'latest.json');
+  const anchors = [];
+  for (const fileName of anchorFiles) {
+    const anchor = await readJsonFile(join(anchorsDir, fileName), null);
+    if (anchor) {
+      anchors.push(summarizeAnchorAuditRecord(anchor, 'governance_audit_report'));
+    }
+  }
+  return {
+    latest_anchor: latestAnchor
+      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'governance_audit_report')
+      : null,
+    anchor_count: anchorFiles.length,
+    anchors: anchors.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? ''))),
+    verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
+    failed_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'failed').length,
+    unsupported_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'unsupported').length
+  };
+}
+
+function summarizeAnchorAuditRecord(anchor, anchorKind) {
+  const verification = verifyAnchorAuditRecord(anchor);
+  return {
+    anchor_kind: anchorKind,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider: anchor.provider,
+    subject: anchor.subject,
+    actor: anchor.actor ?? null,
+    event_count: anchor.event_count ?? null,
+    head_event_hash: anchor.head_event_hash ?? null,
+    report_id: anchor.report_id ?? null,
+    report_hash: anchor.report_hash ?? null,
+    report_status: anchor.report_status ?? null,
+    finding_count: anchor.finding_count ?? null,
+    previous_anchor_hash: anchor.previous_anchor_hash ?? null,
+    anchored_at: anchor.anchored_at,
+    verification,
+    remote_receipt: anchor.remote_receipt
+      ? {
+          ...summarizeRemoteAnchorReceipt(anchor.remote_receipt),
+          verification_status: verification.remote_receipt_status,
+          verification_failures: verification.failures.filter((failure) => failure.startsWith('remote_receipt.') || failure.startsWith('signature.'))
+        }
+      : null
+  };
+}
+
+function verifyAnchorAuditRecord(anchor) {
+  const failures = [];
+  if (!anchor?.anchor_hash) {
+    failures.push('anchor_hash.missing');
+  } else {
+    const body = anchorAuditHashBody(anchor);
+    const expectedAnchorHash = sha256Hex(body);
+    if (anchor.anchor_hash !== expectedAnchorHash) {
+      failures.push('anchor_hash.mismatch');
+    }
+  }
+  let remoteReceiptStatus = 'not_present';
+  if (anchor?.remote_receipt) {
+    remoteReceiptStatus = 'verified';
+    const receipt = anchor.remote_receipt;
+    if (receipt.anchor_hash !== anchor.anchor_hash) {
+      failures.push('remote_receipt.anchor_hash_mismatch');
+      remoteReceiptStatus = 'failed';
+    }
+    const receiptBody = { ...receipt };
+    delete receiptBody.receipt_hash;
+    delete receiptBody.signature;
+    const expectedReceiptHash = sha256Hex(receiptBody);
+    if (receipt.receipt_hash !== expectedReceiptHash) {
+      failures.push('remote_receipt.receipt_hash_mismatch');
+      remoteReceiptStatus = 'failed';
+    }
+    if (!receipt.signature) {
+      failures.push('signature.missing');
+      remoteReceiptStatus = 'failed';
+    } else {
+      const signature = receipt.signature;
+      if (signature.payload_hash !== receipt.receipt_hash) {
+        failures.push('signature.payload_hash_mismatch');
+        remoteReceiptStatus = 'failed';
+      }
+      if (signature.algorithm !== 'sha256-remote-receipt') {
+        failures.push('signature.unsupported_algorithm');
+        if (remoteReceiptStatus !== 'failed') {
+          remoteReceiptStatus = 'unsupported';
+        }
+      } else {
+        const expectedSignatureHash = sha256Hex({
+          algorithm: signature.algorithm,
+          payload_hash: signature.payload_hash,
+          signer: signature.signer
+        });
+        if (signature.signature_hash !== expectedSignatureHash) {
+          failures.push('signature.signature_hash_mismatch');
+          remoteReceiptStatus = 'failed';
+        }
+      }
+    }
+  }
+  const status = failures.length === 0
+    ? 'verified'
+    : remoteReceiptStatus === 'unsupported' && failures.every((failure) => failure === 'signature.unsupported_algorithm')
+      ? 'unsupported'
+      : 'failed';
+  return {
+    status,
+    remote_receipt_status: remoteReceiptStatus,
+    failure_count: failures.length,
+    failures
+  };
+}
+
+function anchorAuditHashBody(anchor) {
+  const body = { ...anchor };
+  delete body.anchor_id;
+  delete body.anchor_hash;
+  delete body.signature;
+  delete body.remote_receipt;
+  return body;
 }
 
 async function collectPackagePolicyAuditSnapshots(registryRoot) {
@@ -4793,7 +4926,7 @@ function summarizeEventTypes(events) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function summarizeAuditFindings({ registry, runs }) {
+function summarizeAuditFindings({ registry, reportAnchors, runs }) {
   const findings = [];
   if (registry.event_log.status === 'invalid') {
     findings.push({
@@ -4819,6 +4952,68 @@ function summarizeAuditFindings({ registry, runs }) {
         registry_event_count: registry.event_log.event_count
       }
     });
+  }
+  for (const anchor of registry.anchors ?? []) {
+    if (anchor.verification?.status === 'failed') {
+      findings.push({
+        severity: 'error',
+        subject: 'registry.audit_anchor',
+        reason: 'registry_anchor_receipt_invalid',
+        detail: anchor.verification.failures.join(', '),
+        refs: {
+          anchor_id: anchor.anchor_id,
+          anchor_hash: anchor.anchor_hash,
+          receipt_id: anchor.remote_receipt?.receipt_id ?? null,
+          verification_failures: anchor.verification.failures
+        }
+      });
+    } else if (anchor.verification?.status === 'unsupported') {
+      findings.push({
+        severity: 'warning',
+        subject: 'registry.audit_anchor',
+        reason: 'registry_anchor_signature_unsupported',
+        detail: anchor.verification.failures.join(', '),
+        refs: {
+          anchor_id: anchor.anchor_id,
+          anchor_hash: anchor.anchor_hash,
+          receipt_id: anchor.remote_receipt?.receipt_id ?? null,
+          verification_failures: anchor.verification.failures
+        }
+      });
+    }
+  }
+  for (const anchor of reportAnchors.anchors ?? []) {
+    if (anchor.verification?.status === 'failed') {
+      findings.push({
+        severity: 'error',
+        subject: 'governance.audit_report_anchor',
+        reason: 'report_anchor_receipt_invalid',
+        detail: anchor.verification.failures.join(', '),
+        refs: {
+          anchor_id: anchor.anchor_id,
+          anchor_hash: anchor.anchor_hash,
+          report_id: anchor.report_id,
+          report_hash: anchor.report_hash,
+          receipt_id: anchor.remote_receipt?.receipt_id ?? null,
+          verification_failures: anchor.verification.failures
+        }
+      });
+    } else if (anchor.verification?.status === 'unsupported') {
+      findings.push({
+        severity: 'warning',
+        subject: 'governance.audit_report_anchor',
+        reason: 'report_anchor_signature_unsupported',
+        detail: anchor.verification.failures.join(', '),
+        refs: {
+          anchor_id: anchor.anchor_id,
+          anchor_hash: anchor.anchor_hash,
+          report_id: anchor.report_id,
+          report_hash: anchor.report_hash,
+          receipt_id: anchor.remote_receipt?.receipt_id ?? null,
+          verification_failures: anchor.verification.failures
+        }
+      });
+    }
   }
   for (const run of runs) {
     if (run.event_log.status === 'invalid') {
@@ -5063,7 +5258,7 @@ function summarizeGovernanceReportAnchor(anchor) {
   };
 }
 
-function summarizeAuditReportCoverage({ registry, instances, runs, findings }) {
+function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0 }, instances, runs, findings }) {
   const severityCounts = {
     critical: findings.filter((finding) => finding.severity === 'critical').length,
     error: findings.filter((finding) => finding.severity === 'error').length,
@@ -5073,6 +5268,14 @@ function summarizeAuditReportCoverage({ registry, instances, runs, findings }) {
     status: severityCounts.critical > 0 || severityCounts.error > 0 ? 'fail' : severityCounts.warning > 0 ? 'warn' : 'pass',
     registry_event_count: registry.event_log.event_count,
     anchored_event_count: registry.latest_anchor?.event_count ?? 0,
+    registry_anchor_count: registry.anchor_count,
+    registry_anchor_receipt_verified_count: registry.verified_receipt_count ?? 0,
+    registry_anchor_receipt_failed_count: registry.failed_receipt_count ?? 0,
+    registry_anchor_receipt_unsupported_count: registry.unsupported_receipt_count ?? 0,
+    report_anchor_count: reportAnchors.anchor_count ?? 0,
+    report_anchor_receipt_verified_count: reportAnchors.verified_receipt_count ?? 0,
+    report_anchor_receipt_failed_count: reportAnchors.failed_receipt_count ?? 0,
+    report_anchor_receipt_unsupported_count: reportAnchors.unsupported_receipt_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,
