@@ -1,5 +1,30 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Runtime Stage Executor
+
+更新时间：2026-06-15 09:05:00 +08:00
+
+本轮关闭 Runtime 只能手动串联 adapter invoke、validation 和 advance 的缺口：Runtime 现在可以读取当前 stage 的 capability plan，自动执行绑定 adapter，产出 adapter_result evidence，随后校验 gate 并推进 Run。
+
+已完成：
+
+- Runtime Kernel 新增 `executeCurrentStage()`。
+- CLI 新增 `run execute-stage`。
+- CLI 支持 `--input-json` 和 `--no-advance`。
+- Workbench API 新增 `POST /api/runs/execute-stage`。
+- Workbench Run 操作区新增 Execute Stage。
+- 执行事实写入 `.harness/runs/{run_id}/executions/stages/{execution_id}.json`。
+- 事件链新增 `stage.execution.started` 与 `stage.execution.completed`。
+- 执行链路复用 policy、Instance boundary、approval、adapter executor、adapter_result evidence、validation 和 advance。
+
+剩余缺口更新：
+
+- Runtime 已具备当前 stage 的同步自动执行能力。
+- Stage executor resume / recover 仍未实现。
+- Hook Gateway 仍需一等化。
+- Lifecycle resume / recover 仍未实现。
+- `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
+
 ## 最新更新：Lifecycle Detail 聚合视图
 
 更新时间：2026-06-15 08:10:00 +08:00
@@ -19,7 +44,7 @@
 
 - Lifecycle 已能覆盖 `Spec -> Package -> Registry -> Instance -> Run -> Evidence -> Lessons -> Evolution` 的观察链路。
 - Lifecycle resume / recover 仍未实现。
-- Runtime stage executor 仍未实现。
+- Runtime stage executor 已在后续增量落地，剩余 resume / recover 和宿主 adapter 深化。
 - Hook Gateway 仍需一等化。
 - 外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
 

@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-runtime-stage-executor.md`
+   Runtime Stage Executor、当前 stage capability 自动执行、adapter_result evidence、validation / advance 和执行记录。
 2. `docs/review/2026-06-15-full-requirements-current-audit.md`
    完整需求当前审计、已完成能力、剩余核心缺口和最高优先级。
 2. `docs/trace/2026-06-15-lifecycle-detail.md`

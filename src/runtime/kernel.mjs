@@ -4078,6 +4078,128 @@ export async function recordAdapterInvocation({
   };
 }
 
+export async function executeCurrentStage({
+  root,
+  runId,
+  inputs = {},
+  autoAdvance = true,
+  actor = 'runtime'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId ?? 'latest');
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const state = await statusRun({ root, runId: resolvedRunId });
+  const currentStage = state.current_stage;
+  if (!currentStage) {
+    throw new Error(`Run does not have a current stage: ${resolvedRunId}`);
+  }
+  const capabilityRefs = capabilityRefsForStage(packageLock, currentStage);
+  const normalizedInputs = normalizeStageExecutionInputs(inputs);
+  const startedAt = new Date().toISOString();
+  const executionId = `stage-exec-${sha256Hex({
+    run_id: resolvedRunId,
+    stage_id: currentStage,
+    started_at: startedAt,
+    inputs: normalizedInputs
+  }).slice(0, 16)}`;
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'stage.execution.started',
+    stage_id: currentStage,
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'running',
+      execution_id: executionId,
+      capability_count: capabilityRefs.length,
+      capabilities: capabilityRefs
+    }
+  });
+
+  const capabilityResults = [];
+  let executionStatus = 'completed';
+  for (const capability of capabilityRefs) {
+    const binding = resolveCapabilityBinding(packageLock, capability);
+    const input = inputForCapability(normalizedInputs, capability, binding);
+    const subject = subjectForCapability(packageLock, currentStage, capability, binding);
+    const result = await recordAdapterInvocation({
+      root,
+      runId: resolvedRunId,
+      adapterId: binding.adapter_id,
+      operation: binding.operation,
+      capability,
+      subject,
+      status: 'requested',
+      executeAdapter: true,
+      input
+    });
+    capabilityResults.push({
+      capability,
+      adapter_id: binding.adapter_id,
+      operation: binding.operation,
+      subject,
+      status: result.status,
+      evidence_id: result.record?.evidence_id ?? null,
+      invocation_id: result.invocation?.invocation_id ?? null,
+      approval_id: result.approval?.approval_id ?? null,
+      policy_decision_id: result.policy?.policy_decision_id ?? null
+    });
+    if (['blocked', 'approval_required', 'rejected'].includes(result.status)) {
+      executionStatus = result.status === 'approval_required' ? 'approval_required' : 'blocked';
+      break;
+    }
+  }
+
+  let validation = null;
+  let advance = null;
+  if (!['blocked', 'approval_required'].includes(executionStatus)) {
+    validation = await validateRunById({ root, runId: resolvedRunId });
+    if (validation.status !== 'pass') {
+      executionStatus = 'blocked';
+    } else if (autoAdvance) {
+      advance = await advanceRun({ root, runId: resolvedRunId });
+      executionStatus = advance.status;
+    } else {
+      executionStatus = 'validated';
+    }
+  }
+
+  const completedAt = new Date().toISOString();
+  const executionRecord = {
+    schema_version: 1,
+    execution_id: executionId,
+    run_id: resolvedRunId,
+    stage_id: currentStage,
+    status: executionStatus,
+    actor,
+    started_at: startedAt,
+    completed_at: completedAt,
+    auto_advance: Boolean(autoAdvance),
+    inputs: normalizedInputs,
+    capabilities: capabilityResults,
+    validation,
+    advance
+  };
+  const executionPath = join(runDir, 'executions', 'stages', `${executionId}.json`);
+  await writeJsonFile(executionPath, executionRecord);
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'stage.execution.completed',
+    stage_id: currentStage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: {
+      status: executionStatus,
+      execution_id: executionId,
+      execution_path: executionPath,
+      capability_count: capabilityResults.length,
+      validation_status: validation?.status ?? null,
+      advance_status: advance?.status ?? null
+    }
+  });
+  await writeState(runDir);
+  return executionRecord;
+}
+
 export async function recordFileArtifactEvidence({
   root,
   runId,
@@ -6545,6 +6667,63 @@ function gateRefsForRequirement(packageLock, currentStage, required) {
       )
     )
     .map((gate) => gate.gate_id);
+}
+
+function capabilityRefsForStage(packageLock, currentStage) {
+  const contractCapabilities = packageLock.stage_contracts?.[currentStage]?.capabilities;
+  if (Array.isArray(contractCapabilities)) {
+    return contractCapabilities.map(String);
+  }
+  const runtimeStage = (packageLock.runtime_plan?.stages ?? []).find(
+    (stage) => stage.stage_id === currentStage
+  );
+  if (Array.isArray(runtimeStage?.capability_refs)) {
+    return runtimeStage.capability_refs.map(String);
+  }
+  return [];
+}
+
+function resolveCapabilityBinding(packageLock, capability) {
+  const binding = packageLock.capability_plan?.[capability];
+  if (!binding?.adapter_id || !binding?.operation) {
+    throw new Error(`Capability binding is missing: ${capability}`);
+  }
+  return binding;
+}
+
+function normalizeStageExecutionInputs(inputs) {
+  if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) {
+    return {};
+  }
+  return structuredClone(inputs);
+}
+
+function inputForCapability(inputs, capability, binding) {
+  const adapterOperationKey = `${binding.adapter_id}.${binding.operation}`;
+  const operationKey = binding.operation;
+  const candidates = [
+    inputs[capability],
+    inputs[adapterOperationKey],
+    inputs[operationKey],
+    inputs.default
+  ];
+  const selected = candidates.find((candidate) => {
+    return candidate && typeof candidate === 'object' && !Array.isArray(candidate);
+  });
+  return selected ? structuredClone(selected) : {};
+}
+
+function subjectForCapability(packageLock, currentStage, capability, binding) {
+  const adapterOperationKey = `${binding.adapter_id}.${binding.operation}`;
+  const requiredSubjects = gatesForCurrentStage(packageLock, currentStage)
+    .flatMap((gate) => gate.required_evidence ?? [])
+    .filter((required) => required.kind === 'adapter_result')
+    .map((required) => required.subject)
+    .filter((subject) => typeof subject === 'string' && subject.trim() !== '');
+  const exact = requiredSubjects.find((subject) => {
+    return subject === capability || subject === adapterOperationKey || subject === binding.operation;
+  });
+  return exact ?? requiredSubjects[0] ?? capability;
 }
 
 function transitionsFrom(packageLock, currentStage) {

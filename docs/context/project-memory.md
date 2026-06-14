@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Runtime Stage Executor
+
+更新时间：2026-06-15
+
+Runtime Stage Executor 已经落地：
+
+- Runtime 入口为 `executeCurrentStage()`。
+- CLI 入口为 `run execute-stage`。
+- Workbench API 为 `POST /api/runs/execute-stage`。
+- Workbench Run 操作区有 Execute Stage 入口。
+- 执行器读取当前 stage 的 capability refs，再从 `capability_plan` 找到 adapter operation。
+- 执行器复用 `recordAdapterInvocation()`，因此继承 policy、Instance boundary、approval、adapter executor、adapter_result evidence 和 event chain。
+- 执行事实写入 `.harness/runs/{run_id}/executions/stages/{execution_id}.json`。
+- 事件链新增 `stage.execution.started` 和 `stage.execution.completed`。
+- 默认执行后自动 validation，validation pass 后自动 advance。
+- 当前已用真实 `ci.run_check` adapter executor 覆盖测试。
+
+当前最高优先级：
+1. Hook Gateway 一等化。
+2. Stage executor resume / recover。
+3. Lifecycle resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
+
 ## 最新记忆：Lifecycle Detail 与完整需求审计
 
 更新时间：2026-06-15
@@ -21,8 +44,8 @@ docs/review/2026-06-15-full-requirements-current-audit.md
 
 当前最高优先级：
 
-1. Runtime stage executor。
-2. Hook Gateway 一等化。
+1. Hook Gateway 一等化。
+2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. Template evolution versioning。
 5. 外部项目真实 `codeagentcli --plugin-dir` dogfood。

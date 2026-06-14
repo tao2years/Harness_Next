@@ -18,6 +18,7 @@ import {
   createTemplate,
   createInstanceWizard,
   distillContext,
+  executeCurrentStage,
   executeRecovery,
   extractEvolutionCandidates,
   extractGovernanceEvolutionCandidates,
@@ -373,6 +374,21 @@ export function createWorkbenchServer({ root }) {
         }
         const body = await readRequestJson(request);
         sendJson(response, 200, await advanceRun({ root, runId: body.run_id ?? 'latest' }));
+        return;
+      }
+      if (url.pathname === '/api/runs/execute-stage') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await executeCurrentStage({
+          root,
+          runId: body.run_id ?? 'latest',
+          inputs: body.inputs ?? {},
+          autoAdvance: body.auto_advance !== false,
+          actor: body.actor ?? 'workbench'
+        }));
         return;
       }
       if (url.pathname === '/api/runs/recover') {
@@ -1130,6 +1146,9 @@ tests|command_result|npm test</textarea></label>
         <div class="panel-title"><h2>Run 操作</h2></div>
         <form id="run-actions-form" class="form-grid">
           <label class="full">Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label class="full">Stage Inputs JSON<textarea name="stage_inputs_json" rows="4">{}</textarea></label>
+          <label>Auto Advance<input name="stage_auto_advance" value="true" autocomplete="off"></label>
+          <button class="secondary-button" name="action" value="execute-stage" type="submit">Execute Stage</button>
           <button class="primary-button" name="action" value="validate" type="submit">校验</button>
           <button class="secondary-button" name="action" value="advance" type="submit">推进</button>
           <button class="secondary-button" name="action" value="recover" type="submit">生成恢复计划</button>
@@ -4019,12 +4038,25 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
   event.preventDefault();
   const submitter = event.submitter;
   const action = submitter?.value ?? 'validate';
-  const endpoint = action === 'recover-execute' ? '/api/runs/recover' : '/api/runs/' + action;
+  const endpoint = action === 'recover-execute'
+    ? '/api/runs/recover'
+    : action === 'execute-stage'
+      ? '/api/runs/execute-stage'
+      : '/api/runs/' + action;
   const status = document.getElementById('run-action-status');
   const data = new FormData(event.currentTarget);
+  let stageInputs = {};
+  try {
+    stageInputs = JSON.parse(data.get('stage_inputs_json') || '{}');
+  } catch (error) {
+    status.textContent = 'Stage inputs JSON invalid: ' + error.message;
+    return;
+  }
   const payload = {
     run_id: data.get('run_id') || 'latest',
-    execute: action === 'recover-execute'
+    execute: action === 'recover-execute',
+    inputs: stageInputs,
+    auto_advance: data.get('stage_auto_advance') !== 'false'
   };
   status.textContent = action + ' 执行中';
   const response = await fetch(endpoint, {

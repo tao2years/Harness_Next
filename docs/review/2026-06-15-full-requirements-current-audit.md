@@ -2,6 +2,26 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Runtime Stage Executor
+
+Runtime 已具备按当前 stage capability plan 自动执行的同步执行器：
+
+- Runtime 入口为 `executeCurrentStage()`。
+- CLI 入口为 `run execute-stage`。
+- Workbench API 为 `POST /api/runs/execute-stage`。
+- 执行器从 `stage_contracts` / `runtime_plan` 读取当前 stage capability refs。
+- 执行器从 `capability_plan` 解析 adapter operation。
+- 执行链路复用 policy decision、Instance boundary、approval、adapter executor、adapter_result evidence、validation 和 advance。
+- 执行事实写入 `.harness/runs/{run_id}/executions/stages/{execution_id}.json`。
+- 事件链新增 `stage.execution.started` 和 `stage.execution.completed`。
+
+因此，“Runtime 自动执行器”缺口已从“没有 stage/capability 调度入口”缩小为：
+
+- Stage executor resume / recover。
+- Adapter execution queue / 并发 / 重试 / 长任务租约。
+- Human approval wait / resume 与 lifecycle recovery 联动。
+- `codeagentcli.execute` adapter 的真实宿主执行。
+
 ## 原始目标
 
 Harness_Next 是面向软件工程生命周期的 Agentic Runtime 控制平面。
@@ -87,16 +107,16 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - Hook evidence / trace correlation。
 - Hook gateway audit view。
 
-### 3. Runtime 自动驱动 Agent / Skill / Tool / MCP / Human 的闭环仍不足
+### 3. Runtime 自动驱动 Agent / Skill / Tool / MCP / Human 的闭环仍需深化
 
-当前 Runtime 能记录和治理事实，但还没有完整自动执行器去按 stage/capability plan 调度 agent、skill、tool、MCP 和 human approval。
+当前 Runtime 已有同步 stage executor，可以按当前 stage/capability plan 调度已绑定 adapter，记录 adapter_result evidence，并自动 validation / advance。剩余问题集中在长任务、恢复、队列、human wait/resume 和真实 `codeagentcli.execute` 宿主执行。
 
 需要补齐：
 
-- Stage executor。
-- Capability dispatch。
-- Adapter execution queue。
+- Stage executor resume / recover。
+- Adapter execution queue / retry / lease。
 - Human approval wait/resume。
+- `codeagentcli.execute` adapter。
 - codeagentcli host end-to-end dogfood。
 
 ### 4. Lifecycle recover / resume 仍未实现
@@ -138,8 +158,8 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Runtime 自动执行器：把 Package runtime plan 变成真实 stage/capability 调度。
-2. Hook Gateway 一等化：把 codeagentcli hook、policy、trace、evidence 统一成网关。
+1. Hook Gateway 一等化：把 codeagentcli hook、policy、trace、evidence 统一成网关。
+2. Stage executor resume / recover：让 blocked / failed / approval_required 执行可恢复。
 3. Lifecycle resume / recover：让生命周期启动链路可恢复。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。

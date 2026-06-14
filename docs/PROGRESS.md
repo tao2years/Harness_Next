@@ -1,5 +1,49 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Runtime Stage Executor
+
+更新时间：2026-06-15 09:05:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Runtime 从“单点 adapter invoke + 手动 advance”，推进到“按当前 stage 的 capability plan 自动执行、产出 adapter_result evidence、校验 gate 并推进 run”。
+
+已完成：
+
+- Runtime Kernel 新增 `executeCurrentStage()`。
+- CLI 新增 `run execute-stage`。
+- CLI 支持 `--input-json` 和 `--no-advance`。
+- Workbench API 新增 `POST /api/runs/execute-stage`。
+- Workbench Run 操作区新增 Execute Stage 入口。
+- Stage executor 会读取当前 stage 的 capability refs，并按 `capability_plan` 调用 adapter executor。
+- 执行过程继续复用 policy、Instance boundary、approval、adapter result evidence 和 event chain。
+- 新增 `stage.execution.started` / `stage.execution.completed` 事件。
+- 新增 `.harness/runs/{run_id}/executions/stages/{execution_id}.json` 执行记录。
+- 默认执行后自动 validation，validation pass 后自动 advance。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-runtime-stage-executor.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/server.mjs
+node --check test/kernel.test.mjs
+node --check test/workbench.test.mjs
+node --check test/codeagentcli.test.mjs
+node --test test/kernel.test.mjs --test-name-pattern "executeCurrentStage|adapter invoke CLI can execute a local ci run_check adapter"
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs dispatches supported harness commands"
+node --test test/workbench.test.mjs --test-name-pattern "workbench server executes the current stage through runtime stage executor"
+```
+
+下一步优先级：
+1. Hook Gateway 一等化。
+2. Stage executor resume / recover。
+3. Lifecycle resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目 dogfood。
+
 ## 最新增量：Lifecycle Detail 聚合视图
 
 更新时间：2026-06-15 08:10:00 +08:00
@@ -35,8 +79,8 @@ node --test test/workbench.test.mjs --test-name-pattern "lifecycle orchestrator|
 
 下一步优先级：
 
-1. Runtime stage executor：按 Package runtime plan 真实调度 stage/capability。
-2. Hook Gateway 一等化：统一 codeagentcli hook、policy、trace、evidence。
+1. Hook Gateway 一等化：统一 codeagentcli hook、policy、trace、evidence。
+2. Stage executor resume / recover：支持从 blocked / failed / approval_required 执行恢复。
 3. Lifecycle resume / recover：支持从失败 phase 恢复。
 4. 外部项目 `codeagentcli --plugin-dir` dogfood。
 

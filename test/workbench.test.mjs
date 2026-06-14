@@ -2326,6 +2326,103 @@ test('workbench server validates a run and refreshes blocked state', async () =>
   }
 });
 
+test('workbench server executes the current stage through runtime stage executor', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-stage-executor-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-stage-executor',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-stage-executor',
+    '--version',
+    'latest',
+    '--request',
+    'install for stage executor'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-stage-executor',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'execute from workbench'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/runs/execute-stage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-stage-executor',
+        inputs: {
+          'ci.run_check': {
+            check: 'unit',
+            command: process.execPath,
+            args: ['-e', 'console.log("workbench-stage-ok")']
+          }
+        }
+      })
+    });
+    const execution = await response.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(response.status, 200);
+    assert.equal(execution.status, 'completed');
+    assert.equal(execution.validation.status, 'pass');
+    assert.equal(execution.capabilities[0].status, 'valid');
+    assert.equal(snapshot.runs[0].run_id, 'run-stage-executor');
+    assert.equal(snapshot.runs[0].status, 'completed');
+  } finally {
+    await close(server);
+  }
+});
+
 test('workbench server records command evidence and exposes it in the snapshot', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-evidence-'));
   await runCli(['run', 'start', '--root', root, '--run-id', 'run-evidence', '--request', 'evidence from workbench']);

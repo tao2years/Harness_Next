@@ -23,6 +23,7 @@ import {
   statusRun,
   validateRunById,
   recoverRun,
+  executeCurrentStage,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence
@@ -1096,6 +1097,84 @@ test('adapter invoke CLI can execute a local ci run_check adapter', async () => 
   assert.equal(Number.isFinite(result.record.payload.normalized_result.metrics.duration_ms), true);
   assert.equal(result.record.payload.output_hash.length, 64);
   assert.equal(report.status, 'pass');
+});
+
+test('executeCurrentStage runs stage capabilities, validates gates, and advances the run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-executor-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'stage-executor-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'stage executor validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-stage-executor',
+    request: 'stage executor validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const execution = await executeCurrentStage({
+    root,
+    runId: 'run-stage-executor',
+    inputs: {
+      'ci.run_check': {
+        check: 'unit',
+        command: process.execPath,
+        args: ['-e', 'console.log("stage-ok")']
+      }
+    }
+  });
+  const state = await statusRun({ root, runId: 'run-stage-executor' });
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-stage-executor', 'events.jsonl'));
+
+  assert.equal(execution.status, 'completed');
+  assert.equal(execution.validation.status, 'pass');
+  assert.equal(execution.advance.status, 'completed');
+  assert.equal(execution.capabilities[0].subject, 'ci check');
+  assert.equal(execution.capabilities[0].status, 'valid');
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-stage-executor', 'executions', 'stages', `${execution.execution_id}.json`)), true);
+  assert.equal(state.status, 'completed');
+  assert.equal(events.some((event) => event.type === 'stage.execution.started'), true);
+  assert.equal(events.some((event) => event.type === 'stage.execution.completed'), true);
 });
 
 test('adapter invoke CLI can execute a local mcp invoke adapter', async () => {

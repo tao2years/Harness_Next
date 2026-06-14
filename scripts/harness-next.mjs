@@ -40,6 +40,7 @@ import {
   validateRunById,
   recoverRun,
   executeRecovery,
+  executeCurrentStage,
   distillContext,
   governPromotedContext,
   unloadContext,
@@ -63,7 +64,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -351,6 +352,8 @@ export function parseCliArgs(argv) {
       parsed.execute = true;
     } else if (token === '--execute-adapter') {
       parsed.executeAdapter = true;
+    } else if (token === '--no-advance') {
+      parsed.autoAdvance = false;
     } else {
       throw new Error(`Unknown argument: ${token}`);
     }
@@ -676,6 +679,15 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (command === 'advance') {
     return advanceRun({ root: args.root, runId: args.runId ?? 'latest' });
+  }
+  if (command === 'execute-stage') {
+    return executeCurrentStage({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      inputs: args.inputJson ? JSON.parse(args.inputJson) : {},
+      autoAdvance: args.autoAdvance ?? true,
+      actor: args.actor ?? 'cli'
+    });
   }
   if (command === 'context' && args.subcommand === 'distill') {
     return distillContext({

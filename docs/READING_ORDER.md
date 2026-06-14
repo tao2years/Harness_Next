@@ -4,14 +4,15 @@
 
 1. `docs/PROGRESS.md`
 2. `docs/review/2026-06-15-full-requirements-current-audit.md`
-3. `docs/trace/2026-06-15-lifecycle-detail.md`
-4. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
-5. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`
-6. `docs/trace/2026-06-15-evolution-draft-formalization.md`
-7. `docs/trace/2026-06-15-evolution-promotion-drafts.md`
-8. `docs/trace/2026-06-15-governance-evolution-candidates.md`
-9. `docs/trace/2026-06-15-governance-trace-graph.md`
-10. `docs/trace/2026-06-15-receipt-online-verification.md`
+3. `docs/trace/2026-06-15-runtime-stage-executor.md`
+4. `docs/trace/2026-06-15-lifecycle-detail.md`
+5. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
+6. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`
+7. `docs/trace/2026-06-15-evolution-draft-formalization.md`
+8. `docs/trace/2026-06-15-evolution-promotion-drafts.md`
+9. `docs/trace/2026-06-15-governance-evolution-candidates.md`
+10. `docs/trace/2026-06-15-governance-trace-graph.md`
+11. `docs/trace/2026-06-15-receipt-online-verification.md`
 11. `docs/trace/2026-06-15-provider-x509-certificate-chain.md`
 12. `docs/trace/2026-06-15-provider-jwks-pin-policy-rules.md`
 13. `docs/trace/2026-06-15-provider-jwks-refresh-recovery-policy.md`
@@ -65,6 +66,7 @@
 
 ## 实现主链路
 
+6. `docs/trace/2026-06-15-runtime-stage-executor.md`
 6. `docs/trace/2026-06-13-codeagentcli-e2e.md`
 7. `docs/trace/2026-06-13-assembler-spec-package.md`
 8. `docs/trace/2026-06-13-moco-dogfood-stage-flow.md`
