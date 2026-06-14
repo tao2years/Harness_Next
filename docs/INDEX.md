@@ -4,27 +4,29 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
-2. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+2. `docs/trace/2026-06-14-contract-review-explainability.md`
+   Contract Review Explainability、字段级 PackageLock diff、review / audit finding 展示和从 change 卡片跳到 Governance Audit Report Detail 的记录。
+3. `docs/trace/2026-06-14-contract-publication-governance-review.md`
    Contract Editor 发布前治理审查门、`publish.review.json`、PackageLock diff / Policy / Context / Governance Audit Report 合并审查和发布阻断记录。
-3. `docs/trace/2026-06-14-governance-audit-drilldown.md`
+4. `docs/trace/2026-06-14-governance-audit-drilldown.md`
    Governance Audit Report 详情、finding_id、typed refs、Workbench drilldown 和发布前审查证据层记录。
-4. `docs/trace/2026-06-14-promoted-context-governance.md`
+5. `docs/trace/2026-06-14-promoted-context-governance.md`
    Promoted Context Governance、结构化评审、规则库晋升、drift 门禁和审计报告联动记录。
-5. `docs/trace/2026-06-14-governance-audit-report.md`
+6. `docs/trace/2026-06-14-governance-audit-report.md`
    Governance Audit Report、Runtime 报告生成、CLI、Workbench API、Context Drift 和 Policy Violation 审计联动记录。
-6. `docs/trace/2026-06-14-context-drift-validation.md`
+7. `docs/trace/2026-06-14-context-drift-validation.md`
    Context Drift Validation、source / frozen / distilled / promoted target 漂移校验和 Workbench 展示记录。
-7. `docs/trace/2026-06-14-context-lifecycle-actions.md`
+8. `docs/trace/2026-06-14-context-lifecycle-actions.md`
    Context distill / unload / promote Runtime API、CLI、Workbench API、操作面和运行事实记录。
-8. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
+9. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
    Workbench Contract Editor 显式 Policy JSON、编译后锁定契约预览和 section-level PackageLock diff 记录。
-9. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+10. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
    Instance-aware policy validation、运行时边界拒绝、`policy_violation` evidence 和 Governance / Audit 汇总记录。
-10. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+11. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
    Workbench Context 生命周期控制面、context plan、loaded / injected / frozen 事件和 frozen hash 记录。
-11. `docs/trace/2026-06-14-workbench-governance-audit.md`
+12. `docs/trace/2026-06-14-workbench-governance-audit.md`
    Workbench 治理审计控制面、registry ledger、audit anchor、policy snapshot 和 Instance / Run scope 记录。
-12. `docs/trace/2026-06-13-codeagentcli-e2e.md`
+13. `docs/trace/2026-06-13-codeagentcli-e2e.md`
    本机 `codeagentcli` 真实宿主端到端验证记录。
 5. `docs/trace/2026-06-13-assembler-spec-package.md`
    Spec 到 Package Assembler 的产品化记录。

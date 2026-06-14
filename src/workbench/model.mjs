@@ -580,8 +580,17 @@ function summarizeChangePublishReview(review) {
     blocking_count: (review.findings ?? []).filter((finding) => finding.severity === 'critical' || finding.severity === 'error').length,
     warning_count: (review.findings ?? []).filter((finding) => finding.severity === 'warning').length,
     changed_sections: review.checks?.package_lock_diff?.changed_sections ?? [],
+    diff_sections: summarizeDiffSections(review.checks?.package_lock_diff?.sections),
     policy_rule_count: review.checks?.policy?.rule_count ?? 0,
     audit_report: review.checks?.audit_report ?? null,
+    audit_findings: (review.checks?.audit_findings ?? []).map((finding) => ({
+      finding_id: finding.finding_id ?? null,
+      severity: finding.severity,
+      subject: finding.subject,
+      reason: finding.reason,
+      run_id: finding.run_id ?? null,
+      refs: finding.refs ?? {}
+    })),
     findings: (review.findings ?? []).map((finding) => ({
       severity: finding.severity,
       subject: finding.subject,
@@ -601,7 +610,8 @@ function summarizeChangeContract(spec, contractDiff = null) {
       capability_count: 0,
       policy_rule_count: 0,
       diff_status: contractDiff?.status ?? null,
-      diff_changed_sections: contractDiff?.changed_sections ?? []
+      diff_changed_sections: contractDiff?.changed_sections ?? [],
+      diff_sections: summarizeDiffSections(contractDiff?.sections)
     };
   }
   return {
@@ -611,8 +621,31 @@ function summarizeChangeContract(spec, contractDiff = null) {
     capability_count: spec.capability_bindings?.length ?? 0,
     policy_rule_count: spec.policy?.rules?.length ?? 0,
     diff_status: contractDiff?.status ?? null,
-    diff_changed_sections: contractDiff?.changed_sections ?? []
+    diff_changed_sections: contractDiff?.changed_sections ?? [],
+    diff_sections: summarizeDiffSections(contractDiff?.sections)
   };
+}
+
+function summarizeDiffSections(sections) {
+  if (!sections || typeof sections !== 'object' || Array.isArray(sections)) {
+    return [];
+  }
+  return Object.entries(sections).map(([section, value]) => ({
+    section,
+    changed: Boolean(value?.changed),
+    previous_hash: value?.previous_hash ?? null,
+    next_hash: value?.next_hash ?? null,
+    previous_count: value?.previous_count ?? 0,
+    next_count: value?.next_count ?? 0,
+    fields: (value?.fields ?? []).map((field) => ({
+      field: field.field,
+      changed: Boolean(field.changed),
+      previous_hash: field.previous_hash ?? null,
+      next_hash: field.next_hash ?? null,
+      previous_count: field.previous_count ?? 0,
+      next_count: field.next_count ?? 0
+    }))
+  }));
 }
 
 async function readEvolution(harnessRoot) {

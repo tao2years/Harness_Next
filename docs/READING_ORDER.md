@@ -3,18 +3,19 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-14-contract-publication-governance-review.md`
-3. `docs/trace/2026-06-14-governance-audit-drilldown.md`
-4. `docs/trace/2026-06-14-promoted-context-governance.md`
-5. `docs/trace/2026-06-14-governance-audit-report.md`
-6. `docs/trace/2026-06-14-context-drift-validation.md`
-7. `docs/trace/2026-06-14-context-lifecycle-actions.md`
-8. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
-9. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
-10. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
-11. `docs/trace/2026-06-14-workbench-governance-audit.md`
-12. `docs/review/2026-06-14-product-completion-gap-matrix.md`
-13. `docs/design/harness-next-product-architecture.md`
+2. `docs/trace/2026-06-14-contract-review-explainability.md`
+3. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+4. `docs/trace/2026-06-14-governance-audit-drilldown.md`
+5. `docs/trace/2026-06-14-promoted-context-governance.md`
+6. `docs/trace/2026-06-14-governance-audit-report.md`
+7. `docs/trace/2026-06-14-context-drift-validation.md`
+8. `docs/trace/2026-06-14-context-lifecycle-actions.md`
+9. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
+10. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+11. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+12. `docs/trace/2026-06-14-workbench-governance-audit.md`
+13. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+14. `docs/design/harness-next-product-architecture.md`
 
 ## 核心路径
 
@@ -63,6 +64,7 @@
 35. `docs/trace/2026-06-14-promoted-context-governance.md`
 36. `docs/trace/2026-06-14-governance-audit-drilldown.md`
 37. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+38. `docs/trace/2026-06-14-contract-review-explainability.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`

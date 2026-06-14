@@ -1,5 +1,38 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Contract Review Explainability
+
+更新时间：2026-06-14 19:25:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把发布前治理审查门从“能阻断”推进到“能解释、能定位、能复核”，让 Workbench 能展开 PackageLock 字段级 diff，并从 change 卡片中的 audit finding 跳到 Governance Audit Report Detail。
+
+已完成：
+
+- `contract.diff.json` 的每个 section 新增 `fields[]` 字段级变化摘要。
+- 对象型 section 按对象 key 比较字段变化。
+- 数组型 section 优先按 `stage_id`、`gate_id`、`capability_id`、`context_id`、`package_id`、`from -> to` 等稳定业务键比较。
+- `publish.review.json` 的 `checks.package_lock_diff` 保留 section / field diff。
+- Workbench snapshot 的 `changes[].contract.diff_sections` 暴露字段级 diff。
+- Workbench snapshot 的 `changes[].publish_review.diff_sections` 暴露发布审查引用的字段级 diff。
+- Workbench snapshot 的 `changes[].publish_review.audit_findings` 暴露可定位的 Governance Audit Report findings。
+- Workbench change 卡片展示 changed section、字段变化、review findings 和 audit findings。
+- change 卡片中的 audit finding 支持点击或 Enter，直接加载 Governance Audit Report Detail 并选中对应 finding。
+- 测试覆盖 `policy_bundle.rules`、`recovery_plan.stages` 字段变化、snapshot diff sections、review diff sections 和 audit finding 定位数据。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-contract-review-explainability.md
+```
+
+下一步优先级：
+
+1. Context 与 Evidence / Trace / Recovery 详情联动。
+2. Report hash 外部 append-only 锁定。
+3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+4. Contract Editor 图形化编排和策略模板。
+
 ## 最新增量：Contract Publication Governance Review
 
 更新时间：2026-06-14 18:53:13 +08:00
@@ -30,10 +63,10 @@ docs/trace/2026-06-14-contract-publication-governance-review.md
 
 下一步优先级：
 
-1. 字段级 PackageLock diff 展开与审查 finding 页面跳转。
-2. Context 与 Evidence / Trace / Recovery 详情联动。
-3. Report hash 外部 append-only 锁定。
-4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+1. Context 与 Evidence / Trace / Recovery 详情联动。
+2. Report hash 外部 append-only 锁定。
+3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+4. Contract Editor 图形化编排和策略模板。
 
 ## 最新增量：Governance Audit Report Detail 与 Finding Drilldown
 

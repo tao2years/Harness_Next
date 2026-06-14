@@ -1,5 +1,25 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Contract Review Explainability
+
+更新时间：2026-06-14 19:25:00 +08:00
+
+本轮已把发布前治理审查门推进到解释层：
+
+- `contract.diff.json` 已包含 section 内 `fields[]` 字段级变化摘要。
+- `publish.review.json` 已保留 `checks.package_lock_diff.sections`。
+- Workbench snapshot 已暴露 `changes[].contract.diff_sections`。
+- Workbench snapshot 已暴露 `changes[].publish_review.diff_sections` 和 `audit_findings`。
+- Workbench change 卡片已展示字段级 diff、review findings 和 audit findings。
+- audit finding 已可从 change 卡片跳到 Governance Audit Report Detail。
+
+剩余缺口更新：
+
+- Contract Editor 的字段级 diff 展开和 finding 跳转已落地，后续重点转为流程图编排、策略模板和更高层的审查解释文案。
+- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
+- Report hash 仍需外部锁定或 remote append-only provider。
+- Remote provider 仍需补齐。
+
 ## 最新更新：Contract Publication Governance Review
 
 更新时间：2026-06-14 18:53:13 +08:00
@@ -16,7 +36,7 @@
 
 剩余缺口更新：
 
-- Contract Editor 的“发布前审查门”已落地，后续重点转为字段级 diff 展开、策略模板、审查 finding 与 Audit Report Detail 的页面跳转。
+- Contract Editor 的“发布前审查门”已落地；字段级 diff 展开和审查 finding 与 Audit Report Detail 的页面跳转也已在后续落地，剩余重点转为流程图编排、策略模板和审查解释文案。
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
 - Report hash 仍需外部锁定或 remote append-only provider。
 - Remote provider 仍需补齐。
@@ -37,7 +57,7 @@
 
 剩余缺口更新：
 
-- Contract Editor 发布前治理审查门已在后续接入 PackageLock diff、Policy、Context plan、Governance Audit Report 和 report findings；剩余是字段级 diff、策略模板和 finding 页面跳转深化。
+- Contract Editor 发布前治理审查门已在后续接入 PackageLock diff、Policy、Context plan、Governance Audit Report 和 report findings；字段级 diff 和 finding 页面跳转已完成，剩余是策略模板、图形化编排和解释层文案深化。
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
 - Report hash 仍需外部锚定或 remote append-only provider。
 - Remote provider 仍需补齐。
@@ -248,7 +268,7 @@ Evolution 是经审查的经验提升机制
 |---|---|---|
 | Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
 | Package Registry 仍需远端锚点 provider | 当前签名、ledger 和 audit anchor 是本地文件型治理，组织级不可抵赖仍需远端 append-only provider | 增加 remote audit anchor provider 和外部签名 provider |
-| Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览、section-level PackageLock diff preview 和发布前治理审查门已完成；图形化编排、策略模板、字段级 diff、finding 跳转和审查解释层仍需增强 | 增加流程图编辑、策略模板、字段级 diff 展开和审查 finding 跳转 |
+| Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览、section-level PackageLock diff preview、发布前治理审查门、字段级 diff 和审查 finding 跳转已完成；图形化编排、策略模板和更高层审查解释文案仍需增强 | 增加流程图编辑、策略模板和审查解释文案 |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
 | Context Lifecycle 仍需详情联动 | context plan、load、inject、freeze、distill、unload、promote、drift validation、governance review 和 Workbench 操作面已完成；与 Evidence / Trace / Recovery 的详情跳转仍需补齐 | 增加 Context 与 Evidence / Trace / Recovery 详情联动 |

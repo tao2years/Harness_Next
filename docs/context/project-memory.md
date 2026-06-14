@@ -1,5 +1,21 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Contract Review Explainability
+
+更新时间：2026-06-14
+
+Contract Publication Governance Review 已经具备解释层：
+
+- `contract.diff.json` 的 section 包含 `fields[]` 字段级变化摘要。
+- 对象 section 按 key 比较；数组 section 优先按 `stage_id`、`gate_id`、`capability_id`、`context_id`、`package_id`、`from -> to` 等稳定业务键比较。
+- `publish.review.json` 的 `checks.package_lock_diff.sections` 保留字段级 diff。
+- Workbench snapshot 暴露 `changes[].contract.diff_sections` 和 `changes[].publish_review.diff_sections`。
+- Workbench snapshot 暴露 `changes[].publish_review.audit_findings`。
+- Workbench change 卡片展示 changed section、字段变化、review findings 和 audit findings。
+- audit finding 可从 change 卡片点击进入 Governance Audit Report Detail，并选中对应 finding。
+
+当前仍待深化：Context 与 Evidence / Trace / Recovery 详情联动、report hash 外部锁定、remote provider 治理输入、Contract Editor 图形化编排和策略模板。
+
 ## 最新记忆：Contract Publication Governance Review
 
 更新时间：2026-06-14
@@ -16,7 +32,7 @@ Contract Editor 发布链路已经接入发布前治理审查门：
 - Workbench Design Studio 新增“发布前审查”按钮。
 - Workbench snapshot 暴露 `changes[].publish_review`。
 
-当前仍待深化：字段级 PackageLock diff 展开、审查 finding 与 Audit Report Detail 的页面跳转、report hash 外部锁定、remote provider 治理输入。
+当前仍待深化：report hash 外部锁定、remote provider 治理输入、Contract Editor 图形化编排和策略模板。
 
 ## 最新记忆：Governance Audit Report Detail 与 Finding Drilldown
 

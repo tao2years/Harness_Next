@@ -737,6 +737,8 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     assert.match(app, /name="policy_json"/);
     assert.match(appScript, /api\/changes\/contract/);
     assert.match(appScript, /api\/changes\/review/);
+    assert.match(appScript, /renderChangeDiffDetails/);
+    assert.match(appScript, /loadAuditReportDetailFromElement/);
     assert.match(appScript, /PackageLock Diff/);
     assert.equal(contract.status, 'contract_saved');
     assert.equal(contract.preview.package_id, 'contract-editor-flow');
@@ -746,11 +748,13 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     assert.equal(policyContract.preview.diff.previous_package_hash, firstContract.preview.package_hash);
     assert.equal(policyContract.preview.diff.next_package_hash, policyContract.preview.package_hash);
     assert.equal(policyContract.preview.diff.sections.policy_bundle.changed, true);
+    assert.equal(policyContract.preview.diff.sections.policy_bundle.fields.some((field) => field.field === 'rules' && field.changed), true);
     assert.equal(policyContract.preview.diff.changed_sections.includes('policy_bundle'), true);
     assert.equal(contract.preview.diff.status, 'changed');
     assert.equal(contract.preview.diff.previous_package_hash, policyContract.preview.package_hash);
     assert.equal(contract.preview.diff.next_package_hash, contract.preview.package_hash);
     assert.equal(contract.preview.diff.sections.recovery_plan.changed, true);
+    assert.equal(contract.preview.diff.sections.recovery_plan.fields.some((field) => field.field === 'stages' && field.changed), true);
     assert.equal(contract.preview.diff.changed_sections.includes('recovery_plan'), true);
     assert.equal(contract.preview.runtime_plan.stages.length, 3);
     assert.equal(contract.preview.runtime_plan.transitions[0].condition, 'design-doc.pass');
@@ -771,11 +775,19 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     assert.equal(snapshot.changes[0].contract.policy_rule_count, 1);
     assert.equal(snapshot.changes[0].contract.diff_status, 'changed');
     assert.equal(snapshot.changes[0].contract.diff_changed_sections.includes('recovery_plan'), true);
+    assert.equal(snapshot.changes[0].contract.diff_sections.some((section) => section.section === 'recovery_plan' && section.changed), true);
+    assert.equal(
+      snapshot.changes[0].contract.diff_sections
+        .find((section) => section.section === 'recovery_plan')
+        .fields.some((field) => field.field === 'stages' && field.changed),
+      true
+    );
     assert.equal(reviewResponse.status, 200);
     assert.equal(review.status, 'warn');
     assert.equal(review.publish_allowed, true);
     assert.equal(review.checks.package_lock_diff.status, 'changed');
     assert.equal(review.checks.package_lock_diff.changed_sections.includes('recovery_plan'), true);
+    assert.equal(review.checks.package_lock_diff.sections.recovery_plan.fields.some((field) => field.field === 'stages' && field.changed), true);
     assert.equal(review.checks.policy.rule_count, 1);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_missing'), true);
     assert.equal(publishResponse.status, 201);
@@ -787,6 +799,7 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     assert.equal(persistedReview.status, 'warn');
     assert.equal(postPublishSnapshot.changes[0].publish_review.status, 'warn');
     assert.equal(postPublishSnapshot.changes[0].publish_review.publish_allowed, true);
+    assert.equal(postPublishSnapshot.changes[0].publish_review.diff_sections.some((section) => section.section === 'recovery_plan'), true);
     assert.equal(postPublishSnapshot.changes[0].publication_review_status, 'warn');
   } finally {
     await close(server);
@@ -927,6 +940,7 @@ test('workbench contract publication governance review blocks failed audit state
     assert.equal(review.status, 'fail');
     assert.equal(review.publish_allowed, false);
     assert.equal(review.checks.audit_report.report_id, auditReport.report_id);
+    assert.equal(review.checks.audit_findings.some((finding) => finding.finding_id && finding.subject === 'policy_violation'), true);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_failed'), true);
     assert.equal(publishResponse.status, 400);
     assert.match(blocked.error, /blocked by governance review/);
@@ -934,6 +948,7 @@ test('workbench contract publication governance review blocks failed audit state
     assert.equal(blocked.review.publish_allowed, false);
     assert.equal(snapshot.changes[0].publish_review.status, 'fail');
     assert.equal(snapshot.changes[0].publish_review.publish_allowed, false);
+    assert.equal(snapshot.changes[0].publish_review.audit_findings.some((finding) => finding.finding_id && finding.subject === 'policy_violation'), true);
     assert.equal(snapshot.packages.some((pkg) => pkg.package_id === 'review-block-flow'), false);
   } finally {
     await close(server);

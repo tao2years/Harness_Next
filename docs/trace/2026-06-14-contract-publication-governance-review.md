@@ -153,10 +153,8 @@ fail 0
 
 ## 后续
 
-发布前治理审查门已经接通主链路，后续需要继续增强的是：
+发布前治理审查门已经接通主链路；字段级 PackageLock diff 展开和审查 finding 与 Audit Report Detail 的页面跳转已在后续完成。接下来需要继续增强的是：
 
-- 字段级 PackageLock diff 展开。
 - 策略模板和策略推荐。
-- 审查 finding 与 Audit Report Detail 面板之间的页面跳转。
 - report hash 的外部 append-only 锁定。
 - 远程 Git / CI / MCP provider 的治理审查输入。

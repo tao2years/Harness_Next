@@ -1164,6 +1164,7 @@ function buildChangePublishReview({ changeId, changeDir, specPath, compiled, pre
       package_lock_diff: {
         status: diff?.status ?? preview?.diff?.status ?? (preview ? 'unknown' : 'missing'),
         changed_sections: changedSections,
+        sections: diff?.sections ?? preview?.diff?.sections ?? {},
         previous_package_hash: diff?.previous_package_hash ?? preview?.diff?.previous_package_hash ?? null,
         next_package_hash: diff?.next_package_hash ?? preview?.diff?.next_package_hash ?? compiled.lock.package_hash
       },
@@ -1443,8 +1444,65 @@ function summarizeDiffSection(previousValue, nextValue) {
     next_hash: nextHash,
     changed: previousHash !== nextHash,
     previous_count: countDiffItems(previousValue),
+    next_count: countDiffItems(nextValue),
+    fields: summarizeDiffFields(previousValue, nextValue)
+  };
+}
+
+function summarizeDiffFields(previousValue, nextValue) {
+  if (isPlainObject(previousValue) || isPlainObject(nextValue)) {
+    const keys = new Set([
+      ...Object.keys(isPlainObject(previousValue) ? previousValue : {}),
+      ...Object.keys(isPlainObject(nextValue) ? nextValue : {})
+    ]);
+    return Array.from(keys).sort().map((key) => summarizeNamedDiffField(key, previousValue?.[key], nextValue?.[key]));
+  }
+  if (Array.isArray(previousValue) || Array.isArray(nextValue)) {
+    const previousItems = indexDiffArray(previousValue);
+    const nextItems = indexDiffArray(nextValue);
+    const keys = new Set([...previousItems.keys(), ...nextItems.keys()]);
+    return Array.from(keys).sort().map((key) => summarizeNamedDiffField(key, previousItems.get(key), nextItems.get(key)));
+  }
+  return [];
+}
+
+function summarizeNamedDiffField(field, previousValue, nextValue) {
+  const previousHash = previousValue == null ? null : sha256Hex(previousValue);
+  const nextHash = nextValue == null ? null : sha256Hex(nextValue);
+  return {
+    field,
+    previous_hash: previousHash,
+    next_hash: nextHash,
+    changed: previousHash !== nextHash,
+    previous_count: countDiffItems(previousValue),
     next_count: countDiffItems(nextValue)
   };
+}
+
+function indexDiffArray(value) {
+  const items = new Map();
+  for (const [index, item] of (Array.isArray(value) ? value : []).entries()) {
+    items.set(stableDiffItemKey(item, index), item);
+  }
+  return items;
+}
+
+function stableDiffItemKey(item, index) {
+  if (item && typeof item === 'object' && !Array.isArray(item)) {
+    for (const key of ['stage_id', 'gate_id', 'capability_id', 'context_id', 'package_id', 'name', 'id']) {
+      if (item[key] != null) {
+        return String(item[key]);
+      }
+    }
+    if (item.from != null && item.to != null) {
+      return `${item.from}->${item.to}`;
+    }
+  }
+  return `#${index}`;
+}
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
 function countDiffItems(value) {
@@ -1873,11 +1931,46 @@ function renderChanges(changes) {
     const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0) + ' · Policy ' + escapeHtml(contract.policy_rule_count ?? 0) + ' · Diff ' + escapeHtml(contract.diff_status ?? 'none');
     const diffSections = (contract.diff_changed_sections ?? []).map((section) => '<span class="badge ' + className(section) + '">' + escapeHtml(section) + '</span>').join(' ');
     const diffLine = diffSections ? '<div>' + diffSections + '</div>' : '';
+    const diffDetails = renderChangeDiffDetails(contract.diff_sections ?? []);
     const reviewLine = review
       ? '<div class="muted">发布前审查 ' + escapeHtml(review.status) + ' · allowed ' + escapeHtml(review.publish_allowed) + ' · findings ' + escapeHtml(review.finding_count) + ' · blocking ' + escapeHtml(review.blocking_count) + ' · warnings ' + escapeHtml(review.warning_count) + '</div><div class="muted">review ' + escapeHtml(review.review_id) + ' · audit ' + escapeHtml(review.audit_report?.report_id ?? 'none') + '</div>'
       : '<div class="muted">发布前审查 none</div>';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div>' + diffLine + reviewLine + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+    const reviewDetails = renderChangeReviewDetails(review);
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div>' + diffLine + diffDetails + reviewLine + reviewDetails + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
   }).join('');
+}
+
+function renderChangeDiffDetails(sections) {
+  const changed = (sections ?? []).filter((section) => section.changed);
+  if (changed.length === 0) {
+    return '';
+  }
+  const rows = changed.map((section) => {
+    const fields = (section.fields ?? []).filter((field) => field.changed).slice(0, 8).map((field) => {
+      return '<div class="muted">field ' + escapeHtml(field.field) + ' · count ' + escapeHtml(field.previous_count) + ' -> ' + escapeHtml(field.next_count) + ' · hash ' + escapeHtml(shortHash(field.previous_hash)) + ' -> ' + escapeHtml(shortHash(field.next_hash)) + '</div>';
+    }).join('');
+    const fieldBlock = fields || '<div class="muted">section changed as a whole</div>';
+    return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(section.section) + '</strong><span class="badge changed">changed</span></div><div class="muted">count ' + escapeHtml(section.previous_count) + ' -> ' + escapeHtml(section.next_count) + ' · hash ' + escapeHtml(shortHash(section.previous_hash)) + ' -> ' + escapeHtml(shortHash(section.next_hash)) + '</div>' + fieldBlock + '</div>';
+  }).join('');
+  return '<div class="stage-list">' + rows + '</div>';
+}
+
+function renderChangeReviewDetails(review) {
+  if (!review) {
+    return '';
+  }
+  const reviewFindings = (review.findings ?? []).slice(0, 8).map((finding) => {
+    return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(finding.reason) + '</strong><span class="badge ' + className(finding.severity) + '">' + escapeHtml(finding.severity) + '</span></div><div class="muted">' + escapeHtml(finding.subject) + '</div><div class="muted">' + escapeHtml(finding.detail ?? '') + '</div></div>';
+  }).join('');
+  const auditReportId = review.audit_report?.report_id;
+  const auditFindings = (review.audit_findings ?? []).filter((finding) => finding.finding_id && auditReportId).slice(0, 8).map((finding) => {
+    const run = finding.run_id ? ' · Run ' + escapeHtml(finding.run_id) : '';
+    return '<div class="stage-node detail-link" tabindex="0" data-audit-report-id="' + escapeHtml(auditReportId) + '" data-audit-finding-id="' + escapeHtml(finding.finding_id) + '"><div class="item-head"><strong>' + escapeHtml(finding.reason) + '</strong><span class="badge ' + className(finding.severity) + '">' + escapeHtml(finding.severity) + '</span></div><div class="muted">' + escapeHtml(finding.subject) + run + '</div><div class="muted">audit finding ' + escapeHtml(finding.finding_id) + '</div></div>';
+  }).join('');
+  if (!reviewFindings && !auditFindings) {
+    return '';
+  }
+  return '<div class="stage-list">' + reviewFindings + auditFindings + '</div>';
 }
 
 function renderContractPreview(preview) {
@@ -2382,15 +2475,39 @@ function className(value) {
   return String(value ?? 'unknown').replace(/[^a-z0-9_-]+/gi, '-').toLowerCase();
 }
 
+function shortHash(value) {
+  return value ? String(value).slice(0, 12) : 'none';
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
 
+function loadAuditReportDetailFromElement(item) {
+  loadAuditReportDetail(item.dataset.auditReportId, item.dataset.auditFindingIndex, item.dataset.auditFindingId);
+  document.getElementById('audit-report-detail').scrollIntoView({ block: 'start' });
+}
+
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('changes').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-audit-report-id]');
+  if (item) {
+    loadAuditReportDetailFromElement(item);
+  }
+});
+document.getElementById('changes').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-audit-report-id]');
+  if (item) {
+    loadAuditReportDetailFromElement(item);
+  }
+});
 document.getElementById('governance-audit').addEventListener('click', (event) => {
   const item = event.target.closest('[data-audit-report-id]');
   if (item) {
-    loadAuditReportDetail(item.dataset.auditReportId);
+    loadAuditReportDetailFromElement(item);
   }
 });
 document.getElementById('governance-audit').addEventListener('keydown', (event) => {
@@ -2399,13 +2516,13 @@ document.getElementById('governance-audit').addEventListener('keydown', (event) 
   }
   const item = event.target.closest('[data-audit-report-id]');
   if (item) {
-    loadAuditReportDetail(item.dataset.auditReportId);
+    loadAuditReportDetailFromElement(item);
   }
 });
 document.getElementById('audit-report-detail').addEventListener('click', (event) => {
   const item = event.target.closest('[data-audit-report-id][data-audit-finding-index]');
   if (item) {
-    loadAuditReportDetail(item.dataset.auditReportId, item.dataset.auditFindingIndex, item.dataset.auditFindingId);
+    loadAuditReportDetailFromElement(item);
   }
 });
 document.getElementById('audit-report-detail').addEventListener('keydown', (event) => {
@@ -2414,7 +2531,7 @@ document.getElementById('audit-report-detail').addEventListener('keydown', (even
   }
   const item = event.target.closest('[data-audit-report-id][data-audit-finding-index]');
   if (item) {
-    loadAuditReportDetail(item.dataset.auditReportId, item.dataset.auditFindingIndex, item.dataset.auditFindingId);
+    loadAuditReportDetailFromElement(item);
   }
 });
 document.getElementById('evidence').addEventListener('click', (event) => {
