@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench 契约治理与 PackageLock 差异预览
+
+更新时间：2026-06-14 17:00:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Contract Editor 从结构化契约保存推进到治理可审视，显式编辑 Policy JSON，并生成编译后锁定契约的 section-level PackageLock diff preview。
+
+已完成：
+
+- Contract Editor 新增 `Policy JSON` 编辑区。
+- `/api/changes/contract` 接收并校验 `policy_json`，要求显式策略是对象且包含 `rules[]`。
+- `policy_json` 写入 `package.spec.json`，并通过 Assembler 编译进 `policy_bundle`。
+- `contract.preview.json` 新增 `spec_snapshot`、`policy_bundle`、`checkpoint_plan`、`recovery_plan`、`context_plan`、`dependencies` 和 `gates` 等编译后契约字段。
+- 每次保存契约会读取上一版 `contract.preview.json`，生成 `.harness/changes/{change_id}/contract.diff.json`。
+- diff 覆盖 `spec_snapshot`、Runtime、Stage、Capability、Evidence、Policy、Checkpoint、Recovery、Context、Trace、Evolution、Dependencies 和 Gates。
+- Workbench preview 展示 Policy 规则数、PackageLock Diff 状态和 changed sections。
+- Workbench changes 列表持久展示 Policy 规则数、diff 状态和 changed sections。
+- 测试覆盖首次保存 created diff、Policy 变化、Recovery plan 变化、非法 Policy JSON 拒绝、snapshot 摘要和变更发布链路。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-workbench-contract-policy-diff.md
+```
+
+下一步优先级：
+
+1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
+2. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
+3. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新增量：Instance-aware Policy Violation Evidence
 
 更新时间：2026-06-14 16:35:00 +08:00
@@ -29,7 +61,7 @@ docs/trace/2026-06-14-instance-aware-policy-violation.md
 
 下一步优先级：
 
-1. Contract Editor 深化：补齐 policy editor、PackageLock diff preview 和流程图编辑。
+1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 2. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
 3. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。

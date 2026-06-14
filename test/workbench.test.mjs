@@ -397,25 +397,81 @@ test('workbench contract editor saves structured lifecycle contracts and preview
       })
     });
 
+    const baseContractPayload = {
+      change_id: 'us-003-contract-flow',
+      package_id: 'contract-editor-flow',
+      version: '1.1.0',
+      entry_stage: 'design',
+      stages: [
+        'design|设计|design-doc|',
+        'implementation|实现|tests|bash_command',
+        'validation|验收||'
+      ].join('\n'),
+      transitions: ['design|implementation|design-doc.pass', 'implementation|validation|tests.pass'].join('\n'),
+      gates: ['design-doc|file_artifact|design.md', 'tests|command_result|npm test'].join('\n'),
+      capability_bindings: 'bash_command|codeagentcli|execute|enforced',
+      trace_provider: 'ccrt',
+      trace_required: false,
+      evolution_types: 'pattern,pitfall'
+    };
+    const firstContractResponse = await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...baseContractPayload,
+        policy_json: JSON.stringify({
+          rules: [
+            {
+              capability: 'bash_command',
+              resource_scope: 'repo',
+              effect: 'allow',
+              enforceability: 'enforced'
+            }
+          ]
+        })
+      })
+    });
+    const firstContract = await firstContractResponse.json();
+    const policyContractResponse = await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...baseContractPayload,
+        policy_json: JSON.stringify({
+          rules: [
+            {
+              capability: 'bash_command',
+              resource_scope: 'repo',
+              effect: 'require_approval',
+              enforceability: 'enforced',
+              reason: 'contract_policy_review'
+            }
+          ]
+        })
+      })
+    });
+    const policyContract = await policyContractResponse.json();
     const contractResponse = await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        change_id: 'us-003-contract-flow',
-        package_id: 'contract-editor-flow',
-        version: '1.1.0',
-        entry_stage: 'design',
+        ...baseContractPayload,
         stages: [
-          'design|设计|design-doc|',
-          'implementation|实现|tests|bash_command',
+          'design|设计|design-doc||revise_spec',
+          'implementation|实现|tests|bash_command|collect_required_evidence,rerun_validation',
           'validation|验收||'
         ].join('\n'),
-        transitions: ['design|implementation|design-doc.pass', 'implementation|validation|tests.pass'].join('\n'),
-        gates: ['design-doc|file_artifact|design.md', 'tests|command_result|npm test'].join('\n'),
-        capability_bindings: 'bash_command|codeagentcli|execute|enforced',
-        trace_provider: 'ccrt',
-        trace_required: false,
-        evolution_types: 'pattern,pitfall'
+        policy_json: JSON.stringify({
+          rules: [
+            {
+              capability: 'bash_command',
+              resource_scope: 'repo',
+              effect: 'require_approval',
+              enforceability: 'enforced',
+              reason: 'contract_policy_review'
+            }
+          ]
+        })
       })
     });
     const contract = await contractResponse.json();
@@ -430,27 +486,89 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     const published = await publishResponse.json();
 
     assert.equal(contractResponse.status, 200);
+    assert.equal(firstContractResponse.status, 200);
+    assert.equal(policyContractResponse.status, 200);
     assert.match(app, /契约编辑器/);
     assert.match(app, /name="stages"/);
+    assert.match(app, /name="policy_json"/);
     assert.match(appScript, /api\/changes\/contract/);
+    assert.match(appScript, /PackageLock Diff/);
     assert.equal(contract.status, 'contract_saved');
     assert.equal(contract.preview.package_id, 'contract-editor-flow');
     assert.equal(contract.preview.version, '1.1.0');
+    assert.equal(firstContract.preview.diff.status, 'created');
+    assert.equal(policyContract.preview.diff.status, 'changed');
+    assert.equal(policyContract.preview.diff.previous_package_hash, firstContract.preview.package_hash);
+    assert.equal(policyContract.preview.diff.next_package_hash, policyContract.preview.package_hash);
+    assert.equal(policyContract.preview.diff.sections.policy_bundle.changed, true);
+    assert.equal(policyContract.preview.diff.changed_sections.includes('policy_bundle'), true);
+    assert.equal(contract.preview.diff.status, 'changed');
+    assert.equal(contract.preview.diff.previous_package_hash, policyContract.preview.package_hash);
+    assert.equal(contract.preview.diff.next_package_hash, contract.preview.package_hash);
+    assert.equal(contract.preview.diff.sections.recovery_plan.changed, true);
+    assert.equal(contract.preview.diff.changed_sections.includes('recovery_plan'), true);
     assert.equal(contract.preview.runtime_plan.stages.length, 3);
     assert.equal(contract.preview.runtime_plan.transitions[0].condition, 'design-doc.pass');
     assert.equal(contract.preview.evidence_contract.gates.length, 2);
     assert.equal(contract.preview.capability_plan.bash_command.adapter_id, 'codeagentcli');
+    assert.equal(contract.preview.policy_bundle.rules[0].effect, 'require_approval');
     assert.equal(spec.version, '1.1.0');
     assert.equal(spec.stages[1].capabilities[0], 'bash_command');
+    assert.equal(spec.stages[0].recovery.routes[0], 'revise_spec');
+    assert.equal(spec.policy.rules[0].reason, 'contract_policy_review');
     assert.equal(spec.trace.provider, 'ccrt');
     assert.equal(preview.package_hash, contract.preview.package_hash);
+    assert.equal(preview.diff.status, 'changed');
     assert.equal(snapshot.changes[0].contract.stage_count, 3);
     assert.equal(snapshot.changes[0].contract.transition_count, 2);
     assert.equal(snapshot.changes[0].contract.gate_count, 2);
     assert.equal(snapshot.changes[0].contract.capability_count, 1);
+    assert.equal(snapshot.changes[0].contract.policy_rule_count, 1);
+    assert.equal(snapshot.changes[0].contract.diff_status, 'changed');
+    assert.equal(snapshot.changes[0].contract.diff_changed_sections.includes('recovery_plan'), true);
     assert.equal(publishResponse.status, 201);
     assert.equal(published.package_id, 'contract-editor-flow');
     assert.equal(published.version, '1.1.0');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench contract editor rejects invalid policy json contracts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-contract-policy-invalid-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-004-invalid-policy',
+        title: '策略契约校验',
+        intent: '显式策略必须是结构化规则集合',
+        package_id: 'invalid-policy-flow',
+        version: '1.0.0'
+      })
+    });
+
+    const response = await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-004-invalid-policy',
+        package_id: 'invalid-policy-flow',
+        version: '1.0.0',
+        entry_stage: 'design',
+        stages: 'design|设计|design-doc|',
+        gates: 'design-doc|file_artifact|design.md',
+        policy_json: '{}'
+      })
+    });
+    const result = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.match(result.error, /Policy JSON must include rules array/);
   } finally {
     await close(server);
   }

@@ -384,6 +384,7 @@ async function readChanges(harnessRoot) {
     const changeDir = join(harnessRoot, 'changes', changeId);
     const metadata = await readJsonFile(join(changeDir, 'change.json'), null);
     const spec = await readJsonFile(join(changeDir, 'package.spec.json'), null);
+    const contractDiff = await readJsonFile(join(changeDir, 'contract.diff.json'), null);
     const publication = await readJsonFile(join(changeDir, 'publish.json'), null);
     const files = await listFileNames(changeDir);
     changes.push({
@@ -393,7 +394,7 @@ async function readChanges(harnessRoot) {
       package_id: spec?.package_id ?? metadata?.package_id ?? null,
       version: spec?.version ?? metadata?.version ?? null,
       entry_stage: spec?.entry_stage ?? null,
-      contract: summarizeChangeContract(spec),
+      contract: summarizeChangeContract(spec, contractDiff),
       spec_status: spec ? 'ready' : 'missing',
       package_status: publication?.status ?? 'draft',
       published_package_hash: publication?.package_hash ?? null,
@@ -404,20 +405,26 @@ async function readChanges(harnessRoot) {
   return changes.sort((a, b) => a.change_id.localeCompare(b.change_id));
 }
 
-function summarizeChangeContract(spec) {
+function summarizeChangeContract(spec, contractDiff = null) {
   if (!spec) {
     return {
       stage_count: 0,
       transition_count: 0,
       gate_count: 0,
-      capability_count: 0
+      capability_count: 0,
+      policy_rule_count: 0,
+      diff_status: contractDiff?.status ?? null,
+      diff_changed_sections: contractDiff?.changed_sections ?? []
     };
   }
   return {
     stage_count: spec.stages?.length ?? 0,
     transition_count: spec.transitions?.length ?? 0,
     gate_count: spec.gates?.length ?? 0,
-    capability_count: spec.capability_bindings?.length ?? 0
+    capability_count: spec.capability_bindings?.length ?? 0,
+    policy_rule_count: spec.policy?.rules?.length ?? 0,
+    diff_status: contractDiff?.status ?? null,
+    diff_changed_sections: contractDiff?.changed_sections ?? []
   };
 }
 

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
+import { sha256Hex } from '../core/hash.mjs';
 import { buildEventDetail, buildEvidenceDetail, buildTraceDetail, buildWorkbenchSnapshot } from './model.mjs';
 import {
   advanceRun,
@@ -429,6 +430,16 @@ implementation|validation|tests.pass</textarea></label>
           <label class="full">Gate 契约<textarea name="gates" rows="3" spellcheck="false" required>design-doc|file_artifact|design.md
 tests|command_result|npm test</textarea></label>
           <label class="full">能力绑定<textarea name="capability_bindings" rows="2" spellcheck="false">bash_command|codeagentcli|execute|enforced</textarea></label>
+          <label class="full">Policy JSON<textarea name="policy_json" rows="5" spellcheck="false">{
+  "rules": [
+    {
+      "capability": "bash_command",
+      "resource_scope": "repo",
+      "effect": "allow",
+      "enforceability": "enforced"
+    }
+  ]
+}</textarea></label>
           <label>Trace Provider<input name="trace_provider" value="ccrt" autocomplete="off"></label>
           <label>Trace Required<input name="trace_required" value="false" autocomplete="off"></label>
           <label class="full">Evolution 类型<input name="evolution_types" value="pattern,pitfall" autocomplete="off"></label>
@@ -803,6 +814,7 @@ async function saveChangeContract({ root, body }) {
   if (!(await pathExists(changeDir))) {
     throw new Error(`Change workspace not found: ${changeId}`);
   }
+  const previousPreview = await readJsonFile(join(changeDir, 'contract.preview.json'), null);
   const spec = createContractEditorSpec(body);
   const compiled = await compilePackage({ root, spec });
   const preview = {
@@ -812,16 +824,29 @@ async function saveChangeContract({ root, body }) {
     version: compiled.lock.version,
     package_hash: compiled.lock.package_hash,
     spec_hash: compiled.lock.spec_hash,
+    spec_snapshot: compiled.lock.spec_snapshot,
     runtime_plan: compiled.lock.runtime_plan,
     stage_contracts: compiled.lock.stage_contracts,
     capability_plan: compiled.lock.capability_plan,
     evidence_contract: compiled.lock.evidence_contract,
+    policy_bundle: compiled.lock.policy_bundle,
+    checkpoint_plan: compiled.lock.checkpoint_plan,
+    recovery_plan: compiled.lock.recovery_plan,
+    context_plan: compiled.lock.context_plan,
     trace_plan: compiled.lock.trace_plan,
     evolution_plan: compiled.lock.evolution_plan,
+    dependencies: compiled.lock.dependencies,
+    gates: compiled.lock.gates,
     generated_at: new Date().toISOString()
   };
+  const diff = summarizeContractPreviewDiff(previousPreview, preview);
+  const previewWithDiff = {
+    ...preview,
+    diff
+  };
   await writeJsonFile(join(changeDir, 'package.spec.json'), spec);
-  await writeJsonFile(join(changeDir, 'contract.preview.json'), preview);
+  await writeJsonFile(join(changeDir, 'contract.preview.json'), previewWithDiff);
+  await writeJsonFile(join(changeDir, 'contract.diff.json'), diff);
   const metadata = await readJsonFile(join(changeDir, 'change.json'), {});
   await writeJsonFile(join(changeDir, 'change.json'), {
     ...metadata,
@@ -835,8 +860,10 @@ async function saveChangeContract({ root, body }) {
     change_id: changeId,
     spec_path: join(changeDir, 'package.spec.json'),
     preview_path: join(changeDir, 'contract.preview.json'),
+    diff_path: join(changeDir, 'contract.diff.json'),
     packageLockPath: compiled.packageLockPath,
-    preview
+    preview: previewWithDiff,
+    diff
   };
 }
 
@@ -936,7 +963,7 @@ function parseCapabilityBindings(value) {
 
 function parseContractPolicy(body) {
   if (typeof body.policy_json === 'string' && body.policy_json.trim() !== '') {
-    return JSON.parse(body.policy_json);
+    return validateContractPolicy(JSON.parse(body.policy_json));
   }
   return {
     rules: parseCapabilityBindings(body.capability_bindings).map((binding) => ({
@@ -946,6 +973,84 @@ function parseContractPolicy(body) {
       enforceability: binding.enforceability
     }))
   };
+}
+
+function validateContractPolicy(policy) {
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
+    throw new Error('Policy JSON must be an object');
+  }
+  if (!Array.isArray(policy.rules)) {
+    throw new Error('Policy JSON must include rules array');
+  }
+  for (const [index, rule] of policy.rules.entries()) {
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+      throw new Error(`Policy rule ${index} must be an object`);
+    }
+    for (const field of ['capability', 'effect', 'enforceability']) {
+      if (typeof rule[field] !== 'string' || rule[field].trim() === '') {
+        throw new Error(`Policy rule ${index} requires ${field}`);
+      }
+    }
+  }
+  return policy;
+}
+
+function summarizeContractPreviewDiff(previousPreview, nextPreview) {
+  const sections = [
+    'spec_snapshot',
+    'runtime_plan',
+    'stage_contracts',
+    'capability_plan',
+    'evidence_contract',
+    'policy_bundle',
+    'checkpoint_plan',
+    'recovery_plan',
+    'context_plan',
+    'trace_plan',
+    'evolution_plan',
+    'dependencies',
+    'gates'
+  ];
+  const sectionDiffs = Object.fromEntries(
+    sections.map((section) => [section, summarizeDiffSection(previousPreview?.[section], nextPreview[section])])
+  );
+  const changedSections = Object.entries(sectionDiffs)
+    .filter(([, value]) => value.changed)
+    .map(([section]) => section);
+  const previousHash = previousPreview?.package_hash ?? null;
+  const nextHash = nextPreview.package_hash;
+  return {
+    schema_version: 1,
+    status: previousPreview ? previousHash === nextHash ? 'unchanged' : 'changed' : 'created',
+    previous_package_hash: previousHash,
+    next_package_hash: nextHash,
+    changed: previousPreview ? previousHash !== nextHash : true,
+    changed_sections: changedSections,
+    sections: sectionDiffs,
+    generated_at: new Date().toISOString()
+  };
+}
+
+function summarizeDiffSection(previousValue, nextValue) {
+  const previousHash = previousValue == null ? null : sha256Hex(previousValue);
+  const nextHash = nextValue == null ? null : sha256Hex(nextValue);
+  return {
+    previous_hash: previousHash,
+    next_hash: nextHash,
+    changed: previousHash !== nextHash,
+    previous_count: countDiffItems(previousValue),
+    next_count: countDiffItems(nextValue)
+  };
+}
+
+function countDiffItems(value) {
+  if (Array.isArray(value)) {
+    return value.length;
+  }
+  if (value && typeof value === 'object') {
+    return Object.keys(value).length;
+  }
+  return value == null ? 0 : 1;
 }
 
 function parseContractRows(value, label, { allowEmpty = false } = {}) {
@@ -1360,8 +1465,10 @@ function renderChanges(changes) {
   target.innerHTML = changes.map((change) => {
     const pkg = change.package_id ? change.package_id + '@' + change.version : '暂无 Package Spec';
     const contract = change.contract ?? {};
-    const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0);
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div><div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+    const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0) + ' · Policy ' + escapeHtml(contract.policy_rule_count ?? 0) + ' · Diff ' + escapeHtml(contract.diff_status ?? 'none');
+    const diffSections = (contract.diff_changed_sections ?? []).map((section) => '<span class="badge ' + className(section) + '">' + escapeHtml(section) + '</span>').join(' ');
+    const diffLine = diffSections ? '<div>' + diffSections + '</div>' : '';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div>' + diffLine + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
   }).join('');
 }
 
@@ -1374,7 +1481,13 @@ function renderContractPreview(preview) {
   const runtime = preview.runtime_plan ?? {};
   const evidence = preview.evidence_contract ?? {};
   const capabilities = preview.capability_plan ?? {};
-  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(preview.package_id) + '@' + escapeHtml(preview.version) + '</div><div class="muted">' + escapeHtml(preview.package_hash) + '</div></div><span class="badge published">已编译</span></div><div class="muted">入口：' + escapeHtml(runtime.entry_stage ?? 'none') + ' · Stage ' + escapeHtml((runtime.stages ?? []).length) + ' · Transition ' + escapeHtml((runtime.transitions ?? []).length) + '</div><div class="muted">Gate ' + escapeHtml((evidence.gates ?? []).length) + ' · Capability ' + escapeHtml(Object.keys(capabilities).length) + '</div></article>';
+  const policy = preview.policy_bundle ?? {};
+  const diff = preview.diff ?? {};
+  const changedSections = (diff.changed_sections ?? []).map((section) => '<span class="badge ' + className(section) + '">' + escapeHtml(section) + '</span>').join(' ');
+  const diffLine = diff.status
+    ? '<div class="muted">PackageLock Diff：' + escapeHtml(diff.status) + ' · changed ' + escapeHtml((diff.changed_sections ?? []).length) + '</div><div>' + changedSections + '</div>'
+    : '';
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(preview.package_id) + '@' + escapeHtml(preview.version) + '</div><div class="muted">' + escapeHtml(preview.package_hash) + '</div></div><span class="badge published">已编译</span></div><div class="muted">入口：' + escapeHtml(runtime.entry_stage ?? 'none') + ' · Stage ' + escapeHtml((runtime.stages ?? []).length) + ' · Transition ' + escapeHtml((runtime.transitions ?? []).length) + '</div><div class="muted">Gate ' + escapeHtml((evidence.gates ?? []).length) + ' · Capability ' + escapeHtml(Object.keys(capabilities).length) + ' · Policy ' + escapeHtml((policy.rules ?? []).length) + '</div>' + diffLine + '</article>';
 }
 
 function renderPackages(packages) {
@@ -1888,6 +2001,7 @@ document.getElementById('contract-form').addEventListener('submit', async (event
     transitions: data.get('transitions'),
     gates: data.get('gates'),
     capability_bindings: data.get('capability_bindings'),
+    policy_json: data.get('policy_json'),
     trace_provider: data.get('trace_provider') || 'manual',
     trace_required: data.get('trace_required') || 'false',
     evolution_types: data.get('evolution_types') || ''

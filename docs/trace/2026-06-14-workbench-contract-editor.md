@@ -36,6 +36,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - 保存前调用 `compilePackage()`，复用 Assembler 的 stage、transition、gate、adapter coverage 校验。
 - 写入 `.harness/changes/{change_id}/contract.preview.json`，保存可追溯的编译预览。
 - Workbench snapshot 的 `changes[]` 新增 contract 摘要：stage、transition、gate、capability 数量。
+- 后续追踪 `docs/trace/2026-06-14-workbench-contract-policy-diff.md` 已补充显式 Policy JSON、`policy_bundle`、`contract.diff.json` 和 section-level PackageLock diff preview。
 
 ## 持久化文件
 
@@ -58,8 +59,14 @@ runtime_plan
 stage_contracts
 capability_plan
 evidence_contract
+policy_bundle
+checkpoint_plan
+recovery_plan
+context_plan
 trace_plan
 evolution_plan
+dependencies
+gates
 ```
 
 ## 验证
@@ -91,5 +98,5 @@ fail 0
 ## 当前边界
 
 - 当前编辑器使用结构化文本行，尚未做可拖拽流程图编辑。
-- 当前 preview 是编译结果摘要，尚未展示完整 PackageLock diff。
-- 当前 policy 默认按 capability binding 生成 allow / allow_observed，可通过后续策略编辑器深化。
+- 当前已在后续追踪中补充 section-level PackageLock diff preview，字段级 JSON patch 展开仍需后续产品化。
+- 当前已在后续追踪中补充显式 Policy JSON 编辑与结构校验，策略模板和规则推荐仍需后续产品化。

@@ -1,5 +1,20 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Contract Editor 契约治理与差异预览
+
+更新时间：2026-06-14
+
+Workbench Contract Editor 已接入显式策略编辑和编译后锁定契约差异预览：
+
+- 表单新增 `Policy JSON`，前端提交 `policy_json`。
+- 服务端校验显式策略必须是对象且包含 `rules[]`。
+- `package.spec.json` 保存用户编辑的 `policy`。
+- `contract.preview.json` 保存编译后的 `policy_bundle`、`checkpoint_plan`、`recovery_plan`、`context_plan`、`dependencies`、`gates` 和 `spec_snapshot`。
+- `contract.diff.json` 保存相对上一版 contract preview 的 section-level PackageLock diff preview。
+- Workbench preview 和 changes 列表展示 Policy 规则数、diff 状态和 changed sections。
+
+当前仍待深化：流程图编辑、策略模板、字段级 diff 展开、发布前审查、Contract Editor 与 Governance / Audit report 联动。
+
 ## 最新记忆：Instance-aware Policy Violation
 
 更新时间：2026-06-14
@@ -13,7 +28,7 @@ Runtime 已把 InstanceLock 冻结边界纳入 policy validation：
 - Violation 会写入 `action.blocked`、`evidence.created` 和 `run.blocked`。
 - Workbench Governance / Audit 汇总 `policy_violations[]`，并在页面显示 `Instance Policy Violations`。
 
-当前仍待深化：Contract Editor policy editor、violation evidence 与 Evidence Detail / Trace Graph / Audit Report 联动、secret profile 外部签名校验。
+当前仍待深化：violation evidence 与 Evidence Detail / Trace Graph / Audit Report 联动、secret profile 外部签名校验。
 
 ## 最新记忆：Context 生命周期控制面
 

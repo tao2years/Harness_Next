@@ -1,5 +1,24 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Contract Editor 契约治理与 PackageLock 差异预览
+
+更新时间：2026-06-14 17:00:00 +08:00
+
+本轮已把 Contract Editor 推进到显式策略编辑与编译后锁定契约差异预览：
+
+- `Policy JSON` 可在 Workbench 中编辑，并编译进 `policy_bundle`。
+- 显式策略会校验对象结构和 `rules[]`。
+- `contract.preview.json` 保存 `spec_snapshot`、Policy、Checkpoint、Recovery、Context、Dependencies 和 Gates 等编译后契约字段。
+- `contract.diff.json` 保存相对上一版预览的 section-level PackageLock diff preview。
+- Workbench preview 和 changes 列表展示 diff 状态和 changed sections。
+
+剩余缺口更新：
+
+- Contract Editor 仍需流程图编辑。
+- Policy 仍需策略模板、规则推荐和更细粒度校验提示。
+- PackageLock diff 仍需字段级展开和发布前审查工作流。
+- Contract Editor 仍需与 Governance / Audit report、Evidence / Trace / Recovery 详情联动。
+
 ## 最新更新：Instance-aware Policy Violation Evidence
 
 更新时间：2026-06-14 16:35:00 +08:00
@@ -113,7 +132,7 @@ Evolution 是经审查的经验提升机制
 |---|---|---|
 | Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
 | Package Registry 仍需远端锚点 provider | 当前签名、ledger 和 audit anchor 是本地文件型治理，组织级不可抵赖仍需远端 append-only provider | 增加 remote audit anchor provider 和外部签名 provider |
-| Workbench Contract Editor 需深化 | 首批结构化 stage、transition、gate、capability binding 和 package preview 已完成；图形化编排、策略编辑和 PackageLock diff 仍需增强 | 增加流程图编辑、policy editor 和 PackageLock diff preview |
+| Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览和 section-level PackageLock diff preview 已完成；图形化编排、策略模板、字段级 diff 和发布前审查仍需增强 | 增加流程图编辑、策略模板、字段级 diff 展开和发布前审查 |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
 | Context Lifecycle 仍需后续动作产品化 | context plan、load、inject 和 freeze 已进入运行事实；distill、unload、promote、drift validation 和 Workbench 展示仍需补齐 | 增加 context distill/unload/promote API、drift validation 和 Workbench Context 面板 |
@@ -130,7 +149,7 @@ Evolution 是经审查的经验提升机制
 1. Governance / Audit：展示 registry audit anchor、package promote/install、Instance 冻结边界、策略快照和审计报告。
 2. Context Lifecycle：补齐 distill、unload、promote API、drift validation 和 Workbench Context 面板。
 3. Policy 与 Instance 边界联动：把 permission、target path、adapter binding 和 secret profile 纳入运行时校验。
-4. Workbench Contract Editor 深化：流程图编辑、policy editor 和 PackageLock diff preview。
+4. Workbench Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 5. 远端 provider：remote audit anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。
 
 ## 5. 当前选择

@@ -3,11 +3,12 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
-3. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
-4. `docs/trace/2026-06-14-workbench-governance-audit.md`
-5. `docs/review/2026-06-14-product-completion-gap-matrix.md`
-6. `docs/design/harness-next-product-architecture.md`
+2. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
+3. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+4. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+5. `docs/trace/2026-06-14-workbench-governance-audit.md`
+6. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+7. `docs/design/harness-next-product-architecture.md`
 
 ## 核心路径
 
@@ -49,6 +50,7 @@
 28. `docs/trace/2026-06-14-workbench-governance-audit.md`
 29. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
 30. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+31. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
