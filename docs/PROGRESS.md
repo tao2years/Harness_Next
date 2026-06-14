@@ -1,5 +1,46 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider JWKS Refresh Findings
+
+更新时间：2026-06-15 00:34:41 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把远程 JWKS refresh 的成功和失败都写入治理事实链，并让 Governance Audit Report 对 missing kid、pin mismatch、HTTP / JSON / fetch failure 生成 finding。
+
+已完成：
+
+- 新增 `.harness/governance/anchor-provider-key-refreshes.jsonl`。
+- 远程 JWKS 每次刷新尝试都会写入 hash-chained refresh ledger。
+- 成功刷新记录 provider、key、public key hash 和 source metadata。
+- 失败刷新记录 provider、key、reason、detail 和脱敏 source metadata。
+- 完整 JWKS URL 不进入 ledger，query token 不落盘。
+- Governance Audit Report 新增 `anchor_provider_key_refreshes`。
+- Governance Audit coverage 新增 refresh 总数、成功数和失败数。
+- Governance Audit finding 新增 `jwks_missing_kid`、`jwks_pin_mismatch`、`jwks_http_error`、`jwks_invalid_response`、`jwks_fetch_failed`、`jwks_refresh_failed`。
+- refresh ledger hash chain 失效时生成 `anchor_provider_key_refresh_log_invalid`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-jwks-refresh-findings.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|missing kid"
+```
+
+下一步优先级：
+
+1. JWKS stale cache / refresh failure recovery policy。
+2. pin policy 与团队规则集联动。
+3. Workbench Provider 管理视图。
+4. X.509 证书链验证。
+5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Provider JWKS Pinning
 
 更新时间：2026-06-15 00:26:02 +08:00
@@ -1380,10 +1421,11 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化 JWKS missing kid finding 和 stale cache finding。
+1. 深化 JWKS stale cache / refresh failure recovery policy。
 2. 深化 pin policy 与团队规则集联动。
-3. 深化 X.509 证书链验证。
-4. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
+3. 深化 Workbench Provider 管理视图。
+4. 深化 X.509 证书链验证。
+5. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 9. 阅读顺序
 
@@ -1395,6 +1437,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-15-provider-jwks-refresh-findings.md`
 7. `docs/trace/2026-06-15-provider-jwks-pinning.md`
 7. `docs/trace/2026-06-15-provider-remote-jwks-refresh.md`
 7. `docs/trace/2026-06-15-provider-jwk-trust-material.md`

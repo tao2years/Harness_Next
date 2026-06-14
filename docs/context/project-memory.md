@@ -1,5 +1,30 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWKS Refresh Findings
+
+更新时间：2026-06-15
+
+远程 JWKS 刷新失败已经进入治理事实链：
+
+- refresh ledger 路径为 `.harness/governance/anchor-provider-key-refreshes.jsonl`。
+- 每次 `trust provider-add --public-key-jwks-url` 都会写入 refresh attempt。
+- 成功事件记录 provider、key、public key hash 和 source metadata。
+- 失败事件记录 reason、detail 和脱敏 source metadata。
+- missing kid 会进入 `jwks_missing_kid` finding。
+- pin mismatch 会进入 `jwks_pin_mismatch` finding。
+- HTTP、JSON、fetch failure 也会进入对应 finding。
+- 完整 JWKS URL 不落盘，query token 不进入 ledger。
+- Governance Audit coverage 会统计 refresh 总数、成功数和失败数。
+
+当前仍待深化：
+
+- JWKS stale cache / refresh failure recovery policy。
+- pin policy 与团队规则集联动。
+- Workbench Provider 管理视图。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider JWKS Pinning
 
 更新时间：2026-06-15

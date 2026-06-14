@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-provider-jwks-refresh-findings.md`
+   Provider JWKS Refresh Findings、refresh ledger、missing kid / pin mismatch finding 和 coverage 记录。
 2. `docs/trace/2026-06-15-provider-jwks-pinning.md`
    Provider JWKS Pinning、远程 JWKS selected key hash pin、错误 pin 阻断和 source pin metadata 记录。
 2. `docs/trace/2026-06-15-provider-remote-jwks-refresh.md`

@@ -1039,9 +1039,33 @@ export async function upsertAnchorProviderTrust({
   const existing = await readJsonFile(trustPath, null);
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
   const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
-  const remoteJwks = publicKeyJwksUrl
-    ? await fetchRemoteJwksMaterial(publicKeyJwksUrl, { keyId, pinHash: publicKeyPinHash, fetchedAt: now })
-    : null;
+  let remoteJwks = null;
+  if (publicKeyJwksUrl) {
+    try {
+      remoteJwks = await fetchRemoteJwksMaterial(publicKeyJwksUrl, { keyId, pinHash: publicKeyPinHash, fetchedAt: now });
+      await recordAnchorProviderKeyRefresh({
+        root,
+        providerId: safeProviderId,
+        keyId,
+        actor,
+        status: 'refreshed',
+        publicKeyHash: sha256Hex(remoteJwks.publicKey),
+        source: remoteJwks.source
+      });
+    } catch (error) {
+      await recordAnchorProviderKeyRefresh({
+        root,
+        providerId: safeProviderId,
+        keyId,
+        actor,
+        status: 'failed',
+        reason: classifyJwksRefreshFailure(error),
+        detail: error.message,
+        source: summarizeJwksEndpoint(publicKeyJwksUrl, { pinHash: publicKeyPinHash })
+      });
+      throw error;
+    }
+  }
   const normalizedPublicKey = remoteJwks?.publicKey ?? (publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null);
   const keyRing = upsertProviderKeyRing({
     existingProvider,
@@ -1368,6 +1392,7 @@ export async function generateGovernanceAuditReport({
   const anchorProviderTrust = await readAnchorProviderTrustBundle(harnessRoot);
   const registry = await collectRegistryAuditReport(harnessRoot, anchorProviderTrust);
   const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProviderTrust);
+  const providerKeyRefreshes = await collectAnchorProviderKeyRefreshAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -1376,7 +1401,7 @@ export async function generateGovernanceAuditReport({
   for (const id of runIds) {
     runs.push(await collectRunAuditReport({ root, runId: id }));
   }
-  const findings = assignAuditFindingIds(summarizeAuditFindings({ registry, reportAnchors, runs }));
+  const findings = assignAuditFindingIds(summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, runs }));
   const generatedAt = new Date().toISOString();
   const body = {
     schema_version: 1,
@@ -1394,10 +1419,11 @@ export async function generateGovernanceAuditReport({
     registry,
     report_anchors: reportAnchors,
     anchor_provider_trust: summarizeAnchorProviderTrustBundle(anchorProviderTrust),
+    anchor_provider_key_refreshes: providerKeyRefreshes,
     instances,
     runs,
     findings,
-    coverage: summarizeAuditReportCoverage({ registry, reportAnchors, instances, runs, findings })
+    coverage: summarizeAuditReportCoverage({ registry, reportAnchors, providerKeyRefreshes, instances, runs, findings })
   };
   const reportHash = sha256Hex(body);
   const report = {
@@ -5569,6 +5595,83 @@ function anchorProviderTrustPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-providers.json');
 }
 
+function anchorProviderKeyRefreshEventsPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-provider-key-refreshes.jsonl');
+}
+
+async function recordAnchorProviderKeyRefresh({
+  root,
+  providerId,
+  keyId = null,
+  actor = 'cli',
+  status,
+  reason = null,
+  detail = null,
+  publicKeyHash = null,
+  source = null
+}) {
+  return appendEvent(anchorProviderKeyRefreshEventsPath(root), {
+    type: 'anchor_provider_key.refresh',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    provider_id: providerId,
+    key_id: keyId ?? null,
+    status,
+    reason,
+    detail,
+    public_key_hash: publicKeyHash,
+    public_key_source: summarizePublicKeySource(source)
+  });
+}
+
+function classifyJwksRefreshFailure(error) {
+  const message = error?.message ?? String(error);
+  if (/JWK not found in JWKS/.test(message)) {
+    return 'jwks_missing_kid';
+  }
+  if (/pin hash mismatch/.test(message)) {
+    return 'jwks_pin_mismatch';
+  }
+  if (/HTTP \d+/.test(message)) {
+    return 'jwks_http_error';
+  }
+  if (/Invalid JWKS JSON|keys array is required/.test(message)) {
+    return 'jwks_invalid_response';
+  }
+  if (/Failed to fetch JWKS/.test(message)) {
+    return 'jwks_fetch_failed';
+  }
+  return 'jwks_refresh_failed';
+}
+
+function summarizeJwksEndpoint(jwksUrl, { pinHash = null } = {}) {
+  try {
+    const url = new URL(jwksUrl);
+    return {
+      kind: 'remote_jwks',
+      endpoint_origin: url.origin,
+      endpoint_hash: sha256Hex({
+        protocol: url.protocol,
+        host: url.host,
+        pathname: url.pathname
+      }),
+      key_count: null,
+      selected_kid: null,
+      pin_hash: pinHash ?? null,
+      fetched_at: new Date().toISOString()
+    };
+  } catch {
+    return {
+      kind: 'remote_jwks',
+      endpoint_origin: null,
+      endpoint_hash: null,
+      key_count: null,
+      selected_kid: null,
+      pin_hash: pinHash ?? null,
+      fetched_at: new Date().toISOString()
+    };
+  }
+}
+
 function normalizeEndpointOrigin(value) {
   const raw = requireNonEmptyString(value, 'anchor provider endpoint origin');
   try {
@@ -6036,6 +6139,51 @@ async function collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProvi
     cryptographic_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.signature_verification_status === 'verified').length,
     trusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'trusted').length,
     untrusted_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.provider_trust?.status === 'untrusted').length
+  };
+}
+
+async function collectAnchorProviderKeyRefreshAuditReport(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-refreshes.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    refresh_count: events.length,
+    refreshed_count: events.filter((event) => event.status === 'refreshed').length,
+    failed_count: events.filter((event) => event.status === 'failed').length,
+    failures: events
+      .filter((event) => event.status === 'failed')
+      .map((event) => ({
+        seq: event.seq,
+        event_hash: event.event_hash,
+        provider_id: event.provider_id ?? null,
+        key_id: event.key_id ?? null,
+        reason: event.reason ?? 'jwks_refresh_failed',
+        detail: event.detail ?? null,
+        public_key_source: summarizePublicKeySource(event.public_key_source ?? null),
+        timestamp: event.timestamp ?? null
+      })),
+    refreshes: events.map((event) => ({
+      seq: event.seq,
+      event_hash: event.event_hash,
+      provider_id: event.provider_id ?? null,
+      key_id: event.key_id ?? null,
+      status: event.status ?? 'unknown',
+      reason: event.reason ?? null,
+      public_key_hash: event.public_key_hash ?? null,
+      public_key_source: summarizePublicKeySource(event.public_key_source ?? null),
+      timestamp: event.timestamp ?? null
+    }))
   };
 }
 
@@ -6849,7 +6997,7 @@ function summarizeEventTypes(events) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function summarizeAuditFindings({ registry, reportAnchors, runs }) {
+function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, runs }) {
   const findings = [];
   if (registry.event_log.status === 'invalid') {
     findings.push({
@@ -6873,6 +7021,34 @@ function summarizeAuditFindings({ registry, reportAnchors, runs }) {
         anchor_id: registry.latest_anchor?.anchor_id ?? null,
         anchored_event_count: registry.latest_anchor?.event_count ?? 0,
         registry_event_count: registry.event_log.event_count
+      }
+    });
+  }
+  if (providerKeyRefreshes?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'anchor_provider_key_refresh.event_log',
+      reason: 'anchor_provider_key_refresh_log_invalid',
+      detail: providerKeyRefreshes.event_log.failures[0]?.message ?? 'Anchor provider key refresh log validation failed',
+      refs: {
+        event_log_path: providerKeyRefreshes.event_log.path ?? null,
+        head_event_hash: providerKeyRefreshes.event_log.head_event_hash ?? null
+      }
+    });
+  }
+  for (const failure of providerKeyRefreshes?.failures ?? []) {
+    findings.push({
+      severity: failure.reason === 'jwks_missing_kid' || failure.reason === 'jwks_pin_mismatch' ? 'error' : 'warning',
+      subject: 'anchor_provider_key_refresh',
+      reason: failure.reason,
+      detail: failure.detail ?? failure.provider_id ?? 'JWKS refresh failed',
+      refs: {
+        provider_id: failure.provider_id ?? null,
+        key_id: failure.key_id ?? null,
+        event_hash: failure.event_hash ?? null,
+        endpoint_origin: failure.public_key_source?.endpoint_origin ?? null,
+        endpoint_hash: failure.public_key_source?.endpoint_hash ?? null,
+        pin_hash: failure.public_key_source?.pin_hash ?? null
       }
     });
   }
@@ -7222,7 +7398,7 @@ function summarizeGovernanceReportAnchor(anchor) {
   };
 }
 
-function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 }, instances, runs, findings }) {
+function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 }, providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 }, instances, runs, findings }) {
   const severityCounts = {
     critical: findings.filter((finding) => finding.severity === 'critical').length,
     error: findings.filter((finding) => finding.severity === 'error').length,
@@ -7246,6 +7422,9 @@ function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count
     report_anchor_receipt_cryptographic_count: reportAnchors.cryptographic_receipt_count ?? 0,
     report_anchor_receipt_trusted_count: reportAnchors.trusted_receipt_count ?? 0,
     report_anchor_receipt_untrusted_count: reportAnchors.untrusted_receipt_count ?? 0,
+    anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
+    anchor_provider_key_refresh_success_count: providerKeyRefreshes.refreshed_count ?? 0,
+    anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,

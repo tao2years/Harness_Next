@@ -1,5 +1,31 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider JWKS Refresh Findings
+
+更新时间：2026-06-15 00:34:41 +08:00
+
+本轮关闭 JWKS refresh failure 可审计性的首批缺口：远程 JWKS 的成功与失败刷新尝试都会写入 hash-chained ledger，并进入 Governance Audit Report。
+
+已完成：
+
+- 新增 provider key refresh ledger。
+- 成功刷新记录 selected key hash 和 source metadata。
+- 失败刷新记录 reason、detail 和脱敏 source metadata。
+- missing kid 进入 `jwks_missing_kid` finding。
+- pin mismatch 进入 `jwks_pin_mismatch` finding。
+- HTTP / JSON / fetch failure 进入对应 finding。
+- Governance Audit coverage 统计 refresh 总数、成功数和失败数。
+- refresh ledger hash chain 失效可被审计发现。
+
+剩余缺口更新：
+
+- JWKS missing kid 和 pin mismatch 的 finding 首批能力已落地。
+- stale cache / refresh failure recovery policy 仍未完成。
+- pin policy 与团队规则集联动仍未完成。
+- Workbench Provider 管理视图仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider JWKS Pinning
 
 更新时间：2026-06-15 00:26:02 +08:00

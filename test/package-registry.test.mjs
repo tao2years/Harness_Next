@@ -1531,8 +1531,73 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
     assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
     assert.equal(auditReport.coverage.registry_anchor_receipt_cryptographic_count, 1);
     assert.equal(auditReport.coverage.registry_anchor_receipt_trusted_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_count, 3);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_success_count, 2);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(report.findings.some((finding) => finding.reason === 'jwks_pin_mismatch'), true);
     assert.equal(report.registry.anchors[0].remote_receipt.signature_verification_status, 'verified');
     assert.equal(report.registry.anchors[0].remote_receipt.provider_trust.key_id, 'remote-jwks-key');
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
+test('package registry audit reports remote JWKS missing kid refresh failures', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-remote-jwks-missing-kid-'));
+  const { publicKey } = generateKeyPairSync('ed25519');
+  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'present-key' };
+  let jwksRequests = 0;
+  let port = null;
+  const remote = createServer((request, response) => {
+    if (request.method === 'GET' && request.url.startsWith('/jwks')) {
+      jwksRequests += 1;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ keys: [publicJwk] }));
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: 'not found' }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await assert.rejects(
+      () =>
+        runCli([
+          'trust',
+          'provider-add',
+          '--root',
+          root,
+          '--provider-id',
+          'missing-kid-provider',
+          '--endpoint-origin',
+          `http://127.0.0.1:${port}`,
+          '--signer',
+          'missing-kid-provider',
+          '--algorithm',
+          'ed25519-remote-receipt',
+          '--key-id',
+          'missing-key',
+          '--public-key-jwks-url',
+          `http://127.0.0.1:${port}/jwks?token=secret-token`,
+          '--actor',
+          'security-admin'
+        ]),
+      /JWK not found in JWKS/
+    );
+    const trustBundleRaw = await readFile(join(root, '.harness', 'governance', 'anchor-provider-key-refreshes.jsonl'), 'utf8');
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'missing-kid-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+
+    assert.equal(jwksRequests, 1);
+    assert.equal(trustBundleRaw.includes('secret-token'), false);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_success_count, 0);
+    assert.equal(auditReport.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(auditReport.coverage.status, 'fail');
+    assert.equal(report.anchor_provider_key_refreshes.event_log.status, 'valid');
+    assert.equal(report.anchor_provider_key_refreshes.failures[0].reason, 'jwks_missing_kid');
+    assert.equal(report.findings.some((finding) => finding.reason === 'jwks_missing_kid'), true);
   } finally {
     await closeHttp(remote);
   }
