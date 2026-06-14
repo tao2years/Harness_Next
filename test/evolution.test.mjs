@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   advanceRun,
+  applyEvolutionDraft,
   compilePackage,
   createInstance,
   extractEvolutionCandidates,
@@ -13,6 +14,7 @@ import {
   promoteEvolutionCandidate,
   recordCommandEvidence,
   reviewEvolutionCandidate,
+  reviewEvolutionDraft,
   startRun,
   validateRunById
 } from '../src/runtime/kernel.mjs';
@@ -251,6 +253,39 @@ test('promoteEvolutionCandidate can create reviewed policy drafts without applyi
   assert.equal(draft.formalization_gate.status, 'pending');
   assert.equal(draft.proposed_policy.finding_reason, 'jwks_pin_mismatch');
   assert.equal(existsSync(join(root, '.harness', 'rules', 'security', `evo-policy-${candidate.candidate_id}.json`)), false);
+
+  await assert.rejects(
+    () => applyEvolutionDraft({ root, candidateId: candidate.candidate_id, draftKind: 'policies' }),
+    /must be accepted before apply/
+  );
+  const draftReview = await reviewEvolutionDraft({
+    root,
+    candidateId: candidate.candidate_id,
+    draftKind: 'policies',
+    decision: 'accept',
+    reviewer: 'policy-board',
+    reason: 'policy draft is ready to formalize'
+  });
+  const applied = await applyEvolutionDraft({
+    root,
+    candidateId: candidate.candidate_id,
+    draftKind: 'policies',
+    actor: 'policy-board'
+  });
+  const formalPolicy = JSON.parse(await readFile(applied.target_path, 'utf8'));
+  const updatedDraft = JSON.parse(await readFile(promotion.draft_path, 'utf8'));
+  const updatedPromotion = JSON.parse(await readFile(join(root, '.harness', 'evo', 'promoted', `${candidate.candidate_id}.json`), 'utf8'));
+
+  assert.equal(draftReview.status, 'accepted');
+  assert.equal(applied.status, 'applied');
+  assert.match(applied.target_path, /rules[\\/]policy[\\/]evolution[\\/]evo-policy-/);
+  assert.equal(formalPolicy.status, 'active');
+  assert.equal(formalPolicy.source_candidate_id, candidate.candidate_id);
+  assert.equal(formalPolicy.finding_reason, 'jwks_pin_mismatch');
+  assert.equal(updatedDraft.status, 'applied');
+  assert.equal(updatedDraft.formalization_gate.status, 'applied');
+  assert.equal(updatedPromotion.formalization_status, 'applied');
+  assert.equal(updatedPromotion.formalized_target_path, applied.target_path);
 });
 
 async function startCompletedRun({ root, runId }) {

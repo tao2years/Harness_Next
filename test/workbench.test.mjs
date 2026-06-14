@@ -243,6 +243,10 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /audit_finding/);
     assert.match(appScript, /api\/evolution\/extract-governance/);
     assert.match(appScript, /evolution-governance-extract-form/);
+    assert.match(appScript, /api\/evolution\/draft-review/);
+    assert.match(appScript, /api\/evolution\/draft-apply/);
+    assert.match(appScript, /evolution-draft-review-form/);
+    assert.match(appScript, /evolution-draft-apply-form/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -2685,6 +2689,28 @@ test('workbench evolution inbox extracts governance audit candidates', async () 
       body: JSON.stringify({ candidate_id: candidate.candidate_id, target: 'policy_drafts' })
     });
     const promotion = await promoteResponse.json();
+    const draftReviewResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/draft-review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        candidate_id: candidate.candidate_id,
+        draft_kind: 'policies',
+        decision: 'accept',
+        reviewer: 'policy-board',
+        reason: 'formalize reviewed policy draft'
+      })
+    });
+    const draftReview = await draftReviewResponse.json();
+    const draftApplyResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/draft-apply`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        candidate_id: candidate.candidate_id,
+        draft_kind: 'policies',
+        actor: 'policy-board'
+      })
+    });
+    const applied = await draftApplyResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
 
     assert.equal(extractResponse.status, 200);
@@ -2695,13 +2721,20 @@ test('workbench evolution inbox extracts governance audit candidates', async () 
     assert.equal(promoteResponse.status, 200);
     assert.equal(promotion.target, 'policy_drafts');
     assert.equal(promotion.draft_kind, 'policies');
+    assert.equal(draftReviewResponse.status, 200);
+    assert.equal(draftReview.status, 'accepted');
+    assert.equal(draftApplyResponse.status, 200);
+    assert.equal(applied.status, 'applied');
+    assert.match(applied.target_path, /rules[\\/]policy[\\/]evolution[\\/]evo-policy-/);
     assert.equal(snapshot.evolution.candidates.length, 1);
     assert.equal(snapshot.evolution.candidates[0].source.kind, 'governance_audit');
     assert.equal(snapshot.evolution.candidates[0].finding_refs.length, 2);
     assert.match(snapshot.evolution.candidates[0].recommendation, /pin policy/);
     assert.equal(snapshot.evolution.promoted[0].target, 'policy_drafts');
     assert.equal(snapshot.evolution.promoted[0].draft_kind, 'policies');
+    assert.equal(snapshot.evolution.promoted[0].formalization_status, 'applied');
     assert.equal(snapshot.evolution.policy_drafts[0].candidate_id, candidate.candidate_id);
+    assert.equal(snapshot.evolution.policy_drafts[0].formalized_target_path, applied.target_path);
   } finally {
     await close(server);
   }

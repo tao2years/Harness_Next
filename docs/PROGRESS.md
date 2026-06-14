@@ -1,5 +1,57 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Evolution Draft Formalization
+
+更新时间：2026-06-15 06:29:07 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Evolution promotion draft 从受审查草案推进到 formalization review / apply，让已批准草案可以变成正式治理文件。
+
+已完成：
+
+- Runtime 新增 `reviewEvolutionDraft()`。
+- Runtime 新增 `applyEvolutionDraft()`。
+- Workbench 新增 `POST /api/evolution/draft-review`。
+- Workbench 新增 `POST /api/evolution/draft-apply`。
+- Workbench Evolution 收件箱新增草案评审和草案应用表单。
+- 未 accepted 的 draft 不能 apply。
+- accepted draft apply 后会写入正式治理文件。
+- rules 正式落点为 `.harness/rules/evolution/{rule_id}.json`。
+- policies 正式落点为 `.harness/rules/policy/evolution/{policy_id}.json`。
+- templates 正式落点为 `.harness/templates/evolution-improvements/{template_id}.json`。
+- apply 后会写入 `formalization.applied.json`。
+- apply 后会回写 promotion record 的 formalization 状态。
+- Workbench snapshot 和 Evolution 列表会展示 formalization 状态和目标路径。
+- review / apply 事件写入 `.harness/evo/events.jsonl`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-evolution-draft-formalization.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/server.mjs
+node --check src/workbench/model.mjs
+node --check test/evolution.test.mjs
+node --check test/workbench.test.mjs
+node --test test/evolution.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "evolution inbox|app shell"
+npm test
+codeagentcli plugin validate .
+git diff --check
+Workbench browser smoke: title=Harness_Next Workbench, draft review/apply forms visible, draft_kind=policies, governance extract form visible
+```
+
+下一步优先级：
+
+1. Workbench 增加 draft detail / diff 预览。
+2. Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+3. 把 formalized policy / rule 纳入 Governance Audit coverage。
+
 ## 最新增量：Evolution Promotion Drafts
 
 更新时间：2026-06-15 06:17:20 +08:00

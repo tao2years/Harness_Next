@@ -20,6 +20,7 @@ import {
   executeRecovery,
   extractEvolutionCandidates,
   extractGovernanceEvolutionCandidates,
+  applyEvolutionDraft,
   anchorGovernanceAuditReport,
   generateGovernanceAuditReport,
   governPromotedContext,
@@ -42,6 +43,7 @@ import {
   recordFileArtifactEvidence,
   recoverRun,
   reviewEvolutionCandidate,
+  reviewEvolutionDraft,
   startRun,
   instantiateTemplate,
   resolveTemplate,
@@ -650,6 +652,44 @@ export function createWorkbenchServer({ root }) {
         );
         return;
       }
+      if (url.pathname === '/api/evolution/draft-review') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await reviewEvolutionDraft({
+            root,
+            candidateId: body.candidate_id,
+            draftKind: body.draft_kind,
+            decision: body.decision,
+            reviewer: body.reviewer ?? 'reviewer',
+            reason: body.reason ?? ''
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/evolution/draft-apply') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await applyEvolutionDraft({
+            root,
+            candidateId: body.candidate_id,
+            draftKind: body.draft_kind,
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
       if (url.pathname === '/api/traces/pull') {
         if (request.method !== 'POST') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -1211,6 +1251,22 @@ tests|command_result|npm test</textarea></label>
           <label>目标<input name="target" autocomplete="off" placeholder="auto"></label>
           <button class="secondary-button" type="submit">提升经验</button>
           <p id="evolution-promote-status" class="muted full" role="status"></p>
+        </form>
+        <form id="evolution-draft-review-form" class="form-grid compact">
+          <label>候选 ID<input name="candidate_id" autocomplete="off" required></label>
+          <label>草案类型<input name="draft_kind" value="policies" autocomplete="off" required></label>
+          <label>决策<input name="decision" value="accept" autocomplete="off" required></label>
+          <label>评审人<input name="reviewer" value="architect" autocomplete="off"></label>
+          <label class="full">理由<input name="reason" value="formalization reviewed" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">评审草案</button>
+          <p id="evolution-draft-review-status" class="muted full" role="status"></p>
+        </form>
+        <form id="evolution-draft-apply-form" class="form-grid compact">
+          <label>候选 ID<input name="candidate_id" autocomplete="off" required></label>
+          <label>草案类型<input name="draft_kind" value="policies" autocomplete="off" required></label>
+          <label>执行人<input name="actor" value="workbench" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">应用草案</button>
+          <p id="evolution-draft-apply-status" class="muted full" role="status"></p>
         </form>
         <div id="evolution" class="stack"></div>
       </div>
@@ -3138,7 +3194,8 @@ function renderEvolution(evolution) {
   }).join('');
   const promoted = inbox.promoted.map((item) => {
     const draft = item.draft_kind ? '<div class="muted">Draft ' + escapeHtml(item.draft_kind) + ' · ' + escapeHtml(item.draft_path ?? '') + '</div>' : '';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div>' + draft + '</div><span class="badge promoted">已提升</span></div></article>';
+    const formalized = item.formalization_status ? '<div class="muted">Formalization ' + escapeHtml(item.formalization_status) + ' · ' + escapeHtml(item.formalized_target_path ?? '') + '</div>' : '';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div>' + draft + formalized + '</div><span class="badge promoted">已提升</span></div></article>';
   }).join('');
   target.innerHTML = candidates + promoted;
 }
@@ -4157,7 +4214,64 @@ document.getElementById('evolution-promote-form').addEventListener('submit', asy
     status.textContent = result.error || '提升失败';
     return;
   }
+  const candidateId = result.candidate_id || payload.candidate_id;
+  if (candidateId) {
+    document.querySelector('#evolution-draft-review-form [name="candidate_id"]').value = candidateId;
+    document.querySelector('#evolution-draft-apply-form [name="candidate_id"]').value = candidateId;
+  }
+  if (result.draft_kind) {
+    document.querySelector('#evolution-draft-review-form [name="draft_kind"]').value = result.draft_kind;
+    document.querySelector('#evolution-draft-apply-form [name="draft_kind"]').value = result.draft_kind;
+  }
   status.textContent = '已提升 ' + result.candidate_id + ' 到 ' + result.target;
+  await load();
+});
+document.getElementById('evolution-draft-review-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evolution-draft-review-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    candidate_id: data.get('candidate_id'),
+    draft_kind: data.get('draft_kind') || 'policies',
+    decision: data.get('decision') || 'accept',
+    reviewer: data.get('reviewer') || 'reviewer',
+    reason: data.get('reason') || ''
+  };
+  status.textContent = '评审中';
+  const response = await fetch('/api/evolution/draft-review', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '评审失败';
+    return;
+  }
+  status.textContent = '已评审草案为 ' + result.status;
+  await load();
+});
+document.getElementById('evolution-draft-apply-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evolution-draft-apply-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    candidate_id: data.get('candidate_id'),
+    draft_kind: data.get('draft_kind') || 'policies',
+    actor: data.get('actor') || 'workbench'
+  };
+  status.textContent = '应用中';
+  const response = await fetch('/api/evolution/draft-apply', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '应用失败';
+    return;
+  }
+  status.textContent = '已应用草案到 ' + result.target_path;
   await load();
 });
 load().catch((error) => {

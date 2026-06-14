@@ -1,5 +1,30 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Evolution Draft Formalization
+
+更新时间：2026-06-15 06:29:07 +08:00
+
+本轮关闭 rule / template / policy draft 只能停留在草案目录、不能经过正式化评审并应用到治理面的缺口：Runtime 现在支持 formalization review / apply，已接受草案可以写成正式治理文件，并保留事件、review、apply record 和 promotion 回写。
+
+已完成：
+
+- Runtime 新增 `reviewEvolutionDraft()`。
+- Runtime 新增 `applyEvolutionDraft()`。
+- Workbench 新增 `POST /api/evolution/draft-review`。
+- Workbench 新增 `POST /api/evolution/draft-apply`。
+- 未 accepted 的 draft 不能 apply。
+- apply 后写入 `formalization.applied.json`。
+- apply 后回写 promotion record formalization 状态。
+- rules / policies / templates 均有正式治理落点。
+- Workbench snapshot 可展示 formalization 状态和目标路径。
+
+剩余缺口更新：
+
+- Evolution draft 已能 formalize 并 apply。
+- Workbench 仍需增加 draft detail / diff 预览。
+- formalized policy / rule 仍需纳入 Governance Audit coverage。
+- Provider identity 仍需扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新更新：Evolution Promotion Drafts
 
 更新时间：2026-06-15 06:17:20 +08:00

@@ -1469,7 +1469,11 @@ function summarizeEvolutionPromotion(promotion) {
     promoted_at: promotion.promoted_at,
     artifact_path: promotion.artifact_path,
     draft_path: promotion.draft_path ?? null,
-    draft_kind: promotion.draft_kind ?? null
+    draft_kind: promotion.draft_kind ?? null,
+    formalization_status: promotion.formalization_status ?? null,
+    formalization_ref: promotion.formalization_ref ?? null,
+    formalized_at: promotion.formalized_at ?? null,
+    formalized_target_path: promotion.formalized_target_path ?? null
   };
 }
 

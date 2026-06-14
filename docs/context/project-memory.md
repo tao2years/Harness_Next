@@ -1,5 +1,32 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Evolution Draft Formalization
+
+更新时间：2026-06-15
+
+Evolution draft 已经支持 formalization review / apply：
+
+- Runtime 入口为 `reviewEvolutionDraft()`。
+- Runtime 入口为 `applyEvolutionDraft()`。
+- Workbench API 为 `POST /api/evolution/draft-review`。
+- Workbench API 为 `POST /api/evolution/draft-apply`。
+- Workbench Evolution 收件箱有草案评审和草案应用表单。
+- `reviewEvolutionDraft()` 写入 `formalization.review.json`。
+- `applyEvolutionDraft()` 要求 `formalization_gate.status = accepted`。
+- apply 后写入 `formalization.applied.json`。
+- apply 后回写 promotion record 的 `formalization_status`、`formalization_ref`、`formalized_at`、`formalized_target_path`。
+- apply 后 Workbench snapshot 可以看到 formalization 状态。
+- rules 落到 `.harness/rules/evolution/{rule_id}.json`。
+- policies 落到 `.harness/rules/policy/evolution/{policy_id}.json`。
+- templates 落到 `.harness/templates/evolution-improvements/{template_id}.json`。
+- review / apply 事件进入 `.harness/evo/events.jsonl`。
+
+当前仍待深化：
+
+- Workbench 增加 draft detail / diff 预览。
+- Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+- formalized policy / rule 纳入 Governance Audit coverage。
+
 ## 最新记忆：Evolution Promotion Drafts
 
 更新时间：2026-06-15

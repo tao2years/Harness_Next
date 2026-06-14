@@ -5131,6 +5131,126 @@ export async function promoteEvolutionCandidate({ root, candidateId, target = nu
   return promotion;
 }
 
+export async function reviewEvolutionDraft({
+  root,
+  candidateId,
+  draftKind,
+  decision,
+  reviewer = 'reviewer',
+  reason = ''
+}) {
+  await initWorkspace({ root });
+  const safeCandidateId = safeIdSegment(candidateId, 'candidate id');
+  const normalizedDraftKind = normalizeEvolutionDraftKind(draftKind);
+  const draftPath = evolutionDraftPath(root, normalizedDraftKind, safeCandidateId);
+  const draft = await readJsonFile(draftPath, null);
+  if (!draft) {
+    throw new Error(`Evolution ${normalizedDraftKind} draft not found: ${safeCandidateId}`);
+  }
+  const normalizedDecision = normalizeEvolutionReviewDecision(decision);
+  const status = normalizedDecision === 'accept' ? 'accepted' : 'rejected';
+  const reviewedAt = new Date().toISOString();
+  const review = {
+    schema_version: 1,
+    review_id: `edr-${sha256Hex({ candidate_id: safeCandidateId, draft_kind: normalizedDraftKind, decision: normalizedDecision, reviewed_at: reviewedAt }).slice(0, 16)}`,
+    candidate_id: safeCandidateId,
+    draft_kind: normalizedDraftKind,
+    decision: normalizedDecision,
+    status,
+    reviewer,
+    reason,
+    reviewed_at: reviewedAt
+  };
+  await writeJsonFile(join(evolutionDraftDir(root, normalizedDraftKind, safeCandidateId), 'formalization.review.json'), review);
+  await writeJsonFile(draftPath, {
+    ...draft,
+    formalization_gate: {
+      ...(draft.formalization_gate ?? {}),
+      status,
+      review_ref: review.review_id,
+      reviewed_by: reviewer,
+      reviewed_at: reviewedAt,
+      reason
+    }
+  });
+  await appendEvent(join(harnessPath(root), 'evo', 'events.jsonl'), {
+    type: 'evolution.draft.reviewed',
+    actor: { actor_id: reviewer, actor_type: 'user' },
+    result: {
+      status,
+      candidate_id: safeCandidateId,
+      draft_kind: normalizedDraftKind,
+      review_id: review.review_id
+    }
+  });
+  return review;
+}
+
+export async function applyEvolutionDraft({
+  root,
+  candidateId,
+  draftKind,
+  actor = 'runtime'
+}) {
+  await initWorkspace({ root });
+  const safeCandidateId = safeIdSegment(candidateId, 'candidate id');
+  const normalizedDraftKind = normalizeEvolutionDraftKind(draftKind);
+  const draftPath = evolutionDraftPath(root, normalizedDraftKind, safeCandidateId);
+  const draft = await readJsonFile(draftPath, null);
+  if (!draft) {
+    throw new Error(`Evolution ${normalizedDraftKind} draft not found: ${safeCandidateId}`);
+  }
+  if (draft.formalization_gate?.status !== 'accepted') {
+    throw new Error(`Evolution ${normalizedDraftKind} draft must be accepted before apply: ${safeCandidateId}`);
+  }
+  const appliedAt = new Date().toISOString();
+  const applied = await writeFormalizedEvolutionDraft({
+    root,
+    draft,
+    draftKind: normalizedDraftKind,
+    candidateId: safeCandidateId,
+    actor,
+    appliedAt
+  });
+  const updatedDraft = {
+    ...draft,
+    status: 'applied',
+    formalization_gate: {
+      ...(draft.formalization_gate ?? {}),
+      status: 'applied',
+      applied_ref: applied.apply_id,
+      applied_at: appliedAt,
+      applied_by: actor,
+      target_path: applied.target_path
+    }
+  };
+  await writeJsonFile(draftPath, updatedDraft);
+  await writeJsonFile(join(evolutionDraftDir(root, normalizedDraftKind, safeCandidateId), 'formalization.applied.json'), applied);
+  const promotionPath = join(harnessPath(root), 'evo', 'promoted', `${safeCandidateId}.json`);
+  const promotion = await readJsonFile(promotionPath, null);
+  if (promotion) {
+    await writeJsonFile(promotionPath, {
+      ...promotion,
+      formalization_status: 'applied',
+      formalization_ref: applied.apply_id,
+      formalized_at: appliedAt,
+      formalized_target_path: applied.target_path
+    });
+  }
+  await appendEvent(join(harnessPath(root), 'evo', 'events.jsonl'), {
+    type: 'evolution.draft.applied',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'applied',
+      candidate_id: safeCandidateId,
+      draft_kind: normalizedDraftKind,
+      apply_id: applied.apply_id,
+      target_path: applied.target_path
+    }
+  });
+  return applied;
+}
+
 export async function listEvidence({ root, runId }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
@@ -5844,6 +5964,25 @@ function evolutionDraftKind(target) {
   throw new Error(`Invalid evolution draft target: ${target}`);
 }
 
+function normalizeEvolutionDraftKind(value) {
+  const normalized = String(value ?? '').trim();
+  if (['rules', 'templates', 'policies'].includes(normalized)) {
+    return normalized;
+  }
+  if (['rule_drafts', 'template_drafts', 'policy_drafts'].includes(normalized)) {
+    return evolutionDraftKind(normalized);
+  }
+  throw new Error(`Invalid evolution draft kind: ${value}`);
+}
+
+function evolutionDraftDir(root, draftKind, candidateId) {
+  return join(harnessPath(root), 'evo', 'drafts', normalizeEvolutionDraftKind(draftKind), safeIdSegment(candidateId, 'candidate id'));
+}
+
+function evolutionDraftPath(root, draftKind, candidateId) {
+  return join(evolutionDraftDir(root, draftKind, candidateId), 'draft.json');
+}
+
 function buildEvolutionDraft({ candidate, draftKind, promotedAt, review }) {
   const base = {
     schema_version: 1,
@@ -5902,6 +6041,137 @@ function buildEvolutionDraft({ candidate, draftKind, promotedAt, review }) {
       suggested_control: candidate.recommendation ?? candidate.summary
     }
   };
+}
+
+async function writeFormalizedEvolutionDraft({
+  root,
+  draft,
+  draftKind,
+  candidateId,
+  actor,
+  appliedAt
+}) {
+  if (draftKind === 'rules') {
+    return writeFormalizedRuleDraft({ root, draft, candidateId, actor, appliedAt });
+  }
+  if (draftKind === 'templates') {
+    return writeFormalizedTemplateDraft({ root, draft, candidateId, actor, appliedAt });
+  }
+  return writeFormalizedPolicyDraft({ root, draft, candidateId, actor, appliedAt });
+}
+
+async function writeFormalizedRuleDraft({ root, draft, candidateId, actor, appliedAt }) {
+  const proposed = draft.proposed_rule ?? {};
+  const ruleId = safeIdSegment(proposed.rule_id ?? `evo-rule-${candidateId}`, 'rule id');
+  const targetPath = join(harnessPath(root), 'rules', 'evolution', `${ruleId}.json`);
+  const markdownPath = join(harnessPath(root), 'rules', 'evolution', `${ruleId}.md`);
+  const body = {
+    schema_version: 1,
+    rule_id: ruleId,
+    status: 'active',
+    source: 'evolution',
+    source_candidate_id: candidateId,
+    intent: proposed.intent ?? draft.recommendation ?? draft.summary,
+    scope: proposed.scope ?? draft.failure?.scope ?? null,
+    reason: proposed.reason ?? draft.failure?.reason ?? null,
+    finding_refs: draft.finding_refs ?? [],
+    evidence_refs: draft.evidence_refs ?? [],
+    review_ref: draft.formalization_gate?.review_ref ?? null,
+    applied_by: actor,
+    applied_at: appliedAt
+  };
+  await writeJsonFile(targetPath, body);
+  await writeTextFile(markdownPath, formalizedEvolutionMarkdown('Rule', body));
+  return formalizedEvolutionApplyRecord({ candidateId, draftKind: 'rules', targetPath, markdownPath, actor, appliedAt, body });
+}
+
+async function writeFormalizedTemplateDraft({ root, draft, candidateId, actor, appliedAt }) {
+  const proposed = draft.proposed_template_update ?? {};
+  const templateId = safeIdSegment(proposed.template_id ?? `evo-template-${candidateId}`, 'template id');
+  const targetPath = join(harnessPath(root), 'templates', 'evolution-improvements', `${templateId}.json`);
+  const markdownPath = join(harnessPath(root), 'templates', 'evolution-improvements', `${templateId}.md`);
+  const body = {
+    schema_version: 1,
+    template_id: templateId,
+    status: 'active',
+    source: 'evolution',
+    source_candidate_id: candidateId,
+    change_type: proposed.change_type ?? 'improvement',
+    suggested_change: proposed.suggested_change ?? draft.recommendation ?? draft.summary,
+    finding_refs: draft.finding_refs ?? [],
+    evidence_refs: draft.evidence_refs ?? [],
+    review_ref: draft.formalization_gate?.review_ref ?? null,
+    applied_by: actor,
+    applied_at: appliedAt
+  };
+  await writeJsonFile(targetPath, body);
+  await writeTextFile(markdownPath, formalizedEvolutionMarkdown('Template Improvement', body));
+  return formalizedEvolutionApplyRecord({ candidateId, draftKind: 'templates', targetPath, markdownPath, actor, appliedAt, body });
+}
+
+async function writeFormalizedPolicyDraft({ root, draft, candidateId, actor, appliedAt }) {
+  const proposed = draft.proposed_policy ?? {};
+  const policyId = safeIdSegment(proposed.policy_id ?? `evo-policy-${candidateId}`, 'policy id');
+  const targetPath = join(harnessPath(root), 'rules', 'policy', 'evolution', `${policyId}.json`);
+  const markdownPath = join(harnessPath(root), 'rules', 'policy', 'evolution', `${policyId}.md`);
+  const body = {
+    schema_version: 1,
+    policy_id: policyId,
+    status: 'active',
+    source: 'evolution',
+    source_candidate_id: candidateId,
+    finding_reason: proposed.finding_reason ?? draft.failure?.reason ?? null,
+    subject: proposed.subject ?? draft.failure?.subject ?? null,
+    scope: proposed.scope ?? draft.failure?.scope ?? null,
+    suggested_control: proposed.suggested_control ?? draft.recommendation ?? draft.summary,
+    finding_refs: draft.finding_refs ?? [],
+    evidence_refs: draft.evidence_refs ?? [],
+    review_ref: draft.formalization_gate?.review_ref ?? null,
+    applied_by: actor,
+    applied_at: appliedAt
+  };
+  await writeJsonFile(targetPath, body);
+  await writeTextFile(markdownPath, formalizedEvolutionMarkdown('Policy', body));
+  return formalizedEvolutionApplyRecord({ candidateId, draftKind: 'policies', targetPath, markdownPath, actor, appliedAt, body });
+}
+
+function formalizedEvolutionApplyRecord({ candidateId, draftKind, targetPath, markdownPath, actor, appliedAt, body }) {
+  const applyHash = sha256Hex({
+    candidate_id: candidateId,
+    draft_kind: draftKind,
+    target_path: targetPath,
+    target_hash: sha256Hex(body)
+  });
+  return {
+    schema_version: 1,
+    apply_id: `eda-${applyHash.slice(0, 16)}`,
+    status: 'applied',
+    candidate_id: candidateId,
+    draft_kind: draftKind,
+    target_path: targetPath,
+    markdown_path: markdownPath,
+    target_hash: sha256Hex(body),
+    applied_by: actor,
+    applied_at: appliedAt
+  };
+}
+
+function formalizedEvolutionMarkdown(label, body) {
+  return [
+    `# ${label}: ${body.rule_id ?? body.policy_id ?? body.template_id}`,
+    '',
+    `Status: ${body.status}`,
+    `Source Candidate: ${body.source_candidate_id}`,
+    `Applied At: ${body.applied_at}`,
+    '',
+    '## Intent',
+    body.intent ?? body.suggested_control ?? body.suggested_change ?? 'none',
+    '',
+    '## Finding References',
+    ...((body.finding_refs ?? []).length > 0
+      ? body.finding_refs.map((finding) => `- ${finding.finding_id ?? 'unknown'} ${finding.reason ?? 'unknown'}`)
+      : ['- none'])
+  ].join('\n') + '\n';
 }
 
 function evolutionPromotionMarkdown({ candidate, review, draftKind = null }) {
