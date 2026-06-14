@@ -184,7 +184,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="audit-report-detail"/);
     assert.match(app, /生成审计报告/);
     assert.match(app, /id="context-lifecycle"/);
+    assert.match(app, /id="context-detail"/);
     assert.match(app, /id="context-action-form"/);
+    assert.match(appScript, /api\/contexts\/detail/);
     assert.match(appScript, /api\/contexts\/distill/);
     assert.match(appScript, /api\/contexts\/unload/);
     assert.match(appScript, /api\/contexts\/promote/);
@@ -197,6 +199,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /Governance Audit Report/);
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderContextLifecycle/);
+    assert.match(appScript, /loadContextDetail/);
+    assert.match(appScript, /renderContextDetail/);
+    assert.match(appScript, /data-context-id/);
     assert.match(appScript, /Instance Policy Violations/);
     assert.match(app, /提交命令 Evidence/);
     assert.match(app, /提交文件 Evidence/);
@@ -243,8 +248,8 @@ test('workbench context lifecycle actions distill unload and promote run context
       package_id: 'workbench-context-actions',
       version: '1.0.0',
       entry_stage: 'design',
-      stages: [{ stage_id: 'design', title: '设计', gates: [], capabilities: [] }],
-      gates: [],
+      stages: [{ stage_id: 'design', title: '设计', gates: ['context-source'], capabilities: [] }],
+      gates: [{ gate_id: 'context-source', required_evidence: [{ kind: 'file_artifact', subject: 'design-context' }] }],
       capability_bindings: [],
       context: {
         items: [
@@ -283,6 +288,65 @@ test('workbench context lifecycle actions distill unload and promote run context
   await listen(server);
   const port = server.address().port;
   try {
+    const validationResponse = await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-workbench-context-actions' })
+    });
+    const validation = await validationResponse.json();
+    const recoveryResponse = await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-workbench-context-actions' })
+    });
+    const recovery = await recoveryResponse.json();
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/file-artifact`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        subject: 'design-context',
+        path: join(root, 'docs', 'design.md')
+      })
+    });
+    const evidence = await evidenceResponse.json();
+    const tracePath = join(root, 'context-trace.jsonl');
+    await writeFile(
+      tracePath,
+      `${JSON.stringify({
+        id: 'context-trace-record-1',
+        session_id: 'session-context-detail',
+        agent: 'codeagentcli',
+        protocol: 'anthropic',
+        timestamp: 1781315070000,
+        request_method: 'POST',
+        request_path: '/v1/messages',
+        request_body: JSON.stringify({ model: 'claude-sonnet-4', context_id: 'design-context' }),
+        response_status: 200,
+        response_body: JSON.stringify({ model: 'claude-sonnet-4', usage: { input_tokens: 11, output_tokens: 5 } }),
+        duration_ms: 64,
+        model: 'claude-sonnet-4',
+        tokens_input: 11,
+        tokens_output: 5,
+        call_kind: 'main_agent',
+        call_label: 'design-context'
+      })}\n`,
+      'utf8'
+    );
+    const importedTrace = await runCli([
+      'trace',
+      'import',
+      '--root',
+      root,
+      '--run-id',
+      'run-workbench-context-actions',
+      '--provider',
+      'ccrt',
+      '--path',
+      tracePath,
+      '--label',
+      'Context detail trace'
+    ]);
     const distillResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/distill`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -366,6 +430,10 @@ test('workbench context lifecycle actions distill unload and promote run context
     const invalidAuditDetailResponse = await fetch(
       `http://127.0.0.1:${port}/api/audit/report/detail?report_id=${encodeURIComponent(auditReport.report_id)}&finding_index=-1`
     );
+    const contextDetailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/contexts/detail?run_id=run-workbench-context-actions&context_id=design-context`
+    );
+    const contextDetail = await contextDetailResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-context.md'), 'utf8');
     const governedMarkdown = await readFile(join(root, '.harness', 'rules', 'preference', 'design-context.md'), 'utf8');
@@ -373,6 +441,13 @@ test('workbench context lifecycle actions distill unload and promote run context
     const item = context.items[0];
 
     assert.equal(distillResponse.status, 200);
+    assert.equal(validationResponse.status, 200);
+    assert.equal(validation.status, 'fail');
+    assert.equal(recoveryResponse.status, 200);
+    assert.equal(recovery.plan.recovery_id, 'recovery-run-workbench-context-actions');
+    assert.equal(evidenceResponse.status, 201);
+    assert.equal(evidence.record.subject, 'design-context');
+    assert.match(importedTrace.trace_id, /^trace-/);
     assert.equal(unloadResponse.status, 200);
     assert.equal(promoteResponse.status, 200);
     assert.equal(passDriftResponse.status, 200);
@@ -382,6 +457,7 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(auditDetailResponse.status, 200);
     assert.equal(selectedAuditDetailResponse.status, 200);
     assert.equal(invalidAuditDetailResponse.status, 400);
+    assert.equal(contextDetailResponse.status, 200);
     assert.equal(distilled.status, 'distilled');
     assert.equal(unloaded.status, 'unloaded');
     assert.equal(promoted.status, 'promoted');
@@ -399,6 +475,12 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(selectedAuditDetail.selected_finding.finding_id, driftFinding.finding_id);
     assert.equal(selectedAuditDetail.related_run.run_id, 'run-workbench-context-actions');
     assert.equal(selectedAuditDetail.related.context.drift_failures.length, 4);
+    assert.equal(contextDetail.context_id, 'design-context');
+    assert.equal(contextDetail.lifecycle_events.some((event) => event.type === 'context.governed'), true);
+    assert.equal(contextDetail.related_evidence[0].evidence_id, evidence.record.evidence_id);
+    assert.equal(contextDetail.related_traces[0].trace_id, importedTrace.trace_id);
+    assert.equal(contextDetail.related_recovery.plan.recovery_id, recovery.plan.recovery_id);
+    assert.equal(contextDetail.audit_findings.some((finding) => finding.finding_id === driftFinding.finding_id), true);
     assert.equal(snapshot.governance.audit.latest_report.status, 'fail');
     assert.equal(snapshot.governance.audit.latest_report.coverage.context_drift_failure_count, 4);
     assert.equal(failDrift.failures.some((failure) => failure.surface === 'promoted_target'), true);

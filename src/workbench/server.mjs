@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
 import {
+  buildContextDetail,
   buildEventDetail,
   buildEvidenceDetail,
   buildGovernanceAuditReportDetail,
@@ -435,6 +436,16 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 200, await buildEvidenceDetail({ root, runId, evidenceId }));
         return;
       }
+      if (url.pathname === '/api/contexts/detail') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const runId = safeSegment(url.searchParams.get('run_id') ?? 'latest', 'run id');
+        const contextId = safeSegment(url.searchParams.get('context_id'), 'context id');
+        sendJson(response, 200, await buildContextDetail({ root, runId, contextId }));
+        return;
+      }
       if (url.pathname === '/api/events/detail') {
         if (request.method !== 'GET') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -754,6 +765,10 @@ tests|command_result|npm test</textarea></label>
           <p id="context-action-status" class="muted full" role="status"></p>
         </form>
         <div id="context-lifecycle" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Context 详情</h2></div>
+        <div id="context-detail" class="stack"></div>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Run 执行记录</h2></div>
@@ -1909,6 +1924,7 @@ function render(snapshot) {
   renderInstances(snapshot.instances);
   renderGovernanceAudit(snapshot.governance?.audit ?? null);
   renderContextLifecycle(snapshot.contexts ?? []);
+  attachContextDetailLinks(snapshot.contexts ?? []);
   renderRuns(snapshot.runs);
   renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
@@ -2183,6 +2199,60 @@ function renderContextLifecycle(contexts) {
     }).join('');
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + ' 路 distilled ' + escapeHtml(group.distilled_count ?? 0) + ' 路 unloaded ' + escapeHtml(group.unloaded_count ?? 0) + ' 路 promoted ' + escapeHtml(group.promoted_count ?? 0) + ' 路 governed ' + escapeHtml(group.governed_count ?? 0) + ' / approved ' + escapeHtml(group.governance_approved_count ?? 0) + ' / rejected ' + escapeHtml(group.governance_rejected_count ?? 0) + ' 路 drift ' + escapeHtml(group.drift_status ?? 'none') + ' / ' + escapeHtml(group.drift_failure_count ?? 0) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
   }).join('');
+}
+
+function attachContextDetailLinks(contexts) {
+  const target = document.getElementById('context-lifecycle');
+  Array.from(target.querySelectorAll('article.item-card')).forEach((card, groupIndex) => {
+    const group = contexts[groupIndex];
+    Array.from(card.querySelectorAll('.stage-list > .stage-node')).forEach((node, itemIndex) => {
+      const item = group?.items?.[itemIndex];
+      if (!group || !item) {
+        return;
+      }
+      node.classList.add('detail-link');
+      node.tabIndex = 0;
+      node.dataset.runId = group.run_id;
+      node.dataset.contextId = item.context_id;
+    });
+  });
+}
+
+async function loadContextDetail(runId, contextId) {
+  const target = document.getElementById('context-detail');
+  target.innerHTML = '<div class="empty">正在加载 Context 详情</div>';
+  const response = await fetch('/api/contexts/detail?run_id=' + encodeURIComponent(runId) + '&context_id=' + encodeURIComponent(contextId));
+  const detail = await response.json();
+  if (!response.ok) {
+    target.innerHTML = '<div class="empty">' + escapeHtml(detail.error ?? 'Context 详情加载失败') + '</div>';
+    return;
+  }
+  renderContextDetail(detail);
+}
+
+function renderContextDetail(detail) {
+  const target = document.getElementById('context-detail');
+  const item = detail.item ?? {};
+  const events = (detail.lifecycle_events ?? []).map((event) => {
+    return '<div class="muted detail-link" tabindex="0" data-run-id="' + escapeHtml(detail.run_id) + '" data-event-hash="' + escapeHtml(event.event_hash) + '">事件 #' + escapeHtml(event.seq) + ' · ' + escapeHtml(event.type) + ' · ' + escapeHtml(event.event_hash) + '</div>';
+  }).join('');
+  const evidence = (detail.related_evidence ?? []).map((record) => {
+    return '<div class="muted detail-link" tabindex="0" data-run-id="' + escapeHtml(detail.run_id) + '" data-evidence-id="' + escapeHtml(record.evidence_id) + '">Evidence ' + escapeHtml(record.evidence_id) + ' · ' + escapeHtml(record.kind) + ' · ' + escapeHtml(record.subject) + '</div>';
+  }).join('');
+  const traces = (detail.related_traces ?? []).map((trace) => {
+    return '<div class="muted detail-link" tabindex="0" data-run-id="' + escapeHtml(detail.run_id) + '" data-trace-id="' + escapeHtml(trace.trace_id) + '">Trace ' + escapeHtml(trace.trace_id) + ' · ' + escapeHtml(trace.provider) + ' · 记录 ' + escapeHtml(trace.stats?.record_count ?? 0) + '</div>';
+  }).join('');
+  const findings = (detail.audit_findings ?? []).map((finding) => {
+    return '<div class="muted detail-link" tabindex="0" data-audit-report-id="' + escapeHtml(detail.audit_report?.report_id ?? 'latest') + '" data-audit-finding-id="' + escapeHtml(finding.finding_id ?? '') + '">审计 ' + escapeHtml(finding.severity) + ' · ' + escapeHtml(finding.reason) + ' · ' + escapeHtml(finding.finding_id ?? finding.index) + '</div>';
+  }).join('');
+  const recoveryPlan = detail.related_recovery?.plan
+    ? '<div class="muted">Recovery ' + escapeHtml(detail.related_recovery.plan.recovery_id) + ' · ' + escapeHtml(detail.related_recovery.plan.failure_code ?? 'unknown') + ' · 动作 ' + escapeHtml((detail.related_recovery.plan.next_actions ?? []).length) + '</div>'
+    : '';
+  const recoveryExecutions = (detail.related_recovery?.executions ?? []).map((execution) => {
+    const actions = (execution.actions ?? []).map((action) => escapeHtml(action.action) + ':' + escapeHtml(action.status ?? 'unknown')).join(', ');
+    return '<div class="muted">Recovery Execution ' + escapeHtml(execution.execution_id) + ' · ' + escapeHtml(execution.status) + ' · ' + actions + '</div>';
+  }).join('');
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(detail.context_id) + '</div><div class="muted">' + escapeHtml(detail.run_id) + ' · ' + escapeHtml(item.source ?? 'unknown') + ' · ' + escapeHtml(item.path ?? item.source_path ?? 'no path') + '</div></div><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status ?? 'unknown') + '</span></div><div class="muted">hash ' + escapeHtml(shortHash(item.context_hash)) + ' · stage ' + escapeHtml((item.stage_refs ?? []).join(', ') || 'all') + '</div><div class="muted">summary ' + escapeHtml(item.summary ?? '') + '</div><div class="muted">drift ' + escapeHtml(item.drift?.status ?? 'none') + ' · governance ' + escapeHtml(item.governance?.decision ?? 'none') + '</div><h3>生命周期事件</h3>' + (events || '<div class="empty">暂无生命周期事件</div>') + '<h3>关联 Evidence</h3>' + (evidence || '<div class="empty">暂无关联 Evidence</div>') + '<h3>关联 Trace</h3>' + (traces || '<div class="empty">暂无关联 Trace</div>') + '<h3>关联 Recovery</h3>' + (recoveryPlan + recoveryExecutions || '<div class="empty">暂无关联 Recovery</div>') + '<h3>关联审计</h3>' + (findings || '<div class="empty">暂无关联审计 finding</div>') + '</article>';
 }
 
 function renderRuns(runs) {
@@ -2532,6 +2602,54 @@ document.getElementById('audit-report-detail').addEventListener('keydown', (even
   const item = event.target.closest('[data-audit-report-id][data-audit-finding-index]');
   if (item) {
     loadAuditReportDetailFromElement(item);
+  }
+});
+document.getElementById('context-lifecycle').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-context-id]');
+  if (item) {
+    loadContextDetail(item.dataset.runId, item.dataset.contextId);
+  }
+});
+document.getElementById('context-lifecycle').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-context-id]');
+  if (item) {
+    loadContextDetail(item.dataset.runId, item.dataset.contextId);
+  }
+});
+document.getElementById('context-detail').addEventListener('click', (event) => {
+  const evidence = event.target.closest('[data-evidence-id]');
+  const trace = event.target.closest('[data-trace-id]');
+  const lifecycleEvent = event.target.closest('[data-event-hash]');
+  const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
+  if (evidence) {
+    loadEvidenceDetail(evidence.dataset.runId, evidence.dataset.evidenceId);
+  } else if (trace) {
+    loadTraceDetail(trace.dataset.runId, trace.dataset.traceId);
+  } else if (lifecycleEvent) {
+    loadEventDetail(lifecycleEvent.dataset.runId, lifecycleEvent.dataset.eventHash);
+  } else if (auditFinding) {
+    loadAuditReportDetailFromElement(auditFinding);
+  }
+});
+document.getElementById('context-detail').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const evidence = event.target.closest('[data-evidence-id]');
+  const trace = event.target.closest('[data-trace-id]');
+  const lifecycleEvent = event.target.closest('[data-event-hash]');
+  const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
+  if (evidence) {
+    loadEvidenceDetail(evidence.dataset.runId, evidence.dataset.evidenceId);
+  } else if (trace) {
+    loadTraceDetail(trace.dataset.runId, trace.dataset.traceId);
+  } else if (lifecycleEvent) {
+    loadEventDetail(lifecycleEvent.dataset.runId, lifecycleEvent.dataset.eventHash);
+  } else if (auditFinding) {
+    loadAuditReportDetailFromElement(auditFinding);
   }
 });
 document.getElementById('evidence').addEventListener('click', (event) => {

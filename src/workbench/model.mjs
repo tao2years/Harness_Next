@@ -142,6 +142,46 @@ export async function buildTraceDetail({ root, runId, traceId }) {
   };
 }
 
+export async function buildContextDetail({ root, runId, contextId }) {
+  const harnessRoot = join(root, '.harness');
+  const runDir = join(harnessRoot, 'runs', runId);
+  const contextGroups = await readContexts(harnessRoot);
+  const group = contextGroups.find((item) => item.run_id === runId);
+  const context = group?.items?.find((item) => item.context_id === contextId);
+  if (!context) {
+    throw new Error(`Context item not found: ${contextId}`);
+  }
+
+  const events = await readRunEvents(runDir);
+  const contextEvents = events.filter((event) => eventMatchesContext(event, context));
+  const evidenceRecords = await listEvidence({ root, runId });
+  const relatedEvidence = evidenceRecords.filter((record) => evidenceMatchesContext(record, context, contextEvents));
+  const traces = await readRunTraceBundles(runDir);
+  const relatedTraceBundles = traces.filter((bundle) => traceBundleMatchesContext(bundle, context, relatedEvidence, contextEvents));
+  const approvals = await readJsonFiles(join(runDir, 'approvals'));
+  const recoveryPlan = await readJsonFile(join(runDir, 'recovery', 'plan.json'), null);
+  const recoveryExecutions = await readJsonFiles(join(runDir, 'recovery', 'executions'));
+  const relatedRecovery = summarizeContextRecovery(recoveryPlan, recoveryExecutions, approvals, context);
+  const auditReport = await readLatestGovernanceAuditReportBody(harnessRoot);
+  const auditFindings = auditReport?.report
+    ? (auditReport.report.findings ?? [])
+      .map((finding, index) => summarizeAuditFinding(finding, index))
+      .filter((finding) => auditFindingMatchesContext(finding, context))
+    : [];
+
+  return {
+    run_id: runId,
+    context_id: contextId,
+    item: context,
+    lifecycle_events: contextEvents.map(summarizeEvent),
+    related_evidence: relatedEvidence.map(summarizeEvidenceRecord),
+    related_traces: relatedTraceBundles.map(summarizeTraceBundle),
+    related_recovery: relatedRecovery,
+    audit_report: auditReport?.report ? summarizeGovernanceAuditReport(auditReport.report, auditReport.path) : null,
+    audit_findings: auditFindings
+  };
+}
+
 export async function buildGovernanceAuditReportDetail({ root, reportId = 'latest', findingIndex = null, findingId = null }) {
   const harnessRoot = join(root, '.harness');
   const reportsDir = join(harnessRoot, 'reports', 'governance-audit');
@@ -533,6 +573,112 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
     finding_count: latest.finding_count ?? latest.coverage?.finding_count ?? 0,
     coverage: latest.coverage ?? {}
   };
+}
+
+async function readLatestGovernanceAuditReportBody(harnessRoot) {
+  const reportsDir = join(harnessRoot, 'reports', 'governance-audit');
+  const latest = await readJsonFile(join(reportsDir, 'latest.json'), null);
+  const reportPath = latest?.report_path ?? null;
+  if (!reportPath) {
+    return null;
+  }
+  const report = await readJsonFile(reportPath, null);
+  return report ? { report, path: reportPath } : null;
+}
+
+function eventMatchesContext(event, context) {
+  return event.type?.startsWith('context.') && event.result?.context_id === context.context_id;
+}
+
+function evidenceMatchesContext(record, context, contextEvents = []) {
+  const refs = contextReferenceValues(context);
+  if (refs.has(record.evidence_id) || refs.has(record.subject)) {
+    return true;
+  }
+  if (contextEvents.some((event) => event.evidence_refs?.includes(record.evidence_id))) {
+    return true;
+  }
+  if (valueMentions(record, context.context_id)) {
+    return true;
+  }
+  return (record.artifact_refs ?? []).some((artifact) =>
+    refs.has(artifact.path) ||
+    refs.has(artifact.source_path) ||
+    refs.has(artifact.target_path) ||
+    refs.has(artifact.hash)
+  );
+}
+
+function traceBundleMatchesContext(bundle, context, relatedEvidence = [], contextEvents = []) {
+  if (contextEvents.some((event) => event.trace_refs?.includes(bundle.trace_id))) {
+    return true;
+  }
+  if (valueMentions(bundle, context.context_id)) {
+    return true;
+  }
+  const evidenceIds = new Set(relatedEvidence.map((record) => record.evidence_id));
+  const correlationIds = new Set(
+    relatedEvidence
+      .map((record) => record.payload?.correlation?.correlation_id)
+      .filter(Boolean)
+  );
+  return (bundle.records ?? []).some((record) =>
+    evidenceIds.has(record.correlation?.evidence_id) ||
+    correlationIds.has(record.correlation?.correlation_id) ||
+    valueMentions(record.correlation, context.context_id)
+  );
+}
+
+function summarizeContextRecovery(plan, executions = [], approvals = [], context) {
+  const hasPlan = Boolean(plan);
+  const matchingPlan = hasPlan && (valueMentions(plan, context.context_id) || context.drift?.status === 'fail');
+  const matchingExecutions = executions.filter((execution) => matchingPlan || valueMentions(execution, context.context_id));
+  if (!matchingPlan && matchingExecutions.length === 0) {
+    return null;
+  }
+  return {
+    plan: matchingPlan ? summarizeRecoveryPlan(plan, approvals) : null,
+    executions: matchingExecutions.map(summarizeRecoveryExecution)
+  };
+}
+
+function auditFindingMatchesContext(finding, context) {
+  const refs = finding.refs ?? {};
+  if (refs.context_id === context.context_id) {
+    return true;
+  }
+  if (Array.isArray(refs.context_ids) && refs.context_ids.includes(context.context_id)) {
+    return true;
+  }
+  return valueMentions(finding, context.context_id);
+}
+
+function contextReferenceValues(context) {
+  return new Set([
+    context.context_id,
+    context.path,
+    context.source_path,
+    context.frozen_path,
+    context.distilled_path,
+    context.unloaded_path,
+    context.promoted_path,
+    context.target_path,
+    context.context_hash
+  ].filter(Boolean));
+}
+
+function valueMentions(value, needle) {
+  if (!needle || value == null) {
+    return false;
+  }
+  if (typeof value === 'string') {
+    return value.includes(needle);
+  }
+  try {
+    return JSON.stringify(value).includes(needle);
+  } catch {
+    return false;
+  }
 }
 
 async function readChanges(harnessRoot) {

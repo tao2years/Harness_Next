@@ -1,5 +1,21 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench Context 详情联动
+
+更新时间：2026-06-14
+
+Context Lifecycle 已经成为事实追溯入口：
+
+- Workbench model 提供 `buildContextDetail()`。
+- Workbench API 提供 `GET /api/contexts/detail?run_id=<run-id>&context_id=<context-id>`。
+- Workbench 页面新增 `Context 详情` 面板。
+- Context Lifecycle item 可点击或按 Enter 加载详情。
+- Context 详情关联 lifecycle events、Evidence、Trace、Recovery 和 Governance Audit finding。
+- Context 详情内的 event、evidence、trace、audit finding 可继续跳转到已有详情面板。
+- 关联规则覆盖 context id、context path、context hash、event refs、artifact refs、trace correlation、recovery plan / execution 和 audit typed refs。
+
+当前仍待深化：Report hash 外部锁定、remote provider 治理输入、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
+
 ## 最新记忆：Contract Review Explainability
 
 更新时间：2026-06-14

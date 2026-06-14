@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Context 详情联动
+
+更新时间：2026-06-14 20:10:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Context Lifecycle 从状态看板推进为事实追溯入口，让 context item 可以联动生命周期事件、Evidence、Trace、Recovery 和 Governance Audit finding。
+
+已完成：
+
+- Workbench model 新增 `buildContextDetail()`。
+- Workbench API 新增 `GET /api/contexts/detail?run_id=<run-id>&context_id=<context-id>`。
+- Workbench 页面新增 `Context 详情` 面板。
+- Context Lifecycle item 支持点击和 Enter 进入详情。
+- Context 详情展示 context 基本信息、hash、stage refs、summary、drift 和 governance 状态。
+- Context 详情展示生命周期事件，并可继续跳转 Event Detail。
+- Context 详情展示相关 Evidence，并可继续跳转 Evidence Detail。
+- Context 详情展示相关 Trace，并可继续跳转 Trace Detail。
+- Context 详情展示相关 Recovery plan / execution 摘要。
+- Context 详情展示最新 Governance Audit Report 中引用该 context 的 finding，并可继续跳转 Governance Audit Report Detail。
+- 测试覆盖 app shell、`/api/contexts/detail`、Context -> Evidence、Context -> Trace、Context -> Recovery、Context -> Audit finding。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-14-workbench-context-detail-linkage.md
+```
+
+下一步优先级：
+1. Report hash 外部 append-only 锁定。
+2. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+3. Contract Editor 图形化编排和策略模板。
+4. Context 聚焦 Trace Graph 与历史审计报告对比。
+
 ## 最新增量：Contract Review Explainability
 
 更新时间：2026-06-14 19:25:00 +08:00
@@ -564,7 +596,7 @@ docs/trace/2026-06-14-instance-scope-freeze.md
 | Workbench UI | 已进入可操作阶段 | 支持中文主文案、Design Studio、Contract Editor、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace、Trace Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
-| Context Lifecycle | 已进入运行事实链 | PackageLock 输出 `context_plan`，Run 启动写入 context plan、context.loaded、context.injected、context.frozen 和 frozen context hash。 |
+| Context Lifecycle | 已满足首批 | PackageLock 输出 `context_plan`，Run 写入 context.loaded、context.injected、context.frozen、context.distilled、context.unloaded、context.promoted、context.drift_validated 和 context.governed；Workbench 支持 Context Detail，并联动 Event / Evidence / Trace / Recovery / Audit finding。 |
 
 ## 5. 当前可用入口
 
@@ -750,12 +782,13 @@ console_errors: []
 41. Workbench Trace record 图谱节点曾可能按 record ref 合并，已改为按 `trace_id + record ref` 形成节点身份。
 42. Package Registry 曾只有本地签名和 registry event ledger，已新增 audit anchor 文件和连续锚点链。
 43. Context Lifecycle 曾停留在设计层，已进入 PackageLock 和 Run event ledger，并生成 frozen context hash。
+44. Context Lifecycle 曾只能展示状态和执行动作，已新增 Context Detail，并联动 Event、Evidence、Trace、Recovery 和 Governance Audit finding。
 44. InstanceLock 曾只冻结 request、environment、actor、approver 和 adapter 摘要，已扩展为 repo/workspace/target/permission/adapter/secret/policy/delivery 的完整运行边界。
 
 ## 8. 下一批执行顺序
 
 1. 深化 Governance / Audit 视图，把 registry audit anchor、package promote/install、Instance 冻结边界和策略快照产品化展示。
-2. 深化 Context Lifecycle 的 distill、unload、promote API 与 Workbench 展示。
+2. 深化 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
 3. 深化 Policy validation 对 Instance 权限、target path、adapter binding 和 secret profile 的执行时校验。
 
 ## 9. 阅读顺序
