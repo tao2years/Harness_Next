@@ -2668,16 +2668,40 @@ test('workbench evolution inbox extracts governance audit candidates', async () 
       body: JSON.stringify({ report_id: 'latest', min_occurrences: 2 })
     });
     const extraction = await extractResponse.json();
+    const candidate = extraction.candidates[0];
+    const reviewResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        candidate_id: candidate.candidate_id,
+        decision: 'accept',
+        reviewer: 'security-architect',
+        reason: 'reviewed for policy draft'
+      })
+    });
+    const promoteResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/promote`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ candidate_id: candidate.candidate_id, target: 'policy_drafts' })
+    });
+    const promotion = await promoteResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
 
     assert.equal(extractResponse.status, 200);
     assert.equal(extraction.candidate_count, 1);
-    assert.equal(extraction.candidates[0].type, 'governance');
-    assert.equal(extraction.candidates[0].failure.reason, 'jwks_pin_mismatch');
+    assert.equal(candidate.type, 'governance');
+    assert.equal(candidate.failure.reason, 'jwks_pin_mismatch');
+    assert.equal(reviewResponse.status, 200);
+    assert.equal(promoteResponse.status, 200);
+    assert.equal(promotion.target, 'policy_drafts');
+    assert.equal(promotion.draft_kind, 'policies');
     assert.equal(snapshot.evolution.candidates.length, 1);
     assert.equal(snapshot.evolution.candidates[0].source.kind, 'governance_audit');
     assert.equal(snapshot.evolution.candidates[0].finding_refs.length, 2);
     assert.match(snapshot.evolution.candidates[0].recommendation, /pin policy/);
+    assert.equal(snapshot.evolution.promoted[0].target, 'policy_drafts');
+    assert.equal(snapshot.evolution.promoted[0].draft_kind, 'policies');
+    assert.equal(snapshot.evolution.policy_drafts[0].candidate_id, candidate.candidate_id);
   } finally {
     await close(server);
   }

@@ -1415,6 +1415,15 @@ async function readEvolution(harnessRoot) {
       .map(summarizeEvolutionPromotion),
     pitfalls: promoted
       .filter((item) => item.target === 'pitfalls')
+      .map(summarizeEvolutionPromotion),
+    rule_drafts: promoted
+      .filter((item) => item.target === 'rule_drafts')
+      .map(summarizeEvolutionPromotion),
+    template_drafts: promoted
+      .filter((item) => item.target === 'template_drafts')
+      .map(summarizeEvolutionPromotion),
+    policy_drafts: promoted
+      .filter((item) => item.target === 'policy_drafts')
       .map(summarizeEvolutionPromotion)
   };
 }
@@ -1458,7 +1467,9 @@ function summarizeEvolutionPromotion(promotion) {
     target: promotion.target,
     status: promotion.status,
     promoted_at: promotion.promoted_at,
-    artifact_path: promotion.artifact_path
+    artifact_path: promotion.artifact_path,
+    draft_path: promotion.draft_path ?? null,
+    draft_kind: promotion.draft_kind ?? null
   };
 }
 

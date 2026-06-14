@@ -177,6 +177,82 @@ test('extractGovernanceEvolutionCandidates creates a governance candidate from r
   assert.match(promotedMarkdown, /af-1 anchor_receipt_online_verification_failed/);
 });
 
+test('promoteEvolutionCandidate can create reviewed policy drafts without applying them', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-evolution-policy-draft-'));
+  const reportPath = join(root, '.harness', 'reports', 'governance-audit', 'gar-policy-draft.json');
+  await writeJsonFile(reportPath, {
+    schema_version: 1,
+    report_type: 'governance_audit',
+    report_id: 'gar-policy-draft',
+    report_hash: 'hash-policy-draft',
+    coverage: { status: 'failed' },
+    scope: { run_id: null, run_count: 0 },
+    findings: [
+      {
+        finding_id: 'af-pin-draft-1',
+        severity: 'critical',
+        subject: 'anchor_provider_key_refresh',
+        reason: 'jwks_pin_mismatch',
+        detail: 'pin mismatch',
+        refs: {
+          provider_id: 'draft-provider',
+          key_id: 'draft-key',
+          endpoint_hash: 'draft-endpoint',
+          pin_hash: 'draft-pin'
+        }
+      },
+      {
+        finding_id: 'af-pin-draft-2',
+        severity: 'critical',
+        subject: 'anchor_provider_key_refresh',
+        reason: 'jwks_pin_mismatch',
+        detail: 'pin mismatch again',
+        refs: {
+          provider_id: 'draft-provider',
+          key_id: 'draft-key',
+          endpoint_hash: 'draft-endpoint',
+          pin_hash: 'draft-pin'
+        }
+      }
+    ]
+  });
+  await writeJsonFile(join(root, '.harness', 'reports', 'governance-audit', 'latest.json'), {
+    schema_version: 1,
+    report_id: 'gar-policy-draft',
+    report_hash: 'hash-policy-draft',
+    report_path: reportPath,
+    status: 'failed',
+    finding_count: 2
+  });
+  const extraction = await extractGovernanceEvolutionCandidates({ root, minOccurrences: 2 });
+  const candidate = extraction.candidates[0];
+  await reviewEvolutionCandidate({
+    root,
+    candidateId: candidate.candidate_id,
+    decision: 'accept',
+    reviewer: 'security-architect',
+    reason: 'promote to policy draft for review'
+  });
+
+  const promotion = await promoteEvolutionCandidate({
+    root,
+    candidateId: candidate.candidate_id,
+    target: 'policy_drafts'
+  });
+  const proposal = await readFile(promotion.artifact_path, 'utf8');
+  const draft = JSON.parse(await readFile(promotion.draft_path, 'utf8'));
+
+  assert.equal(promotion.target, 'policy_drafts');
+  assert.equal(promotion.draft_kind, 'policies');
+  assert.match(promotion.artifact_path, /evo[\\/]drafts[\\/]policies/);
+  assert.match(proposal, /Formalization Gate: pending review before apply/);
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.draft_type, 'policies');
+  assert.equal(draft.formalization_gate.status, 'pending');
+  assert.equal(draft.proposed_policy.finding_reason, 'jwks_pin_mismatch');
+  assert.equal(existsSync(join(root, '.harness', 'rules', 'security', `evo-policy-${candidate.candidate_id}.json`)), false);
+});
+
 async function startCompletedRun({ root, runId }) {
   const compiled = await compilePackage({
     root,

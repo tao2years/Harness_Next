@@ -1,5 +1,53 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Evolution Promotion Drafts
+
+更新时间：2026-06-15 06:17:20 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Evolution candidate 的晋升出口从 `patterns` / `pitfalls` 扩展到受审查的 rule、template、policy 草案，让 Lessons 可以进入正式治理变更前置层。
+
+已完成：
+
+- `promoteEvolutionCandidate()` 新增 `rule_drafts`、`template_drafts`、`policy_drafts` target。
+- 旧 target `patterns` / `pitfalls` 保持兼容。
+- 草案写入 `.harness/evo/drafts/{rules|templates|policies}/{candidate_id}/`。
+- 每个草案目录生成 `proposal.md` 和 `draft.json`。
+- promotion record 新增 `draft_path` 和 `draft_kind`。
+- `draft.json` 保留 source、failure、recommendation、finding refs、evidence refs、review reason 和 formalization gate。
+- `formalization_gate.status = pending`，草案不会自动成为正式规则、模板或策略。
+- Workbench snapshot 新增 `evolution.rule_drafts`、`evolution.template_drafts`、`evolution.policy_drafts`。
+- Workbench Evolution 列表会展示 draft kind 和 draft path。
+- 测试覆盖 governance candidate 晋升到 `policy_drafts`，并验证不会直接写入正式 `.harness/rules`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-evolution-promotion-drafts.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check test/evolution.test.mjs
+node --check test/workbench.test.mjs
+node --test test/evolution.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "evolution inbox|app shell"
+npm test
+codeagentcli plugin validate .
+git diff --check
+Workbench browser smoke: title=Harness_Next Workbench, Evolution section visible, promote target input visible, governance extract form visible
+```
+
+下一步优先级：
+
+1. 给 rule / template / policy draft 增加独立详情视图和 diff 预览。
+2. 增加 draft formalization review / apply 命令，把已批准草案转成正式治理变更。
+3. Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新增量：Governance Evolution Candidates
 
 更新时间：2026-06-15 06:07:03 +08:00

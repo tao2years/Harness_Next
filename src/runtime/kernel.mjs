@@ -5096,12 +5096,18 @@ export async function promoteEvolutionCandidate({ root, candidateId, target = nu
     throw new Error(`Evolution candidate must be accepted before promotion: ${safeCandidateId}`);
   }
   const promotionTarget = target ?? defaultEvolutionPromotionTarget(candidate.type);
-  if (!['patterns', 'pitfalls'].includes(promotionTarget)) {
+  if (!validEvolutionPromotionTargets().includes(promotionTarget)) {
     throw new Error(`Invalid evolution promotion target: ${promotionTarget}`);
   }
   const review = await readJsonFile(join(harnessPath(root), 'evo', 'reviewed', `${safeCandidateId}.json`), null);
   const promotedAt = new Date().toISOString();
-  const artifactPath = join(harnessPath(root), 'evo', promotionTarget, `${safeCandidateId}.md`);
+  const artifact = await writeEvolutionPromotionArtifact({
+    root,
+    candidate,
+    promotionTarget,
+    promotedAt,
+    review
+  });
   const promotion = {
     schema_version: 1,
     promotion_id: `ep-${sha256Hex({ candidate_id: safeCandidateId, target: promotionTarget, promoted_at: promotedAt }).slice(0, 16)}`,
@@ -5110,28 +5116,11 @@ export async function promoteEvolutionCandidate({ root, candidateId, target = nu
     target: promotionTarget,
     status: 'promoted',
     promoted_at: promotedAt,
-    artifact_path: artifactPath,
+    artifact_path: artifact.artifact_path,
+    draft_path: artifact.draft_path ?? null,
+    draft_kind: artifact.draft_kind ?? null,
     review_ref: candidate.review_ref ?? review?.review_id ?? null
   };
-  await writeTextFile(
-    artifactPath,
-    [
-      `# ${candidate.type}: ${candidate.summary}`,
-      '',
-      ...evolutionPromotionSourceLines(candidate),
-      `Reason: ${review?.reason ?? ''}`,
-      '',
-      '## Evidence',
-      ...(candidate.evidence_refs.length > 0
-        ? candidate.evidence_refs.map((evidenceId) => `- ${evidenceId}`)
-        : ['- none']),
-      '',
-      '## Governance Findings',
-      ...((candidate.finding_refs ?? []).length > 0
-        ? candidate.finding_refs.map((finding) => `- ${finding.finding_id ?? 'unknown'} ${finding.reason ?? 'unknown'}`)
-        : ['- none'])
-    ].join('\n') + '\n'
-  );
   await writeJsonFile(join(harnessPath(root), 'evo', 'promoted', `${safeCandidateId}.json`), promotion);
   await writeJsonFile(candidatePath, {
     ...candidate,
@@ -5810,6 +5799,137 @@ function defaultEvolutionPromotionTarget(type) {
     return 'patterns';
   }
   return 'pitfalls';
+}
+
+function validEvolutionPromotionTargets() {
+  return ['patterns', 'pitfalls', 'rule_drafts', 'template_drafts', 'policy_drafts'];
+}
+
+async function writeEvolutionPromotionArtifact({
+  root,
+  candidate,
+  promotionTarget,
+  promotedAt,
+  review
+}) {
+  if (promotionTarget === 'patterns' || promotionTarget === 'pitfalls') {
+    const artifactPath = join(harnessPath(root), 'evo', promotionTarget, `${candidate.candidate_id}.md`);
+    await writeTextFile(artifactPath, evolutionPromotionMarkdown({ candidate, review }));
+    return { artifact_path: artifactPath };
+  }
+  const draftKind = evolutionDraftKind(promotionTarget);
+  const draftDir = join(harnessPath(root), 'evo', 'drafts', draftKind, candidate.candidate_id);
+  const artifactPath = join(draftDir, 'proposal.md');
+  const draftPath = join(draftDir, 'draft.json');
+  const draft = buildEvolutionDraft({ candidate, draftKind, promotedAt, review });
+  await writeTextFile(artifactPath, evolutionPromotionMarkdown({ candidate, review, draftKind }));
+  await writeJsonFile(draftPath, draft);
+  return {
+    artifact_path: artifactPath,
+    draft_path: draftPath,
+    draft_kind: draftKind
+  };
+}
+
+function evolutionDraftKind(target) {
+  if (target === 'rule_drafts') {
+    return 'rules';
+  }
+  if (target === 'template_drafts') {
+    return 'templates';
+  }
+  if (target === 'policy_drafts') {
+    return 'policies';
+  }
+  throw new Error(`Invalid evolution draft target: ${target}`);
+}
+
+function buildEvolutionDraft({ candidate, draftKind, promotedAt, review }) {
+  const base = {
+    schema_version: 1,
+    draft_type: draftKind,
+    status: 'draft',
+    candidate_id: candidate.candidate_id,
+    candidate_type: candidate.type,
+    summary: candidate.summary,
+    source: candidate.source ?? {},
+    failure: candidate.failure ?? null,
+    recommendation: candidate.recommendation ?? null,
+    finding_refs: candidate.finding_refs ?? [],
+    evidence_refs: candidate.evidence_refs ?? [],
+    review_ref: candidate.review_ref ?? review?.review_id ?? null,
+    review_reason: review?.reason ?? '',
+    formalization_gate: {
+      required: true,
+      status: 'pending',
+      required_action: `review_${draftKind}_draft_before_apply`
+    },
+    promoted_at: promotedAt
+  };
+  if (draftKind === 'rules') {
+    return {
+      ...base,
+      proposed_rule: {
+        rule_id: `evo-rule-${candidate.candidate_id}`,
+        status: 'draft',
+        source_candidate_id: candidate.candidate_id,
+        intent: candidate.recommendation ?? candidate.summary,
+        scope: candidate.failure?.scope ?? candidate.source?.finding_scope ?? null,
+        reason: candidate.failure?.reason ?? candidate.source?.finding_reason ?? null
+      }
+    };
+  }
+  if (draftKind === 'templates') {
+    return {
+      ...base,
+      proposed_template_update: {
+        template_id: candidate.source?.package_ref?.package_id ?? null,
+        change_type: candidate.type === 'pattern' ? 'capture_success_pattern' : 'mitigate_repeated_failure',
+        source_candidate_id: candidate.candidate_id,
+        suggested_change: candidate.recommendation ?? candidate.summary
+      }
+    };
+  }
+  return {
+    ...base,
+    proposed_policy: {
+      policy_id: `evo-policy-${candidate.candidate_id}`,
+      status: 'draft',
+      source_candidate_id: candidate.candidate_id,
+      finding_reason: candidate.failure?.reason ?? candidate.source?.finding_reason ?? null,
+      subject: candidate.failure?.subject ?? candidate.source?.finding_subject ?? null,
+      scope: candidate.failure?.scope ?? candidate.source?.finding_scope ?? null,
+      suggested_control: candidate.recommendation ?? candidate.summary
+    }
+  };
+}
+
+function evolutionPromotionMarkdown({ candidate, review, draftKind = null }) {
+  return [
+    `# ${candidate.type}: ${candidate.summary}`,
+    '',
+    ...evolutionPromotionSourceLines(candidate),
+    `Reason: ${review?.reason ?? ''}`,
+    ...(draftKind
+      ? [
+          `Draft Kind: ${draftKind}`,
+          'Formalization Gate: pending review before apply'
+        ]
+      : []),
+    '',
+    '## Recommendation',
+    candidate.recommendation ?? 'none',
+    '',
+    '## Evidence',
+    ...((candidate.evidence_refs ?? []).length > 0
+      ? candidate.evidence_refs.map((evidenceId) => `- ${evidenceId}`)
+      : ['- none']),
+    '',
+    '## Governance Findings',
+    ...((candidate.finding_refs ?? []).length > 0
+      ? candidate.finding_refs.map((finding) => `- ${finding.finding_id ?? 'unknown'} ${finding.reason ?? 'unknown'}`)
+      : ['- none'])
+  ].join('\n') + '\n';
 }
 
 function evolutionPromotionSourceLines(candidate) {

@@ -1,5 +1,27 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Evolution Promotion Drafts
+
+更新时间：2026-06-15
+
+Evolution promotion 已经支持受审查草案：
+
+- `promoteEvolutionCandidate()` 支持 `rule_drafts`、`template_drafts`、`policy_drafts`。
+- 旧 target `patterns` / `pitfalls` 保持兼容。
+- 草案写入 `.harness/evo/drafts/{rules|templates|policies}/{candidate_id}/`。
+- 每个草案目录包含 `proposal.md` 和 `draft.json`。
+- promotion record 暴露 `draft_path` 和 `draft_kind`。
+- Workbench snapshot 暴露 `evolution.rule_drafts`、`evolution.template_drafts`、`evolution.policy_drafts`。
+- Workbench Evolution 列表显示 draft kind 和 draft path。
+- `draft.json` 中有 `formalization_gate.status = pending`。
+- 草案不会自动写入正式 `.harness/rules`，不会自动发布 template，也不会自动修改 package / organization policy。
+
+当前仍待深化：
+
+- 给 rule / template / policy draft 增加详情视图和 diff 预览。
+- 增加 draft formalization review / apply 命令，把已批准草案转成正式治理变更。
+- Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新记忆：Governance Evolution Candidates
 
 更新时间：2026-06-15

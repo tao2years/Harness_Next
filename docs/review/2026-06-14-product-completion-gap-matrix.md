@@ -1,5 +1,28 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Evolution Promotion Drafts
+
+更新时间：2026-06-15 06:17:20 +08:00
+
+本轮关闭 Evolution candidate 只能晋升到 patterns / pitfalls、不能进入 rule / template / policy 变更草案的缺口：Runtime 现在可以把已接受 candidate 晋升为受审查草案，并保留 formalization gate，避免自动污染正式治理面。
+
+已完成：
+
+- `promoteEvolutionCandidate()` 支持 `rule_drafts`、`template_drafts`、`policy_drafts`。
+- 草案写入 `.harness/evo/drafts/{rules|templates|policies}/{candidate_id}/`。
+- 草案包含 `proposal.md` 与 `draft.json`。
+- promotion record 暴露 `draft_path` 和 `draft_kind`。
+- Workbench snapshot 暴露 rule / template / policy draft 分类。
+- Workbench Evolution 列表显示 draft kind 和 draft path。
+- `draft.json` 保留 source、finding refs、evidence refs、review reason 和 `formalization_gate`。
+- 草案不会自动写入正式 rule、template 或 policy。
+
+剩余缺口更新：
+
+- Evolution 已能进入受审查的 rule / template / policy 草案层。
+- 仍需补 draft formalization review / apply，把已批准草案变成正式治理变更。
+- Provider identity 仍需扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新更新：Governance Evolution Candidates
 
 更新时间：2026-06-15 06:07:03 +08:00

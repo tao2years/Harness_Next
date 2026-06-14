@@ -3137,7 +3137,8 @@ function renderEvolution(evolution) {
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(candidate.candidate_id) + '</div><div class="muted">' + escapeHtml(candidate.summary) + '</div></div><span class="badge ' + className(candidate.status) + '">' + escapeHtml(candidate.status) + '</span></div><div class="muted">' + escapeHtml(candidate.type) + ' · ' + escapeHtml(source) + ' · Evidence ' + escapeHtml((candidate.evidence_refs ?? []).length) + '</div></article>';
   }).join('');
   const promoted = inbox.promoted.map((item) => {
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div></div><span class="badge promoted">已提升</span></div></article>';
+    const draft = item.draft_kind ? '<div class="muted">Draft ' + escapeHtml(item.draft_kind) + ' · ' + escapeHtml(item.draft_path ?? '') + '</div>' : '';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div>' + draft + '</div><span class="badge promoted">已提升</span></div></article>';
   }).join('');
   target.innerHTML = candidates + promoted;
 }
