@@ -104,6 +104,15 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, await publishChangeWorkspace({ root, body }));
         return;
       }
+      if (url.pathname === '/api/changes/contract') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await saveChangeContract({ root, body }));
+        return;
+      }
       if (url.pathname === '/api/packages/install') {
         if (request.method !== 'POST') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -390,6 +399,29 @@ function appHtml() {
           <p id="change-publish-status" class="muted full" role="status"></p>
         </form>
         <div id="changes" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>契约编辑器</h2></div>
+        <form id="contract-form" class="form-grid">
+          <label>变更 ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
+          <label>Package ID<input name="package_id" value="harness-change-flow" autocomplete="off" required></label>
+          <label>版本<input name="version" value="1.0.0" autocomplete="off" required></label>
+          <label>入口 Stage<input name="entry_stage" value="design" autocomplete="off" required></label>
+          <label class="full">Stage 契约<textarea name="stages" rows="4" spellcheck="false" required>design|设计|design-doc|
+implementation|实现|tests|bash_command
+validation|验收||</textarea></label>
+          <label class="full">Transition 契约<textarea name="transitions" rows="3" spellcheck="false">design|implementation|design-doc.pass
+implementation|validation|tests.pass</textarea></label>
+          <label class="full">Gate 契约<textarea name="gates" rows="3" spellcheck="false" required>design-doc|file_artifact|design.md
+tests|command_result|npm test</textarea></label>
+          <label class="full">能力绑定<textarea name="capability_bindings" rows="2" spellcheck="false">bash_command|codeagentcli|execute|enforced</textarea></label>
+          <label>Trace Provider<input name="trace_provider" value="ccrt" autocomplete="off"></label>
+          <label>Trace Required<input name="trace_required" value="false" autocomplete="off"></label>
+          <label class="full">Evolution 类型<input name="evolution_types" value="pattern,pitfall" autocomplete="off"></label>
+          <button class="primary-button" type="submit">保存并预览契约</button>
+          <p id="contract-status" class="muted full" role="status"></p>
+        </form>
+        <div id="contract-preview" class="stack"></div>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>发布 Package</h2></div>
@@ -718,6 +750,188 @@ async function publishChangeWorkspace({ root, body }) {
     change_id: changeId,
     packageLockPath: compiled.packageLockPath
   };
+}
+
+async function saveChangeContract({ root, body }) {
+  await initWorkspace({ root });
+  const changeId = safeSegment(body.change_id, 'change id');
+  const changeDir = join(root, '.harness', 'changes', changeId);
+  if (!(await pathExists(changeDir))) {
+    throw new Error(`Change workspace not found: ${changeId}`);
+  }
+  const spec = createContractEditorSpec(body);
+  const compiled = await compilePackage({ root, spec });
+  const preview = {
+    schema_version: 1,
+    status: 'compiled',
+    package_id: compiled.lock.package_id,
+    version: compiled.lock.version,
+    package_hash: compiled.lock.package_hash,
+    spec_hash: compiled.lock.spec_hash,
+    runtime_plan: compiled.lock.runtime_plan,
+    stage_contracts: compiled.lock.stage_contracts,
+    capability_plan: compiled.lock.capability_plan,
+    evidence_contract: compiled.lock.evidence_contract,
+    trace_plan: compiled.lock.trace_plan,
+    evolution_plan: compiled.lock.evolution_plan,
+    generated_at: new Date().toISOString()
+  };
+  await writeJsonFile(join(changeDir, 'package.spec.json'), spec);
+  await writeJsonFile(join(changeDir, 'contract.preview.json'), preview);
+  const metadata = await readJsonFile(join(changeDir, 'change.json'), {});
+  await writeJsonFile(join(changeDir, 'change.json'), {
+    ...metadata,
+    package_id: spec.package_id,
+    version: spec.version,
+    entry_stage: spec.entry_stage,
+    updated_at: new Date().toISOString()
+  });
+  return {
+    status: 'contract_saved',
+    change_id: changeId,
+    spec_path: join(changeDir, 'package.spec.json'),
+    preview_path: join(changeDir, 'contract.preview.json'),
+    packageLockPath: compiled.packageLockPath,
+    preview
+  };
+}
+
+function createContractEditorSpec(body) {
+  const packageId = safeSegment(body.package_id, 'package id');
+  const version = safeSegment(body.version ?? '1.0.0', 'package version');
+  const stages = parseContractStages(body.stages);
+  const entryStage = safeSegment(body.entry_stage ?? stages[0]?.stage_id, 'entry stage');
+  return {
+    schema_version: 1,
+    package_id: packageId,
+    version,
+    entry_stage: entryStage,
+    stages,
+    transitions: parseContractTransitions(body.transitions),
+    gates: parseContractGates(body.gates),
+    capability_bindings: parseCapabilityBindings(body.capability_bindings),
+    policy: parseContractPolicy(body),
+    trace: {
+      provider: stringOrDefault(body.trace_provider, 'manual'),
+      required: parseBoolean(body.trace_required)
+    },
+    evolution: {
+      candidate_types: parseCsv(body.evolution_types)
+    },
+    metadata: {
+      generated_by: 'workbench-contract-editor'
+    }
+  };
+}
+
+function parseContractStages(value) {
+  const rows = parseContractRows(value, 'stages');
+  return rows.map((parts) => {
+    if (parts.length < 1 || parts[0] === '') {
+      throw new Error('Stage contract row requires stage_id');
+    }
+    const stageId = safeSegment(parts[0], 'stage id');
+    return {
+      stage_id: stageId,
+      title: parts[1] || stageId,
+      gates: parseCsv(parts[2]),
+      capabilities: parseCsv(parts[3]),
+      checkpoint: { trigger: 'stage.entered' },
+      recovery: { routes: parseCsv(parts[4], ['collect_required_evidence', 'rerun_validation']) }
+    };
+  });
+}
+
+function parseContractTransitions(value) {
+  return parseContractRows(value, 'transitions', { allowEmpty: true }).map((parts) => {
+    if (parts.length < 2) {
+      throw new Error('Transition contract row requires from and to');
+    }
+    return {
+      from: safeSegment(parts[0], 'transition source stage'),
+      to: safeSegment(parts[1], 'transition target stage'),
+      condition: parts[2] || 'always'
+    };
+  });
+}
+
+function parseContractGates(value) {
+  const byGate = new Map();
+  for (const parts of parseContractRows(value, 'gates')) {
+    if (parts.length < 3) {
+      throw new Error('Gate contract row requires gate_id, evidence kind and subject');
+    }
+    const gateId = safeSegment(parts[0], 'gate id');
+    if (!byGate.has(gateId)) {
+      byGate.set(gateId, {
+        gate_id: gateId,
+        required_evidence: []
+      });
+    }
+    byGate.get(gateId).required_evidence.push({
+      kind: parts[1],
+      subject: parts[2]
+    });
+  }
+  return Array.from(byGate.values());
+}
+
+function parseCapabilityBindings(value) {
+  return parseContractRows(value, 'capability bindings', { allowEmpty: true }).map((parts) => {
+    if (parts.length < 3) {
+      throw new Error('Capability binding row requires capability_id, adapter_id and operation');
+    }
+    return {
+      capability_id: safeSegment(parts[0], 'capability id'),
+      adapter_id: safeSegment(parts[1], 'adapter id'),
+      operation: safeSegment(parts[2], 'adapter operation'),
+      enforceability: parts[3] || 'unsupported'
+    };
+  });
+}
+
+function parseContractPolicy(body) {
+  if (typeof body.policy_json === 'string' && body.policy_json.trim() !== '') {
+    return JSON.parse(body.policy_json);
+  }
+  return {
+    rules: parseCapabilityBindings(body.capability_bindings).map((binding) => ({
+      capability: binding.capability_id,
+      resource_scope: 'repo',
+      effect: binding.enforceability === 'observed' ? 'allow_observed' : 'allow',
+      enforceability: binding.enforceability
+    }))
+  };
+}
+
+function parseContractRows(value, label, { allowEmpty = false } = {}) {
+  const text = typeof value === 'string' ? value : '';
+  const rows = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .map((line) => line.split('|').map((part) => part.trim()));
+  if (!allowEmpty && rows.length === 0) {
+    throw new Error(`Contract ${label} are required`);
+  }
+  return rows;
+}
+
+function parseCsv(value, fallback = []) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return [...fallback];
+  }
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+}
+
+function parseBoolean(value) {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  return String(value ?? '').toLowerCase() === 'true';
 }
 
 function createDesignStudioSpec({ packageId, version, title }) {
@@ -1049,8 +1263,22 @@ function renderChanges(changes) {
   }
   target.innerHTML = changes.map((change) => {
     const pkg = change.package_id ? change.package_id + '@' + change.version : '暂无 Package Spec';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+    const contract = change.contract ?? {};
+    const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0);
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div><div class="muted">' + escapeHtml(change.intent) + '</div></article>';
   }).join('');
+}
+
+function renderContractPreview(preview) {
+  const target = document.getElementById('contract-preview');
+  if (!preview) {
+    target.innerHTML = '';
+    return;
+  }
+  const runtime = preview.runtime_plan ?? {};
+  const evidence = preview.evidence_contract ?? {};
+  const capabilities = preview.capability_plan ?? {};
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(preview.package_id) + '@' + escapeHtml(preview.version) + '</div><div class="muted">' + escapeHtml(preview.package_hash) + '</div></div><span class="badge published">已编译</span></div><div class="muted">入口：' + escapeHtml(runtime.entry_stage ?? 'none') + ' · Stage ' + escapeHtml((runtime.stages ?? []).length) + ' · Transition ' + escapeHtml((runtime.transitions ?? []).length) + '</div><div class="muted">Gate ' + escapeHtml((evidence.gates ?? []).length) + ' · Capability ' + escapeHtml(Object.keys(capabilities).length) + '</div></article>';
 }
 
 function renderPackages(packages) {
@@ -1373,6 +1601,38 @@ document.getElementById('change-publish-form').addEventListener('submit', async 
     return;
   }
   status.textContent = '已发布 ' + result.package_id + '@' + result.version;
+  await load();
+});
+document.getElementById('contract-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('contract-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    change_id: data.get('change_id'),
+    package_id: data.get('package_id'),
+    version: data.get('version') || '1.0.0',
+    entry_stage: data.get('entry_stage') || 'design',
+    stages: data.get('stages'),
+    transitions: data.get('transitions'),
+    gates: data.get('gates'),
+    capability_bindings: data.get('capability_bindings'),
+    trace_provider: data.get('trace_provider') || 'manual',
+    trace_required: data.get('trace_required') || 'false',
+    evolution_types: data.get('evolution_types') || ''
+  };
+  status.textContent = '保存契约中';
+  const response = await fetch('/api/changes/contract', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '契约保存失败';
+    return;
+  }
+  status.textContent = '已保存并编译 ' + result.preview.package_id + '@' + result.preview.version;
+  renderContractPreview(result.preview);
   await load();
 });
 document.getElementById('publish-form').addEventListener('submit', async (event) => {

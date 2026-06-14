@@ -223,6 +223,85 @@ test('workbench design studio publishes a package from a change workspace', asyn
   }
 });
 
+test('workbench contract editor saves structured lifecycle contracts and previews compiled package', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-contract-editor-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-003-contract-flow',
+        title: '契约编辑流程',
+        intent: '用结构化契约定义完整工程生命周期',
+        package_id: 'contract-editor-flow',
+        version: '1.0.0'
+      })
+    });
+
+    const contractResponse = await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-003-contract-flow',
+        package_id: 'contract-editor-flow',
+        version: '1.1.0',
+        entry_stage: 'design',
+        stages: [
+          'design|设计|design-doc|',
+          'implementation|实现|tests|bash_command',
+          'validation|验收||'
+        ].join('\n'),
+        transitions: ['design|implementation|design-doc.pass', 'implementation|validation|tests.pass'].join('\n'),
+        gates: ['design-doc|file_artifact|design.md', 'tests|command_result|npm test'].join('\n'),
+        capability_bindings: 'bash_command|codeagentcli|execute|enforced',
+        trace_provider: 'ccrt',
+        trace_required: false,
+        evolution_types: 'pattern,pitfall'
+      })
+    });
+    const contract = await contractResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const spec = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-003-contract-flow', 'package.spec.json'), 'utf8'));
+    const preview = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-003-contract-flow', 'contract.preview.json'), 'utf8'));
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/changes/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ change_id: 'us-003-contract-flow', channel: 'latest' })
+    });
+    const published = await publishResponse.json();
+
+    assert.equal(contractResponse.status, 200);
+    assert.match(app, /契约编辑器/);
+    assert.match(app, /name="stages"/);
+    assert.match(appScript, /api\/changes\/contract/);
+    assert.equal(contract.status, 'contract_saved');
+    assert.equal(contract.preview.package_id, 'contract-editor-flow');
+    assert.equal(contract.preview.version, '1.1.0');
+    assert.equal(contract.preview.runtime_plan.stages.length, 3);
+    assert.equal(contract.preview.runtime_plan.transitions[0].condition, 'design-doc.pass');
+    assert.equal(contract.preview.evidence_contract.gates.length, 2);
+    assert.equal(contract.preview.capability_plan.bash_command.adapter_id, 'codeagentcli');
+    assert.equal(spec.version, '1.1.0');
+    assert.equal(spec.stages[1].capabilities[0], 'bash_command');
+    assert.equal(spec.trace.provider, 'ccrt');
+    assert.equal(preview.package_hash, contract.preview.package_hash);
+    assert.equal(snapshot.changes[0].contract.stage_count, 3);
+    assert.equal(snapshot.changes[0].contract.transition_count, 2);
+    assert.equal(snapshot.changes[0].contract.gate_count, 2);
+    assert.equal(snapshot.changes[0].contract.capability_count, 1);
+    assert.equal(publishResponse.status, 201);
+    assert.equal(published.package_id, 'contract-editor-flow');
+    assert.equal(published.version, '1.1.0');
+  } finally {
+    await close(server);
+  }
+});
+
 test('workbench design studio protects reserved and existing change workspaces', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-change-safety-'));
   const server = createWorkbenchServer({ root });

@@ -130,6 +130,7 @@ async function readChanges(harnessRoot) {
       package_id: spec?.package_id ?? metadata?.package_id ?? null,
       version: spec?.version ?? metadata?.version ?? null,
       entry_stage: spec?.entry_stage ?? null,
+      contract: summarizeChangeContract(spec),
       spec_status: spec ? 'ready' : 'missing',
       package_status: publication?.status ?? 'draft',
       published_package_hash: publication?.package_hash ?? null,
@@ -138,6 +139,23 @@ async function readChanges(harnessRoot) {
     });
   }
   return changes.sort((a, b) => a.change_id.localeCompare(b.change_id));
+}
+
+function summarizeChangeContract(spec) {
+  if (!spec) {
+    return {
+      stage_count: 0,
+      transition_count: 0,
+      gate_count: 0,
+      capability_count: 0
+    };
+  }
+  return {
+    stage_count: spec.stages?.length ?? 0,
+    transition_count: spec.transitions?.length ?? 0,
+    gate_count: spec.gates?.length ?? 0,
+    capability_count: spec.capability_bindings?.length ?? 0
+  };
 }
 
 async function readEvolution(harnessRoot) {

@@ -44,7 +44,7 @@ Evolution 是经审查的经验提升机制
 | Checkpoint | 已满足首批 | event、package、instance、state hash 锚定测试 |
 | Recovery | 已满足首批 | plan、execute、checkpoint replay、artifact snapshot restore、rerun validation、恢复事件和 artifact restore approval 保护已有；工作区级恢复策略仍需扩展 |
 | Trace | 已满足首批 | ccrt import/pull、Workbench Trace Center、Evidence Detail、Trace Detail、record 级 correlation 已有 |
-| Workbench | 已满足首批 | 中文主文案、Design Studio、Run、Stage Graph、Evidence、Evidence / Trace 点击详情、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace Center 已有；更完整的图谱式 detail 编排仍需增强 |
+| Workbench | 已满足首批 | 中文主文案、Design Studio、Contract Editor、Run、Stage Graph、Evidence、Evidence / Trace 点击详情、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace Center 已有；更完整的图谱式 detail 编排仍需增强 |
 | Package Registry | 已满足首批 | publish/install/rollback/promote/pin/multi-scope/compatibility/signature/dependency graph/policy validation 已有 |
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
@@ -57,7 +57,7 @@ Evolution 是经审查的经验提升机制
 |---|---|---|
 | Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
 | Package Registry 仍需外部锚点 | 当前签名和 ledger 是本地治理，组织级不可抵赖不足 | 增加 external signature provider、remote audit anchor |
-| Workbench 缺完整 Contract Editor | 用户仍无法完整配置和审查业务流程图 | 增加 stage contract editor、transition editor 和 package contract preview |
+| Workbench Contract Editor 需深化 | 首批结构化 stage、transition、gate、capability binding 和 package preview 已完成；图形化编排、策略编辑和 PackageLock diff 仍需增强 | 增加流程图编辑、policy editor 和 PackageLock diff preview |
 | Trace Explorer 仍需交互深化 | API 关联详情、evidence / trace 页面内点击加载和首批只读 Trace 图谱已完成；节点点击、缩放、筛选和展开折叠仍需补齐 | 增加 trace graph 交互联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
 | Context Lifecycle 未产品化 | 长任务上下文治理仍主要停留在设计层 | 增加 context plan、freeze/promote event 和 validation |
@@ -70,9 +70,9 @@ Evolution 是经审查的经验提升机制
 
 优先级按“推动完整控制平面”排序：
 
-1. Workbench Contract Editor：让用户真正配置完整工程流程意图。
-2. Trace Explorer Interaction：让 trace 与 run event、evidence、checkpoint 在页面内联动。
-3. Package Registry 外部签名和远端审计锚点。
+1. Trace Explorer Interaction：让 trace 与 run event、evidence、checkpoint 在页面内联动。
+2. Package Registry 外部签名和远端审计锚点。
+3. Workbench Contract Editor 深化：流程图编辑、policy editor 和 PackageLock diff preview。
 4. Context Lifecycle：把 Load/Inject/Distill/Unload/Freeze/Promote 变成事件和验证规则。
 5. Governance / Audit：组织策略、审计报告、外部锚点。
 
@@ -81,33 +81,33 @@ Evolution 是经审查的经验提升机制
 当前已推进完成：
 
 ```text
-Package Registry 治理深化
+Workbench Contract Editor 首批结构化契约编辑
 ```
 
 原因：
 
-- Package 是 Design / Spec 到 Runtime 的冻结契约。
-- Registry 是成品系统复用、版本、组织治理和安装安全的关键边界。
-- 当前已有基础 Registry，适合在现有测试上继续 TDD。
-- 依赖、签名、promote、多级 scope 和 install event ledger 能直接加强完整控制平面。
+- Workbench 是成品系统入口。
+- Contract Editor 让用户能把工程流程意图落成可编译 Spec。
+- 保存后立即调用 Assembler 校验，避免 Workbench 生成 Runtime 不承认的契约。
+- `contract.preview.json` 给后续审计、diff 和发布提供持久化锚点。
 
 已落地点：
 
 ```text
-package dependencies
-package signature
-install event ledger
-recursive dependency graph
-dependency cycle detection
-dependency graph policy validation
-package promote
-multi-scope resolution
+stage contract editor
+transition editor
+gate contract editor
+capability binding editor
+trace / evolution editor
+package spec writeback
+package contract preview
+workbench snapshot contract summary
 ```
 
 验收命令：
 
 ```powershell
-node --test test\package-registry.test.mjs
+node --test test\workbench.test.mjs --test-name-pattern "contract editor"
 npm test
 codeagentcli plugin validate D:\harness_repos\Harness_Next
 ```

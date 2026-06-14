@@ -154,6 +154,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 
 - Workbench 采用中文主文案，保留 `Spec`、`Package`、`Instance`、`Run`、`Evidence`、`Trace`、`Recovery`、`Adapter` 等核心英文对象名。
 - `设计工作台`：创建 `.harness/changes/{change_id}/`，生成 `package.spec.json`，并通过 `发布变更 Package` 发布 Package。
+- `契约编辑器`：通过 `POST /api/changes/contract` 结构化编辑 stage、transition、gate、capability binding、Trace 和 Evolution 配置，写回 `package.spec.json` 并生成 `contract.preview.json`。
 - Package Registry：发布、安装、版本观察。
 - Run Console：启动、validate、advance、recover、recover execute。
 - Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
