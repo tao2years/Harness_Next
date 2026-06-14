@@ -14,6 +14,7 @@ import {
   publishPackage,
   pullTraceProvider,
   recordAdapterInvocation,
+  recordApprovalDecision,
   recordCommandEvidence,
   recordFileArtifactEvidence,
   recoverRun,
@@ -164,6 +165,26 @@ export function createWorkbenchServer({ root }) {
           ? await executeRecovery({ root, runId: body.run_id ?? 'latest' })
           : await recoverRun({ root, runId: body.run_id ?? 'latest' });
         sendJson(response, 200, result);
+        return;
+      }
+      if (url.pathname === '/api/approvals/decide') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await recordApprovalDecision({
+            root,
+            runId: body.run_id ?? 'latest',
+            approvalId: body.approval_id,
+            decision: body.decision,
+            approver: body.approver ?? 'reviewer',
+            reason: body.reason ?? ''
+          })
+        );
         return;
       }
       if (url.pathname === '/api/evolution/extract') {
@@ -337,44 +358,44 @@ function appHtml() {
     <div class="brand-mark" aria-hidden="true">HN</div>
     <div>
       <h1>Harness_Next Workbench</h1>
-      <p id="workspace-root">Loading workspace</p>
+      <p id="workspace-root">正在加载工作区</p>
     </div>
     <button id="refresh" class="icon-button" type="button" title="刷新数据" aria-label="刷新数据">↻</button>
   </header>
 
   <main class="layout">
     <section class="summary-band" aria-label="运行总览">
-      <div class="metric"><span id="package-count">0</span><small>Packages</small></div>
-      <div class="metric"><span id="instance-count">0</span><small>Instances</small></div>
-      <div class="metric"><span id="run-count">0</span><small>Runs</small></div>
-      <div class="metric"><span id="latest-run">none</span><small>Latest Run</small></div>
+      <div class="metric"><span id="package-count">0</span><small>Package 包</small></div>
+      <div class="metric"><span id="instance-count">0</span><small>Instance 实例</small></div>
+      <div class="metric"><span id="run-count">0</span><small>Run 执行</small></div>
+      <div class="metric"><span id="latest-run">none</span><small>最新 Run</small></div>
     </section>
 
     <section class="grid">
       <div class="panel wide">
-        <div class="panel-title"><h2>Design Studio</h2></div>
+        <div class="panel-title"><h2>设计工作台</h2></div>
         <form id="change-form" class="form-grid">
-          <label>Change ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
+          <label>变更 ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
           <label>Package ID<input name="package_id" value="harness-change-flow" autocomplete="off" required></label>
-          <label>Version<input name="version" value="1.0.0" autocomplete="off"></label>
-          <label>Title<input name="title" value="Harness lifecycle change" autocomplete="off" required></label>
-          <label class="full">Intent<textarea name="intent" rows="4" spellcheck="false" required>把工程流程意图沉淀成 Harness Package，并进入 Runtime 验收闭环。</textarea></label>
-          <button class="primary-button" type="submit">Create Change</button>
+          <label>版本<input name="version" value="1.0.0" autocomplete="off"></label>
+          <label>标题<input name="title" value="Harness 生命周期变更" autocomplete="off" required></label>
+          <label class="full">意图<textarea name="intent" rows="4" spellcheck="false" required>把工程流程意图沉淀成 Harness Package，并进入 Runtime 验收闭环。</textarea></label>
+          <button class="primary-button" type="submit">创建变更</button>
           <p id="change-status" class="muted full" role="status"></p>
         </form>
         <form id="change-publish-form" class="form-grid compact">
-          <label>Change ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
-          <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
-          <button class="secondary-button" type="submit">Publish Change Package</button>
+          <label>变更 ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
+          <label>发布通道<input name="channel" value="latest" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">发布变更 Package</button>
           <p id="change-publish-status" class="muted full" role="status"></p>
         </form>
         <div id="changes" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Publish Package</h2></div>
+        <div class="panel-title"><h2>发布 Package</h2></div>
         <form id="publish-form" class="form-grid">
-          <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
-          <label>Source<input name="source" value="workbench" autocomplete="off"></label>
+          <label>发布通道<input name="channel" value="latest" autocomplete="off"></label>
+          <label>来源<input name="source" value="workbench" autocomplete="off"></label>
           <label class="full">Spec JSON<textarea name="spec_json" rows="8" spellcheck="false" required>{
   "package_id": "workbench-publish",
   "version": "1.0.0",
@@ -390,152 +411,168 @@ function appHtml() {
     }
   ]
 }</textarea></label>
-          <button class="primary-button" type="submit">Publish</button>
+          <button class="primary-button" type="submit">发布</button>
           <p id="publish-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Install Package</h2></div>
+        <div class="panel-title"><h2>安装 Package</h2></div>
         <form id="install-form" class="form-grid">
           <label>Package ID<input name="package_id" autocomplete="off" required></label>
-          <label>Version<input name="version" value="latest" autocomplete="off"></label>
-          <label>Scope<input name="scope" value="project" autocomplete="off"></label>
+          <label>版本<input name="version" value="latest" autocomplete="off"></label>
+          <label>作用域<input name="scope" value="project" autocomplete="off"></label>
           <label>Runtime Schema<input name="runtime_schema_version" value="1" inputmode="numeric"></label>
-          <label class="full">Request<input name="request" value="Workbench package install" autocomplete="off"></label>
-          <button class="primary-button" type="submit">Install</button>
+          <label class="full">请求说明<input name="request" value="Workbench package install" autocomplete="off"></label>
+          <button class="primary-button" type="submit">安装</button>
           <p id="install-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Start Run</h2></div>
+        <div class="panel-title"><h2>启动 Run</h2></div>
         <form id="run-form" class="form-grid">
           <label>Instance ID<input name="instance_id" autocomplete="off" required></label>
           <label>Run ID<input name="run_id" autocomplete="off" placeholder="auto"></label>
-          <label class="full">Request<input name="request" value="Workbench run" autocomplete="off"></label>
-          <button class="primary-button" type="submit">Start</button>
+          <label class="full">请求说明<input name="request" value="Workbench run" autocomplete="off"></label>
+          <button class="primary-button" type="submit">启动</button>
           <p id="run-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Run Actions</h2></div>
+        <div class="panel-title"><h2>Run 操作</h2></div>
         <form id="run-actions-form" class="form-grid">
           <label class="full">Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
-          <button class="primary-button" name="action" value="validate" type="submit">Validate</button>
-          <button class="secondary-button" name="action" value="advance" type="submit">Advance</button>
-          <button class="secondary-button" name="action" value="recover" type="submit">Recover</button>
-          <button class="secondary-button" name="action" value="recover-execute" type="submit">Recover Execute</button>
+          <button class="primary-button" name="action" value="validate" type="submit">校验</button>
+          <button class="secondary-button" name="action" value="advance" type="submit">推进</button>
+          <button class="secondary-button" name="action" value="recover" type="submit">生成恢复计划</button>
+          <button class="secondary-button" name="action" value="recover-execute" type="submit">执行恢复</button>
           <p id="run-action-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Submit Evidence</h2></div>
+        <div class="panel-title"><h2>审批决策</h2></div>
+        <form id="approval-decision-form" class="form-grid">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Approval ID<input name="approval_id" autocomplete="off" required></label>
+          <label>决策<input name="decision" value="approve" autocomplete="off" required></label>
+          <label>审批人<input name="approver" value="reviewer" autocomplete="off" required></label>
+          <label class="full">理由<input name="reason" value="Workbench 审批通过" autocomplete="off"></label>
+          <button class="primary-button" type="submit">记录决策</button>
+          <p id="approval-decision-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>提交命令 Evidence</h2></div>
         <form id="evidence-form" class="form-grid">
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
-          <label>Subject<input name="subject" value="npm test" autocomplete="off" required></label>
-          <label>Exit Code<input name="exit_code" value="0" inputmode="numeric" required></label>
+          <label>主题<input name="subject" value="npm test" autocomplete="off" required></label>
+          <label>退出码<input name="exit_code" value="0" inputmode="numeric" required></label>
           <label class="full">Stdout<input name="stdout" value="" autocomplete="off"></label>
           <label class="full">Stderr<input name="stderr" value="" autocomplete="off"></label>
-          <button class="primary-button" type="submit">Submit</button>
+          <button class="primary-button" type="submit">提交</button>
           <p id="evidence-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Submit File Evidence</h2></div>
+        <div class="panel-title"><h2>提交文件 Evidence</h2></div>
         <form id="file-evidence-form" class="form-grid">
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
-          <label>Subject<input name="subject" value="design.md" autocomplete="off" required></label>
-          <label class="full">Artifact Path<input name="artifact_path" value="design.md" autocomplete="off" required></label>
-          <button class="primary-button" type="submit">Submit File</button>
+          <label>主题<input name="subject" value="design.md" autocomplete="off" required></label>
+          <label class="full">产物路径<input name="artifact_path" value="design.md" autocomplete="off" required></label>
+          <button class="primary-button" type="submit">提交文件</button>
           <p id="file-evidence-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Package Registry</h2></div>
+        <div class="panel-title"><h2>Package 注册表</h2></div>
         <div id="packages" class="stack"></div>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Adapter Registry</h2></div>
+        <div class="panel-title"><h2>Adapter 注册表</h2></div>
         <form id="adapter-invoke-form" class="form-grid compact">
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
           <label>Adapter ID<input name="adapter_id" value="ci" autocomplete="off" required></label>
-          <label>Operation<input name="operation" value="run_check" autocomplete="off" required></label>
-          <label>Capability<input name="capability" value="ci.run_check" autocomplete="off" required></label>
-          <label>Subject<input name="subject" value="ci check" autocomplete="off" required></label>
-          <label>Status<input name="status" value="success" autocomplete="off" required></label>
-          <label class="full checkbox-row"><input name="execute_adapter" type="checkbox"> Execute Adapter</label>
+          <label>操作<input name="operation" value="run_check" autocomplete="off" required></label>
+          <label>能力<input name="capability" value="ci.run_check" autocomplete="off" required></label>
+          <label>主题<input name="subject" value="ci check" autocomplete="off" required></label>
+          <label>状态<input name="status" value="success" autocomplete="off" required></label>
+          <label class="full checkbox-row"><input name="execute_adapter" type="checkbox"> 执行 Adapter</label>
           <label class="full">Input JSON<textarea name="input_json" rows="3" spellcheck="false">{}</textarea></label>
           <label class="full">Output JSON<textarea name="output_json" rows="3" spellcheck="false">{}</textarea></label>
-          <button class="primary-button" type="submit">Invoke Adapter</button>
+          <button class="primary-button" type="submit">调用 Adapter</button>
           <p id="adapter-invoke-status" class="muted full" role="status"></p>
         </form>
         <div id="adapters" class="stack"></div>
       </div>
       <div class="panel">
-        <div class="panel-title"><h2>Instances</h2></div>
+        <div class="panel-title"><h2>Instance 实例</h2></div>
         <div id="instances" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Runs</h2></div>
+        <div class="panel-title"><h2>Run 执行记录</h2></div>
         <div id="runs" class="run-table"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Stage Graph</h2></div>
+        <div class="panel-title"><h2>Stage 图谱</h2></div>
         <div id="stage-graphs" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Evidence Browser</h2></div>
+        <div class="panel-title"><h2>Evidence 浏览器</h2></div>
         <div id="evidence" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Evidence Detail</h2></div>
+        <div class="panel-title"><h2>Evidence 详情</h2></div>
         <div id="evidence-detail" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Recovery Center</h2></div>
+        <div class="panel-title"><h2>Recovery 恢复中心</h2></div>
         <div id="recovery" class="stack" data-actions="replay_checkpoint_state restore_artifact_snapshots"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Evolution Inbox</h2></div>
+        <div class="panel-title"><h2>Evolution 收件箱</h2></div>
         <form id="evolution-extract-form" class="form-grid compact">
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
-          <button class="primary-button" type="submit">Extract Lessons</button>
+          <button class="primary-button" type="submit">提取经验</button>
           <p id="evolution-extract-status" class="muted full" role="status"></p>
         </form>
         <form id="evolution-review-form" class="form-grid compact">
-          <label>Candidate ID<input name="candidate_id" autocomplete="off" required></label>
-          <label>Decision<input name="decision" value="accept" autocomplete="off" required></label>
-          <label>Reviewer<input name="reviewer" value="architect" autocomplete="off"></label>
-          <label>Reason<input name="reason" value="reviewed for promotion" autocomplete="off"></label>
-          <button class="secondary-button" type="submit">Review Candidate</button>
+          <label>候选 ID<input name="candidate_id" autocomplete="off" required></label>
+          <label>决策<input name="decision" value="accept" autocomplete="off" required></label>
+          <label>评审人<input name="reviewer" value="architect" autocomplete="off"></label>
+          <label>理由<input name="reason" value="reviewed for promotion" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">评审候选</button>
           <p id="evolution-review-status" class="muted full" role="status"></p>
         </form>
         <form id="evolution-promote-form" class="form-grid compact">
-          <label>Candidate ID<input name="candidate_id" autocomplete="off" required></label>
-          <label>Target<input name="target" autocomplete="off" placeholder="auto"></label>
-          <button class="secondary-button" type="submit">Promote Lesson</button>
+          <label>候选 ID<input name="candidate_id" autocomplete="off" required></label>
+          <label>目标<input name="target" autocomplete="off" placeholder="auto"></label>
+          <button class="secondary-button" type="submit">提升经验</button>
           <p id="evolution-promote-status" class="muted full" role="status"></p>
         </form>
         <div id="evolution" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Trace Center</h2></div>
+        <div class="panel-title"><h2>Trace 中心</h2></div>
         <form id="trace-pull-form" class="form-grid compact">
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
           <label>Provider<input name="provider" value="ccrt" autocomplete="off" required></label>
-          <label>Source<input name="from" value="rest" autocomplete="off" required></label>
+          <label>来源<input name="from" value="rest" autocomplete="off" required></label>
           <label>Base URL<input name="base_url" value="http://127.0.0.1:3001" autocomplete="off"></label>
           <label class="full">SQLite DB Path<input name="db_path" autocomplete="off"></label>
           <label>Session ID<input name="session_id" autocomplete="off"></label>
           <label>Trace ID<input name="trace_id" autocomplete="off"></label>
-          <label>Limit<input name="limit" value="200" inputmode="numeric"></label>
-          <label class="full">Label<input name="label" value="Workbench trace pull" autocomplete="off"></label>
-          <button class="primary-button" type="submit">Pull Trace</button>
+          <label>数量上限<input name="limit" value="200" inputmode="numeric"></label>
+          <label class="full">标签<input name="label" value="Workbench trace pull" autocomplete="off"></label>
+          <button class="primary-button" type="submit">拉取 Trace</button>
           <p id="trace-pull-status" class="muted full" role="status"></p>
         </form>
         <div id="traces" class="stack"></div>
       </div>
       <div class="panel wide">
-        <div class="panel-title"><h2>Trace Detail</h2></div>
+        <div class="panel-title"><h2>Trace 图谱</h2></div>
+        <div id="trace-graphs" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Trace 详情</h2></div>
         <div id="trace-detail" class="stack"></div>
       </div>
     </section>
@@ -911,6 +948,15 @@ h2 { font-size: 15px; letter-spacing: 0; }
   display: grid;
   gap: 8px;
 }
+.detail-link {
+  cursor: pointer;
+}
+.detail-link:hover,
+.detail-link:focus {
+  border-color: #9bb2dc;
+  box-shadow: 0 0 0 3px rgba(57, 101, 167, 0.12);
+  outline: none;
+}
 .item-head { display: flex; justify-content: space-between; gap: 10px; }
 .item-title { font-weight: 700; overflow-wrap: anywhere; }
 .muted { color: var(--muted); overflow-wrap: anywhere; }
@@ -990,6 +1036,7 @@ function render(snapshot) {
   renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
   renderTraces(snapshot.traces);
+  renderTraceGraphs(snapshot.trace_graphs ?? []);
   renderRecovery(snapshot.recovery);
   renderEvolution(snapshot.evolution);
 }
@@ -997,31 +1044,31 @@ function render(snapshot) {
 function renderChanges(changes) {
   const target = document.getElementById('changes');
   if (changes.length === 0) {
-    target.innerHTML = '<div class="empty">No changes designed</div>';
+    target.innerHTML = '<div class="empty">暂无设计变更</div>';
     return;
   }
   target.innerHTML = changes.map((change) => {
-    const pkg = change.package_id ? change.package_id + '@' + change.version : 'no package spec';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+    const pkg = change.package_id ? change.package_id + '@' + change.version : '暂无 Package Spec';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + escapeHtml(change.intent) + '</div></article>';
   }).join('');
 }
 
 function renderPackages(packages) {
   const target = document.getElementById('packages');
   if (packages.length === 0) {
-    target.innerHTML = '<div class="empty">No packages published</div>';
+    target.innerHTML = '<div class="empty">暂无已发布 Package</div>';
     return;
   }
   target.innerHTML = packages.map((pkg) => {
     const versions = pkg.versions.map((version) => '<span class="badge ' + className(version.status) + '">' + escapeHtml(version.version) + ' ' + escapeHtml(version.status) + '</span>').join(' ');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(pkg.package_id) + '</div><div class="muted">latest: ' + escapeHtml(pkg.latest ?? 'none') + '</div></div><span class="badge published">' + pkg.versions.length + ' versions</span></div><div>' + versions + '</div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(pkg.package_id) + '</div><div class="muted">最新版本：' + escapeHtml(pkg.latest ?? 'none') + '</div></div><span class="badge published">' + pkg.versions.length + ' 个版本</span></div><div>' + versions + '</div></article>';
   }).join('');
 }
 
 function renderAdapters(adapters) {
   const target = document.getElementById('adapters');
   if (adapters.length === 0) {
-    target.innerHTML = '<div class="empty">No adapters registered</div>';
+    target.innerHTML = '<div class="empty">暂无 Adapter 注册</div>';
     return;
   }
   target.innerHTML = adapters.map((adapter) => {
@@ -1039,24 +1086,24 @@ function renderAdapters(adapters) {
 function renderInstances(instances) {
   const target = document.getElementById('instances');
   if (instances.length === 0) {
-    target.innerHTML = '<div class="empty">No instances installed</div>';
+    target.innerHTML = '<div class="empty">暂无已安装 Instance</div>';
     return;
   }
   target.innerHTML = instances.map((instance) => {
-    const registry = instance.registry_ref ? instance.registry_ref.package_id + '@' + instance.registry_ref.resolved_version : 'direct package lock';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? 'compatible' : 'unchecked') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div></article>';
+    const registry = instance.registry_ref ? instance.registry_ref.package_id + '@' + instance.registry_ref.resolved_version : '直接 Package Lock';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? '兼容' : '未检查') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div></article>';
   }).join('');
 }
 
 function renderRuns(runs) {
   const target = document.getElementById('runs');
   if (runs.length === 0) {
-    target.innerHTML = '<div class="empty">No runs yet</div>';
+    target.innerHTML = '<div class="empty">暂无 Run</div>';
     return;
   }
   target.innerHTML = runs.map((run) => {
-    const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : 'unknown package';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · evidence ' + escapeHtml(run.evidence_count ?? 0) + '</span></div>';
+    const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : '未知 Package';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + '</span></div>';
   }).join('');
 }
 
@@ -1064,7 +1111,7 @@ function renderStageGraphs(runs) {
   const target = document.getElementById('stage-graphs');
   const graphRuns = (runs ?? []).filter((run) => run.stage_graph && (run.stage_graph.stages ?? []).length > 0);
   if (graphRuns.length === 0) {
-    target.innerHTML = '<div class="empty">No stage graph recorded</div>';
+    target.innerHTML = '<div class="empty">暂无 Stage 图谱</div>';
     return;
   }
   target.innerHTML = graphRuns.map((run) => {
@@ -1073,11 +1120,11 @@ function renderStageGraphs(runs) {
       const outgoing = (stage.outgoing ?? []).map((transition) => {
         return '<div class="muted">' + escapeHtml(transition.to) + ' · ' + escapeHtml(transition.condition) + '</div>';
       }).join('');
-      const gates = (stage.gates ?? []).join(', ') || 'no gates';
-      const recovery = (stage.recovery?.routes ?? []).join(', ') || 'no recovery routes';
-      return '<div class="stage-node ' + className(stage.status) + '"><div class="item-head"><strong>' + escapeHtml(stage.stage_id) + '</strong><span class="badge ' + className(stage.status) + '">' + escapeHtml(stage.status) + '</span></div><div class="muted">' + escapeHtml(stage.title ?? stage.stage_id) + '</div><div class="muted">gates: ' + escapeHtml(gates) + '</div><div class="muted">recovery: ' + escapeHtml(recovery) + '</div><div class="transition-list">' + outgoing + '</div></div>';
+      const gates = (stage.gates ?? []).join(', ') || '无 gate';
+      const recovery = (stage.recovery?.routes ?? []).join(', ') || '无恢复路径';
+      return '<div class="stage-node ' + className(stage.status) + '"><div class="item-head"><strong>' + escapeHtml(stage.stage_id) + '</strong><span class="badge ' + className(stage.status) + '">' + escapeHtml(stage.status) + '</span></div><div class="muted">' + escapeHtml(stage.title ?? stage.stage_id) + '</div><div class="muted">gate：' + escapeHtml(gates) + '</div><div class="muted">恢复：' + escapeHtml(recovery) + '</div><div class="transition-list">' + outgoing + '</div></div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(run.run_id) + '</div><div class="muted">entry ' + escapeHtml(graph.entry_stage ?? 'none') + ' · current ' + escapeHtml(graph.current_stage ?? 'none') + '</div></div><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span></div><div class="stage-list">' + stages + '</div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(run.run_id) + '</div><div class="muted">入口 ' + escapeHtml(graph.entry_stage ?? 'none') + ' · 当前 ' + escapeHtml(graph.current_stage ?? 'none') + '</div></div><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span></div><div class="stage-list">' + stages + '</div></article>';
   }).join('');
 }
 
@@ -1085,13 +1132,13 @@ function renderEvidence(evidenceGroups) {
   const target = document.getElementById('evidence');
   const groups = evidenceGroups.flatMap((group) => group.records.map((record) => ({ ...record, run_id: group.run_id })));
   if (groups.length === 0) {
-    target.innerHTML = '<div class="empty">No evidence recorded</div>';
+    target.innerHTML = '<div class="empty">暂无 Evidence</div>';
     return;
   }
   target.innerHTML = groups.map((record) => {
     const artifacts = (record.artifact_refs ?? []).map((artifact) => artifact.path).join(', ');
-    const artifactLine = artifacts ? '<div class="muted">artifacts: ' + escapeHtml(artifacts) + '</div>' : '';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div>' + artifactLine + '</article>';
+    const artifactLine = artifacts ? '<div class="muted">产物：' + escapeHtml(artifacts) + '</div>' : '';
+    return '<article class="item-card detail-link" tabindex="0" data-run-id="' + escapeHtml(record.run_id) + '" data-evidence-id="' + escapeHtml(record.evidence_id) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.subject) + '</div><div class="muted">' + escapeHtml(record.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">' + escapeHtml(record.evidence_id) + '</div>' + artifactLine + '</article>';
   }).join('');
 }
 
@@ -1100,43 +1147,127 @@ function renderTraces(traceGroups) {
   const groups = traceGroups ?? [];
   const bundles = groups.flatMap((group) => (group.bundles ?? []).map((bundle) => ({ ...bundle, run_id: group.run_id })));
   if (bundles.length === 0) {
-    target.innerHTML = '<div class="empty">No traces recorded</div>';
+    target.innerHTML = '<div class="empty">暂无 Trace</div>';
     return;
   }
   target.innerHTML = bundles.map((bundle) => {
     const stats = bundle.stats ?? {};
-    const source = bundle.source?.kind ? bundle.source.kind : 'unknown source';
-    const sessions = (stats.sessions ?? []).join(', ') || 'no session';
-    const models = (stats.models ?? []).join(', ') || 'no model';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(bundle.trace_id) + '</div><div class="muted">' + escapeHtml(bundle.run_id) + ' · ' + escapeHtml(bundle.label ?? '') + '</div></div><span class="badge ' + className(bundle.provider) + '">' + escapeHtml(bundle.provider) + '</span></div><div class="muted">' + escapeHtml(source) + ' · records ' + escapeHtml(stats.record_count ?? 0) + ' · tokens ' + escapeHtml(stats.tokens_input ?? 0) + '/' + escapeHtml(stats.tokens_output ?? 0) + '</div><div class="muted">' + escapeHtml(sessions) + ' · ' + escapeHtml(models) + '</div></article>';
+    const source = bundle.source?.kind ? bundle.source.kind : '未知来源';
+    const sessions = (stats.sessions ?? []).join(', ') || '无 session';
+    const models = (stats.models ?? []).join(', ') || '无 model';
+    return '<article class="item-card detail-link" tabindex="0" data-run-id="' + escapeHtml(bundle.run_id) + '" data-trace-id="' + escapeHtml(bundle.trace_id) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(bundle.trace_id) + '</div><div class="muted">' + escapeHtml(bundle.run_id) + ' · ' + escapeHtml(bundle.label ?? '') + '</div></div><span class="badge ' + className(bundle.provider) + '">' + escapeHtml(bundle.provider) + '</span></div><div class="muted">' + escapeHtml(source) + ' · 记录 ' + escapeHtml(stats.record_count ?? 0) + ' · tokens ' + escapeHtml(stats.tokens_input ?? 0) + '/' + escapeHtml(stats.tokens_output ?? 0) + '</div><div class="muted">' + escapeHtml(sessions) + ' · ' + escapeHtml(models) + '</div></article>';
   }).join('');
+}
+
+function renderTraceGraphs(traceGraphs) {
+  const target = document.getElementById('trace-graphs');
+  const graphs = traceGraphs ?? [];
+  if (graphs.length === 0) {
+    target.innerHTML = '<div class="empty">暂无 Trace 图谱</div>';
+    return;
+  }
+  target.innerHTML = graphs.map((graph) => {
+    const nodes = (graph.nodes ?? []).map((node) => {
+      const correlation = node.correlation_id ? '<div class="muted">关联：' + escapeHtml(node.correlation_id) + '</div>' : '';
+      return '<div class="stage-node ' + className(node.type) + '" data-trace-graph-node="' + escapeHtml(node.id) + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
+    }).join('');
+    const edges = (graph.edges ?? []).map((edge) => {
+      const correlation = edge.correlation_id ? ' · ' + escapeHtml(edge.correlation_id) : '';
+      return '<div class="muted" data-trace-graph-edge="' + escapeHtml(edge.kind) + '">' + escapeHtml(edge.kind) + ': ' + escapeHtml(edge.from) + ' -> ' + escapeHtml(edge.to) + correlation + '</div>';
+    }).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(graph.run_id) + '</div><div class="muted">节点 ' + escapeHtml((graph.nodes ?? []).length) + ' · 边 ' + escapeHtml((graph.edges ?? []).length) + '</div></div><span class="badge trace-graph">trace graph</span></div><div class="stage-list">' + nodes + '</div><div class="transition-list">' + edges + '</div></article>';
+  }).join('');
+}
+
+async function loadEvidenceDetail(runId, evidenceId) {
+  const target = document.getElementById('evidence-detail');
+  target.innerHTML = '<div class="empty">正在加载 Evidence 详情</div>';
+  const response = await fetch('/api/evidence/detail?run_id=' + encodeURIComponent(runId) + '&evidence_id=' + encodeURIComponent(evidenceId));
+  const detail = await response.json();
+  if (!response.ok) {
+    target.innerHTML = '<div class="empty">' + escapeHtml(detail.error ?? 'Evidence 详情加载失败') + '</div>';
+    return;
+  }
+  renderEvidenceDetail(detail);
+}
+
+function renderEvidenceDetail(detail) {
+  const target = document.getElementById('evidence-detail');
+  const record = detail.record ?? {};
+  const related = (detail.related_trace_records ?? []).map((item) => {
+    return '<div class="muted">' + escapeHtml(item.record_id) + ' · ' + escapeHtml(item.type ?? 'trace') + '</div>';
+  }).join('');
+  const adapterResult = renderNormalizedAdapterResult(record.payload);
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(record.evidence_id) + '</div><div class="muted">' + escapeHtml(detail.run_id) + ' · ' + escapeHtml(record.kind) + '</div></div><span class="badge ' + className(record.validation_status) + '">' + escapeHtml(record.validation_status) + '</span></div><div class="muted">生产事件：' + escapeHtml(detail.producer_event?.type ?? 'unknown') + '</div><div class="muted">创建事件：' + escapeHtml(detail.created_event?.type ?? 'unknown') + '</div>' + adapterResult + related + '</article>';
+}
+
+function renderNormalizedAdapterResult(payload) {
+  const normalized_result = payload?.normalized_result;
+  if (!normalized_result) {
+    return '';
+  }
+  const refs = (normalized_result.refs ?? []).map((ref) => escapeHtml(ref.kind) + '=' + escapeHtml(ref.value)).join(', ') || '无';
+  const metrics = Object.entries(normalized_result.metrics ?? {}).map(([key, value]) => escapeHtml(key) + '=' + escapeHtml(value)).join(', ') || '无';
+  const diagnostics = (normalized_result.diagnostics ?? []).map((item) => escapeHtml(item.message ?? item.code ?? item)).join(', ') || '无';
+  const correlation = payload?.correlation?.correlation_id
+    ? payload.correlation.correlation_id + ' · ' + (payload.correlation.adapter_id ?? 'adapter')
+    : '无';
+  return '<div class="muted">Adapter 结果：' + escapeHtml(normalized_result.kind) + ' · ' + escapeHtml(normalized_result.status) + ' · ' + escapeHtml(normalized_result.summary ?? '') + '</div><div class="muted">引用：' + refs + '</div><div class="muted">指标：' + metrics + '</div><div class="muted">诊断：' + diagnostics + '</div><div class="muted">关联：' + escapeHtml(correlation) + '</div>';
+}
+
+async function loadTraceDetail(runId, traceId) {
+  const target = document.getElementById('trace-detail');
+  target.innerHTML = '<div class="empty">正在加载 Trace 详情</div>';
+  const response = await fetch('/api/traces/detail?run_id=' + encodeURIComponent(runId) + '&trace_id=' + encodeURIComponent(traceId));
+  const detail = await response.json();
+  if (!response.ok) {
+    target.innerHTML = '<div class="empty">' + escapeHtml(detail.error ?? 'Trace 详情加载失败') + '</div>';
+    return;
+  }
+  renderTraceDetail(detail);
+}
+
+function renderTraceDetail(detail) {
+  const target = document.getElementById('trace-detail');
+  const trace = detail.trace ?? {};
+  const stats = trace.stats ?? {};
+  const events = (detail.related_events ?? []).map((event) => {
+    return '<div class="muted">' + escapeHtml(event.seq) + ' · ' + escapeHtml(event.type) + '</div>';
+  }).join('');
+  const evidence = (detail.related_evidence ?? []).map((record) => {
+    return '<div class="muted">' + escapeHtml(record.evidence_id) + ' · ' + escapeHtml(record.kind) + '</div>';
+  }).join('');
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(trace.trace_id) + '</div><div class="muted">' + escapeHtml(detail.run_id) + ' · 记录 ' + escapeHtml(stats.record_count ?? 0) + '</div></div><span class="badge ' + className(trace.provider) + '">' + escapeHtml(trace.provider) + '</span></div>' + events + evidence + '</article>';
 }
 
 function renderRecovery(recoveryGroups) {
   const target = document.getElementById('recovery');
   const groups = recoveryGroups ?? [];
   if (groups.length === 0) {
-    target.innerHTML = '<div class="empty">No recovery plans recorded</div>';
+    target.innerHTML = '<div class="empty">暂无 Recovery 计划</div>';
     return;
   }
   target.innerHTML = groups.map((group) => {
     const plan = group.plan;
     const planLine = plan
-      ? escapeHtml(plan.failure_code) + ' · ' + escapeHtml(plan.failed_stage ?? 'unknown stage') + ' · actions ' + escapeHtml((plan.next_actions ?? []).length)
-      : 'No plan';
+      ? escapeHtml(plan.failure_code) + ' · ' + escapeHtml(plan.failed_stage ?? 'unknown stage') + ' · 动作 ' + escapeHtml((plan.next_actions ?? []).length)
+      : '暂无计划';
     const checkpoint = plan?.checkpoint_replay?.candidates?.[0]
       ? '<div class="muted">checkpoint: ' + escapeHtml(plan.checkpoint_replay.candidates[0].checkpoint_id) + ' · ' + escapeHtml(plan.checkpoint_replay.candidates[0].status) + '</div>'
       : '';
+    const approval = plan?.required_approval
+      ? '<div class="muted" data-approval-id="' + escapeHtml(plan.approval?.approval_id ?? '') + '">审批：需要 · ' + escapeHtml(plan.approval?.status ?? 'missing') + ' · ' + escapeHtml(plan.approval?.approval_id ?? 'no approval') + ' · recovery_approval_required</div>'
+      : '';
     const affected = (plan?.affected_artifacts ?? []).map((artifact) => {
-      return '<div class="muted">artifact: ' + escapeHtml(artifact.evidence_id) + ' · ' + escapeHtml(artifact.reason ?? 'affected') + '</div>';
+      return '<div class="muted">产物：' + escapeHtml(artifact.evidence_id) + ' · ' + escapeHtml(artifact.reason ?? 'affected') + '</div>';
     }).join('');
     const executions = (group.executions ?? []).map((execution) => {
       const actions = (execution.actions ?? []).map((action) => {
         return '<div class="muted">' + escapeHtml(action.action) + ' · ' + escapeHtml(action.status ?? 'unknown') + '</div>';
       }).join('');
-      return '<div class="muted">' + escapeHtml(execution.execution_id) + ' · ' + escapeHtml(execution.status) + ' · validation ' + escapeHtml(execution.validation_status ?? 'unknown') + '</div>' + actions;
+      return '<div class="muted">' + escapeHtml(execution.execution_id) + ' · ' + escapeHtml(execution.status) + ' · 校验 ' + escapeHtml(execution.validation_status ?? 'unknown') + '</div>' + actions;
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">' + planLine + '</div></div><span class="badge ' + className(group.executions?.[0]?.status ?? 'planned') + '">' + escapeHtml(group.executions?.[0]?.status ?? 'planned') + '</span></div>' + checkpoint + affected + executions + '</article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">' + planLine + '</div></div><span class="badge ' + className(group.executions?.[0]?.status ?? 'planned') + '">' + escapeHtml(group.executions?.[0]?.status ?? 'planned') + '</span></div>' + checkpoint + approval + affected + executions + '</article>';
   }).join('');
 }
 
@@ -1144,15 +1275,15 @@ function renderEvolution(evolution) {
   const target = document.getElementById('evolution');
   const inbox = evolution ?? { candidates: [], reviewed: [], promoted: [], patterns: [], pitfalls: [] };
   if (inbox.candidates.length === 0 && inbox.promoted.length === 0) {
-    target.innerHTML = '<div class="empty">No evolution candidates recorded</div>';
+    target.innerHTML = '<div class="empty">暂无 Evolution 候选</div>';
     return;
   }
   const candidates = inbox.candidates.map((candidate) => {
-    const source = candidate.source ? candidate.source.run_id + ' · ' + candidate.source.status : 'unknown source';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(candidate.candidate_id) + '</div><div class="muted">' + escapeHtml(candidate.summary) + '</div></div><span class="badge ' + className(candidate.status) + '">' + escapeHtml(candidate.status) + '</span></div><div class="muted">' + escapeHtml(candidate.type) + ' · ' + escapeHtml(source) + ' · evidence ' + escapeHtml((candidate.evidence_refs ?? []).length) + '</div></article>';
+    const source = candidate.source ? candidate.source.run_id + ' · ' + candidate.source.status : '未知来源';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(candidate.candidate_id) + '</div><div class="muted">' + escapeHtml(candidate.summary) + '</div></div><span class="badge ' + className(candidate.status) + '">' + escapeHtml(candidate.status) + '</span></div><div class="muted">' + escapeHtml(candidate.type) + ' · ' + escapeHtml(source) + ' · Evidence ' + escapeHtml((candidate.evidence_refs ?? []).length) + '</div></article>';
   }).join('');
   const promoted = inbox.promoted.map((item) => {
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div></div><span class="badge promoted">promoted</span></div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div></div><span class="badge promoted">已提升</span></div></article>';
   }).join('');
   target.innerHTML = candidates + promoted;
 }
@@ -1166,6 +1297,36 @@ function escapeHtml(value) {
 }
 
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('evidence').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-evidence-id]');
+  if (item) {
+    loadEvidenceDetail(item.dataset.runId, item.dataset.evidenceId);
+  }
+});
+document.getElementById('evidence').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-evidence-id]');
+  if (item) {
+    loadEvidenceDetail(item.dataset.runId, item.dataset.evidenceId);
+  }
+});
+document.getElementById('traces').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-trace-id]');
+  if (item) {
+    loadTraceDetail(item.dataset.runId, item.dataset.traceId);
+  }
+});
+document.getElementById('traces').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-trace-id]');
+  if (item) {
+    loadTraceDetail(item.dataset.runId, item.dataset.traceId);
+  }
+});
 document.getElementById('change-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = document.getElementById('change-status');
@@ -1177,7 +1338,7 @@ document.getElementById('change-form').addEventListener('submit', async (event) 
     title: data.get('title'),
     intent: data.get('intent')
   };
-  status.textContent = 'Creating';
+  status.textContent = '创建中';
   const response = await fetch('/api/changes/create', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1185,10 +1346,10 @@ document.getElementById('change-form').addEventListener('submit', async (event) 
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Create change failed';
+    status.textContent = result.error || '创建变更失败';
     return;
   }
-  status.textContent = 'Created ' + result.change_id;
+  status.textContent = '已创建 ' + result.change_id;
   document.querySelector('#change-publish-form [name="change_id"]').value = result.change_id;
   await load();
 });
@@ -1200,7 +1361,7 @@ document.getElementById('change-publish-form').addEventListener('submit', async 
     change_id: data.get('change_id'),
     channel: data.get('channel') || 'latest'
   };
-  status.textContent = 'Publishing';
+  status.textContent = '发布中';
   const response = await fetch('/api/changes/publish', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1208,10 +1369,10 @@ document.getElementById('change-publish-form').addEventListener('submit', async 
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Publish change failed';
+    status.textContent = result.error || '发布变更失败';
     return;
   }
-  status.textContent = 'Published ' + result.package_id + '@' + result.version;
+  status.textContent = '已发布 ' + result.package_id + '@' + result.version;
   await load();
 });
 document.getElementById('publish-form').addEventListener('submit', async (event) => {
@@ -1222,7 +1383,7 @@ document.getElementById('publish-form').addEventListener('submit', async (event)
   try {
     spec = JSON.parse(data.get('spec_json'));
   } catch (error) {
-    status.textContent = 'Invalid JSON: ' + error.message;
+    status.textContent = 'JSON 无效：' + error.message;
     return;
   }
   const payload = {
@@ -1230,7 +1391,7 @@ document.getElementById('publish-form').addEventListener('submit', async (event)
     source: data.get('source') || 'workbench',
     spec
   };
-  status.textContent = 'Publishing';
+  status.textContent = '发布中';
   const response = await fetch('/api/packages/publish', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1238,10 +1399,10 @@ document.getElementById('publish-form').addEventListener('submit', async (event)
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Publish failed';
+    status.textContent = result.error || '发布失败';
     return;
   }
-  status.textContent = 'Published ' + result.package_id + '@' + result.version;
+  status.textContent = '已发布 ' + result.package_id + '@' + result.version;
   await load();
 });
 document.getElementById('install-form').addEventListener('submit', async (event) => {
@@ -1255,7 +1416,7 @@ document.getElementById('install-form').addEventListener('submit', async (event)
     runtime_schema_version: Number(data.get('runtime_schema_version') || '1'),
     request: data.get('request') || 'Workbench package install'
   };
-  status.textContent = 'Installing';
+  status.textContent = '安装中';
   const response = await fetch('/api/packages/install', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1263,10 +1424,10 @@ document.getElementById('install-form').addEventListener('submit', async (event)
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Install failed';
+    status.textContent = result.error || '安装失败';
     return;
   }
-  status.textContent = 'Installed ' + result.package_id + '@' + result.version;
+  status.textContent = '已安装 ' + result.package_id + '@' + result.version;
   await load();
 });
 document.getElementById('run-form').addEventListener('submit', async (event) => {
@@ -1278,7 +1439,7 @@ document.getElementById('run-form').addEventListener('submit', async (event) => 
     run_id: data.get('run_id') || undefined,
     request: data.get('request') || 'Workbench run'
   };
-  status.textContent = 'Starting';
+  status.textContent = '启动中';
   const response = await fetch('/api/runs/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1286,10 +1447,10 @@ document.getElementById('run-form').addEventListener('submit', async (event) => 
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Run start failed';
+    status.textContent = result.error || '启动 Run 失败';
     return;
   }
-  status.textContent = 'Started ' + result.runId;
+  status.textContent = '已启动 ' + result.runId;
   await load();
 });
 document.getElementById('run-actions-form').addEventListener('submit', async (event) => {
@@ -1303,7 +1464,7 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
     run_id: data.get('run_id') || 'latest',
     execute: action === 'recover-execute'
   };
-  status.textContent = action + ' running';
+  status.textContent = action + ' 执行中';
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1311,10 +1472,35 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || action + ' failed';
+    status.textContent = result.error || action + ' 失败';
     return;
   }
   status.textContent = action + ' ' + (result.status || result.plan?.status || result.run_id || 'ok');
+  await load();
+});
+document.getElementById('approval-decision-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('approval-decision-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    approval_id: data.get('approval_id'),
+    decision: data.get('decision') || 'approve',
+    approver: data.get('approver') || 'reviewer',
+    reason: data.get('reason') || ''
+  };
+  status.textContent = '记录中';
+  const response = await fetch('/api/approvals/decide', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '审批决策失败';
+    return;
+  }
+  status.textContent = '已记录 ' + result.approval_id + ' 为 ' + result.status;
   await load();
 });
 document.getElementById('evidence-form').addEventListener('submit', async (event) => {
@@ -1328,7 +1514,7 @@ document.getElementById('evidence-form').addEventListener('submit', async (event
     stdout: data.get('stdout') || '',
     stderr: data.get('stderr') || ''
   };
-  status.textContent = 'Submitting';
+  status.textContent = '提交中';
   const response = await fetch('/api/evidence/command-result', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1336,10 +1522,10 @@ document.getElementById('evidence-form').addEventListener('submit', async (event
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Evidence failed';
+    status.textContent = result.error || 'Evidence 提交失败';
     return;
   }
-  status.textContent = 'Submitted ' + result.record.evidence_id;
+  status.textContent = '已提交 ' + result.record.evidence_id;
   await load();
 });
 document.getElementById('file-evidence-form').addEventListener('submit', async (event) => {
@@ -1351,7 +1537,7 @@ document.getElementById('file-evidence-form').addEventListener('submit', async (
     subject: data.get('subject'),
     path: data.get('artifact_path')
   };
-  status.textContent = 'Submitting';
+  status.textContent = '提交中';
   const response = await fetch('/api/evidence/file-artifact', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1359,10 +1545,10 @@ document.getElementById('file-evidence-form').addEventListener('submit', async (
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'File evidence failed';
+    status.textContent = result.error || '文件 Evidence 提交失败';
     return;
   }
-  status.textContent = 'Submitted ' + result.record.evidence_id;
+  status.textContent = '已提交 ' + result.record.evidence_id;
   await load();
 });
 document.getElementById('adapter-invoke-form').addEventListener('submit', async (event) => {
@@ -1375,7 +1561,7 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
     output = JSON.parse(data.get('output_json') || '{}');
     input = JSON.parse(data.get('input_json') || '{}');
   } catch (error) {
-    status.textContent = 'Invalid JSON: ' + error.message;
+    status.textContent = 'JSON 无效：' + error.message;
     return;
   }
   const executeAdapter = data.get('execute_adapter') === 'on';
@@ -1390,7 +1576,7 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
     input,
     output
   };
-  status.textContent = 'Invoking';
+  status.textContent = '调用中';
   const response = await fetch('/api/adapters/invoke', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1398,10 +1584,10 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Adapter invoke failed';
+    status.textContent = result.error || 'Adapter 调用失败';
     return;
   }
-  status.textContent = 'Recorded ' + result.record.evidence_id;
+  status.textContent = '已记录 ' + result.record.evidence_id;
   await load();
 });
 document.getElementById('trace-pull-form').addEventListener('submit', async (event) => {
@@ -1419,7 +1605,7 @@ document.getElementById('trace-pull-form').addEventListener('submit', async (eve
     limit: Number(data.get('limit') || '200'),
     label: data.get('label') || 'Workbench trace pull'
   };
-  status.textContent = 'Pulling';
+  status.textContent = '拉取中';
   const response = await fetch('/api/traces/pull', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1427,10 +1613,10 @@ document.getElementById('trace-pull-form').addEventListener('submit', async (eve
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Trace pull failed';
+    status.textContent = result.error || 'Trace 拉取失败';
     return;
   }
-  status.textContent = 'Pulled ' + result.record_count + ' trace record(s)';
+  status.textContent = '已拉取 ' + result.record_count + ' 条 Trace 记录';
   await load();
 });
 document.getElementById('evolution-extract-form').addEventListener('submit', async (event) => {
@@ -1438,7 +1624,7 @@ document.getElementById('evolution-extract-form').addEventListener('submit', asy
   const status = document.getElementById('evolution-extract-status');
   const data = new FormData(event.currentTarget);
   const payload = { run_id: data.get('run_id') || 'latest' };
-  status.textContent = 'Extracting';
+  status.textContent = '提取中';
   const response = await fetch('/api/evolution/extract', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1446,7 +1632,7 @@ document.getElementById('evolution-extract-form').addEventListener('submit', asy
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Extract failed';
+    status.textContent = result.error || '提取失败';
     return;
   }
   const first = result.candidates?.[0]?.candidate_id;
@@ -1454,7 +1640,7 @@ document.getElementById('evolution-extract-form').addEventListener('submit', asy
     document.querySelector('#evolution-review-form [name="candidate_id"]').value = first;
     document.querySelector('#evolution-promote-form [name="candidate_id"]').value = first;
   }
-  status.textContent = 'Extracted ' + (result.candidates?.length ?? 0) + ' candidate(s)';
+  status.textContent = '已提取 ' + (result.candidates?.length ?? 0) + ' 个候选';
   await load();
 });
 document.getElementById('evolution-review-form').addEventListener('submit', async (event) => {
@@ -1467,7 +1653,7 @@ document.getElementById('evolution-review-form').addEventListener('submit', asyn
     reviewer: data.get('reviewer') || 'reviewer',
     reason: data.get('reason') || ''
   };
-  status.textContent = 'Reviewing';
+  status.textContent = '评审中';
   const response = await fetch('/api/evolution/review', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1475,10 +1661,10 @@ document.getElementById('evolution-review-form').addEventListener('submit', asyn
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Review failed';
+    status.textContent = result.error || '评审失败';
     return;
   }
-  status.textContent = 'Reviewed ' + result.candidate_id + ' as ' + result.status;
+  status.textContent = '已评审 ' + result.candidate_id + ' 为 ' + result.status;
   await load();
 });
 document.getElementById('evolution-promote-form').addEventListener('submit', async (event) => {
@@ -1489,7 +1675,7 @@ document.getElementById('evolution-promote-form').addEventListener('submit', asy
     candidate_id: data.get('candidate_id'),
     target: data.get('target') || undefined
   };
-  status.textContent = 'Promoting';
+  status.textContent = '提升中';
   const response = await fetch('/api/evolution/promote', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1497,10 +1683,10 @@ document.getElementById('evolution-promote-form').addEventListener('submit', asy
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || 'Promote failed';
+    status.textContent = result.error || '提升失败';
     return;
   }
-  status.textContent = 'Promoted ' + result.candidate_id + ' to ' + result.target;
+  status.textContent = '已提升 ' + result.candidate_id + ' 到 ' + result.target;
   await load();
 });
 load().catch((error) => {

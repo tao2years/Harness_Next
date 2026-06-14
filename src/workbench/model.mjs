@@ -12,6 +12,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
   const traces = await readTraces(harnessRoot);
+  const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces);
   const adapters = await readAdapters();
   const runs = await readRuns(harnessRoot, evidence, traces);
   const recovery = await readRecovery(harnessRoot);
@@ -32,6 +33,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     runs,
     evidence,
     traces,
+    trace_graphs: traceGraphs,
     recovery,
     evolution,
     latest_run: latestRun
@@ -317,6 +319,167 @@ async function readTraces(harnessRoot) {
   return traces.sort((a, b) => a.run_id.localeCompare(b.run_id));
 }
 
+async function readTraceGraphs(harnessRoot, evidenceGroups = [], traceGroups = []) {
+  const evidenceByRun = new Map(evidenceGroups.map((group) => [group.run_id, group.records ?? []]));
+  const tracesByRun = new Map(traceGroups.map((group) => [group.run_id, group.bundles ?? []]));
+  const runIds = Array.from(new Set([...evidenceByRun.keys(), ...tracesByRun.keys()])).sort();
+  const graphs = [];
+  for (const runId of runIds) {
+    const evidence = evidenceByRun.get(runId) ?? [];
+    const traces = tracesByRun.get(runId) ?? [];
+    const events = await readRunEvents(join(harnessRoot, 'runs', runId));
+    const graph = buildTraceGraph({ runId, events, evidence, traces });
+    if (graph.nodes.length > 1) {
+      graphs.push(graph);
+    }
+  }
+  return graphs;
+}
+
+function buildTraceGraph({ runId, events = [], evidence = [], traces = [] }) {
+  const nodes = new Map();
+  const edges = new Map();
+  const traceRecordByCorrelation = new Map();
+  const evidenceByCorrelation = new Map();
+
+  addGraphNode(nodes, {
+    id: `run:${runId}`,
+    type: 'run',
+    ref: runId,
+    label: runId
+  });
+
+  for (const record of evidence) {
+    const nodeId = `evidence:${record.evidence_id}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'evidence',
+      ref: record.evidence_id,
+      label: record.subject,
+      summary: `${record.kind} · ${record.validation_status}`,
+      correlation_id: record.payload?.correlation?.correlation_id ?? null
+    });
+    addGraphEdge(edges, {
+      from: `run:${runId}`,
+      to: nodeId,
+      kind: 'run_evidence'
+    });
+    const correlationId = record.payload?.correlation?.correlation_id;
+    if (correlationId) {
+      addMapList(evidenceByCorrelation, correlationId, nodeId);
+    }
+  }
+
+  for (const bundle of traces) {
+    const traceNodeId = `trace:${bundle.trace_id}`;
+    addGraphNode(nodes, {
+      id: traceNodeId,
+      type: 'trace',
+      ref: bundle.trace_id,
+      label: bundle.label ?? bundle.trace_id,
+      summary: `${bundle.provider} · 记录 ${bundle.stats?.record_count ?? 0}`
+    });
+    addGraphEdge(edges, {
+      from: `run:${runId}`,
+      to: traceNodeId,
+      kind: 'run_trace'
+    });
+    for (const record of bundle.records ?? []) {
+      const recordRef = record.source_id ?? record.record_id;
+      const recordNodeId = `trace_record:${recordRef}`;
+      const correlationId = record.correlation?.correlation_id ?? null;
+      addGraphNode(nodes, {
+        id: recordNodeId,
+        type: 'trace_record',
+        ref: recordRef,
+        label: record.call?.label ?? recordRef,
+        summary: `${record.agent ?? 'agent'} · ${record.model ?? 'model'}`,
+        correlation_id: correlationId
+      });
+      addGraphEdge(edges, {
+        from: traceNodeId,
+        to: recordNodeId,
+        kind: 'trace_record'
+      });
+      if (correlationId) {
+        addMapList(traceRecordByCorrelation, correlationId, recordNodeId);
+      }
+    }
+  }
+
+  for (const event of events) {
+    const eventNodeId = `event:${event.event_hash}`;
+    addGraphNode(nodes, {
+      id: eventNodeId,
+      type: 'event',
+      ref: event.event_hash,
+      label: event.type,
+      summary: `seq ${event.seq}`,
+      correlation_id: event.result?.correlation?.correlation_id ?? event.result?.correlation_id ?? null
+    });
+    addGraphEdge(edges, {
+      from: `run:${runId}`,
+      to: eventNodeId,
+      kind: 'run_event'
+    });
+    for (const evidenceId of event.evidence_refs ?? []) {
+      addGraphEdge(edges, {
+        from: eventNodeId,
+        to: `evidence:${evidenceId}`,
+        kind: 'event_evidence_ref'
+      });
+    }
+    for (const traceId of event.trace_refs ?? []) {
+      addGraphEdge(edges, {
+        from: eventNodeId,
+        to: `trace:${traceId}`,
+        kind: 'event_trace_ref'
+      });
+    }
+  }
+
+  for (const [correlationId, evidenceNodeIds] of evidenceByCorrelation) {
+    const traceRecordNodeIds = traceRecordByCorrelation.get(correlationId) ?? [];
+    for (const evidenceNodeId of evidenceNodeIds) {
+      for (const traceRecordNodeId of traceRecordNodeIds) {
+        addGraphEdge(edges, {
+          from: evidenceNodeId,
+          to: traceRecordNodeId,
+          kind: 'correlates',
+          correlation_id: correlationId
+        });
+      }
+    }
+  }
+
+  return {
+    run_id: runId,
+    nodes: Array.from(nodes.values()).sort((a, b) => a.id.localeCompare(b.id)),
+    edges: Array.from(edges.values()).sort((a, b) => `${a.from}:${a.to}:${a.kind}`.localeCompare(`${b.from}:${b.to}:${b.kind}`))
+  };
+}
+
+function addGraphNode(nodes, node) {
+  if (!node.id || nodes.has(node.id)) {
+    return;
+  }
+  nodes.set(node.id, node);
+}
+
+function addGraphEdge(edges, edge) {
+  if (!edge.from || !edge.to || !edge.kind) {
+    return;
+  }
+  edges.set(`${edge.from}->${edge.to}:${edge.kind}:${edge.correlation_id ?? ''}`, edge);
+}
+
+function addMapList(map, key, value) {
+  if (!map.has(key)) {
+    map.set(key, []);
+  }
+  map.get(key).push(value);
+}
+
 async function readRunTraceBundles(runDir) {
   return readJsonFiles(join(runDir, 'traces'));
 }
@@ -475,16 +638,17 @@ async function readRecovery(harnessRoot) {
     if (!plan && executions.length === 0) {
       continue;
     }
+    const approvals = await readJsonFiles(join(harnessRoot, 'runs', runId, 'approvals'));
     recovery.push({
       run_id: runId,
-      plan: plan ? summarizeRecoveryPlan(plan) : null,
+      plan: plan ? summarizeRecoveryPlan(plan, approvals) : null,
       executions: executions.map(summarizeRecoveryExecution)
     });
   }
   return recovery.sort((a, b) => a.run_id.localeCompare(b.run_id));
 }
 
-function summarizeRecoveryPlan(plan) {
+function summarizeRecoveryPlan(plan, approvals = []) {
   return {
     recovery_id: plan.recovery_id,
     failure_code: plan.failure_code,
@@ -495,8 +659,27 @@ function summarizeRecoveryPlan(plan) {
     data_loss_risk: plan.data_loss_risk ?? null,
     confidence: plan.confidence ?? null,
     required_approval: plan.required_approval ?? false,
+    approval: summarizeRecoveryApproval(plan, approvals),
     next_actions: plan.next_actions ?? [],
     validation_after_recovery: plan.validation_after_recovery ?? null
+  };
+}
+
+function summarizeRecoveryApproval(plan, approvals) {
+  const approval = approvals.find((item) =>
+    item.recovery_id === plan.recovery_id ||
+    (item.capability === 'recovery.execute' && item.subject === plan.recovery_id)
+  );
+  if (!approval) {
+    return null;
+  }
+  return {
+    approval_id: approval.approval_id,
+    status: approval.status,
+    approver: approval.approver ?? null,
+    reason: approval.reason ?? null,
+    requested_at: approval.requested_at ?? null,
+    decided_at: approval.decided_at ?? null
   };
 }
 

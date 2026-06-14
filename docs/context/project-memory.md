@@ -152,11 +152,13 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 
 当前已接入：
 
-- `Design Studio`：创建 `.harness/changes/{change_id}/`，生成 `package.spec.json`，并通过 `Publish Change Package` 发布 Package。
+- Workbench 采用中文主文案，保留 `Spec`、`Package`、`Instance`、`Run`、`Evidence`、`Trace`、`Recovery`、`Adapter` 等核心英文对象名。
+- `设计工作台`：创建 `.harness/changes/{change_id}/`，生成 `package.spec.json`，并通过 `发布变更 Package` 发布 Package。
 - Package Registry：发布、安装、版本观察。
 - Run Console：启动、validate、advance、recover、recover execute。
 - Evidence：提交 command evidence 和 file artifact evidence，展示 evidence refs。
-- Recovery Center：展示 recovery plan、checkpoint replay、affected artifact、execution 和 replay/restore action。
+- Recovery Center：展示 recovery plan、checkpoint replay、affected artifact、execution、replay/restore action 和 recovery approval。
+- 审批决策：通过 Workbench `POST /api/approvals/decide` 记录 approval decision。
 - Stage Graph：Workbench 从 PackageLock 展示 stage、transition、gate、checkpoint 和 recovery route。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
@@ -339,6 +341,7 @@ evidence.created
 - Evidence payload 保存 `output_hash`，用于追溯原始输出摘要。
 - Evidence validation 读取 `payload.normalized_result.status`。
 - Workbench adapter invoke API 返回归一化结果。
+- Workbench Evidence Detail 展示 `normalized_result`、refs、metrics、diagnostics 和 correlation 摘要。
 
 当前 `normalized_result` 字段：
 
@@ -368,7 +371,7 @@ human_decision
 
 - 接入 MCP / Human Approval 真实执行器。
 - 将 Adapter invocation 与 Trace Center 详情定位关联。
-- 在 Workbench Evidence 详情中展开 `normalized_result.refs`、`metrics` 和 `diagnostics`。
+- 深化 recovery approval 与 adapter evidence 的页面内编排。
 
 ## 15. Git Adapter 真实执行器当前边界
 
@@ -410,6 +413,8 @@ git rev-parse --abbrev-ref HEAD
 - Evidence detail projection：`buildEvidenceDetail()`。
 - Trace detail projection：`buildTraceDetail()`。
 - 页面入口：`Evidence Detail`、`Trace Detail`。
+- Evidence Browser 卡片支持点击和 Enter 键加载 Evidence Detail。
+- Trace Center 卡片支持点击和 Enter 键加载 Trace Detail。
 
 Evidence detail 当前返回：
 
@@ -427,6 +432,7 @@ Trace detail 当前返回：
 run_id
 trace
 related_events[]
+related_evidence[]
 ```
 
 安全边界：
@@ -438,7 +444,7 @@ related_events[]
 当前仍待深化：
 
 - evidence 与 trace record 的语义级匹配。
-- Workbench 页面内点击 evidence / trace 后自动加载详情。
+- adapter invocation 与 recovery action 的详情联动。
 
 ## 17. CI Adapter 真实执行器当前边界
 
@@ -634,7 +640,23 @@ scope
 - 与现有 approval broker 的 approval file 生命周期关联
 - Human approval request 与 Policy / Trace 的 record 级 correlation key
 
-## 22. Workbench Adapter 真实执行输入当前边界
+## 22. Recovery Approval 当前边界
+
+当前 Recovery artifact snapshot restore 已接入 Approval Broker：
+
+- `recoverRun()` 在存在 `affected_artifacts[]` 时标记 `required_approval = true`。
+- `executeRecovery()` 未拿到 approved decision 时返回 `approval_required`，不会恢复 artifact snapshot。
+- Workbench Recovery Center 展示 approval 状态和 `approval_id`。
+- Workbench `审批决策` 表单调用 `/api/approvals/decide` 记录 decision。
+- 审批通过后再次执行 recovery，才能 restore artifact snapshot、重新 validation 并进入 `recovered`。
+
+当前边界：
+
+- 恢复范围仍是 run 内 evidence artifact snapshot，不直接改写用户工作区文件。
+- 审批记录是本地结构化文件和 event ledger，不是外部组织审批系统。
+- 仍待补齐 expiry、责任链、外部签名锚点和组织级 audit anchor。
+
+## 23. Workbench Adapter 真实执行输入当前边界
 
 当前 Workbench Adapter Registry 已支持真实执行输入：
 
@@ -664,9 +686,9 @@ status
 当前仍待深化：
 
 - 页面根据 Adapter manifest 自动生成输入字段。
-- Workbench 页面内点击 evidence / trace 后自动加载详情。
+- recovery approval 与 adapter evidence 的页面内详情联动。
 
-## 23. Adapter 与 Trace Record 级关联当前边界
+## 24. Adapter 与 Trace Record 级关联当前边界
 
 当前 Adapter invocation 已具备 record 级 trace correlation：
 
@@ -689,4 +711,22 @@ correlation_id
 当前仍待深化：
 
 - evidence 与 trace record 的语义级匹配。
-- 页面内点击 evidence / trace 后自动加载详情。
+- adapter invocation 与 recovery action 的页面内详情联动。
+
+## 25. Workbench Trace 图谱当前边界
+
+当前 Workbench 已具备首批只读 Trace 图谱：
+
+- `buildWorkbenchSnapshot()` 暴露 `trace_graphs[]`。
+- 图谱以 `run_id` 为边界。
+- 节点类型包括 `run`、`event`、`evidence`、`trace` 和 `trace_record`。
+- 边类型包括 `run_event`、`run_evidence`、`run_trace`、`trace_record`、`event_evidence_ref`、`event_trace_ref` 和 `correlates`。
+- `correlates` 使用 `correlation_id` 连接 `adapter_result` evidence 与 trace record。
+- Workbench 页面新增 `Trace 图谱` 面板，展示节点、边和 correlation 摘要。
+- 图谱仍遵守 hash-only trace 边界，不展示 raw prompt 或 raw response。
+
+当前仍待深化：
+
+- 图谱节点点击联动 Evidence Detail、Trace Detail 和 Recovery action detail。
+- 图谱缩放、筛选、展开折叠和跨 Run 对比。
+- evidence 与 trace record 的语义级匹配。

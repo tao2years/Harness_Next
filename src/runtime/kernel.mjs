@@ -1586,6 +1586,7 @@ export async function recoverRun({ root, runId }) {
     nextActions.push('restore_artifact_snapshots');
   }
   nextActions.push('rerun_validation');
+  const requiredApproval = affectedArtifacts.length > 0;
   const plan = {
     recovery_id: `recovery-${resolvedRunId}`,
     run_id: resolvedRunId,
@@ -1593,9 +1594,9 @@ export async function recoverRun({ root, runId }) {
     failed_stage: state.current_stage,
     safe_checkpoint_candidates: await checkpointIds(runDir),
     checkpoint_replay: checkpointReplay,
-    data_loss_risk: 'none',
+    data_loss_risk: requiredApproval ? 'artifact_restore' : 'none',
     affected_artifacts: affectedArtifacts,
-    required_approval: false,
+    required_approval: requiredApproval,
     next_actions: nextActions,
     validation_after_recovery: 'harness run validate'
   };
@@ -1622,6 +1623,77 @@ export async function executeRecovery({ root, runId }) {
   }
   const state = await statusRun({ root, runId: resolvedRunId });
   const eventsPath = join(runDir, 'events.jsonl');
+  const approval = plan.required_approval
+    ? await approvalForRecovery({
+        runDir,
+        runId: resolvedRunId,
+        stageId: state.current_stage,
+        plan
+      })
+    : null;
+  if (approval?.record.status === 'pending') {
+    if (approval.created) {
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'approval.requested',
+        stage_id: state.current_stage,
+        actor: { actor_id: 'runtime', actor_type: 'system' },
+        result: {
+          status: 'pending',
+          approval_id: approval.record.approval_id,
+          capability: 'recovery.execute',
+          subject: plan.recovery_id,
+          recovery_id: plan.recovery_id
+        }
+      });
+    }
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: state.current_stage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'recovery_approval_required',
+        approval_id: approval.record.approval_id,
+        recovery_id: plan.recovery_id
+      }
+    });
+    await writeState(runDir);
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: state.current_stage,
+      reason: 'recovery_approval_required'
+    });
+    return {
+      status: 'approval_required',
+      run_id: resolvedRunId,
+      recovery_id: plan.recovery_id,
+      approval: approval.record
+    };
+  }
+  if (approval?.record.status === 'rejected') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'action.blocked',
+      stage_id: state.current_stage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'recovery_approval_rejected',
+        approval_id: approval.record.approval_id,
+        recovery_id: plan.recovery_id
+      }
+    });
+    await writeState(runDir);
+    return {
+      status: 'blocked',
+      run_id: resolvedRunId,
+      recovery_id: plan.recovery_id,
+      approval: approval.record
+    };
+  }
   const startedAt = new Date().toISOString();
   const executionId = `rex-${sha256Hex({ run_id: resolvedRunId, recovery_id: plan.recovery_id, started_at: startedAt }).slice(0, 16)}`;
   await ensureDir(join(recoveryDir, 'executions'));
@@ -1633,7 +1705,8 @@ export async function executeRecovery({ root, runId }) {
     result: {
       status: 'running',
       execution_id: executionId,
-      recovery_id: plan.recovery_id
+      recovery_id: plan.recovery_id,
+      ...(approval?.record.status === 'approved' ? { approval_id: approval.record.approval_id } : {})
     }
   });
   await writeState(runDir);
@@ -1713,6 +1786,7 @@ export async function executeRecovery({ root, runId }) {
     status,
     started_at: startedAt,
     completed_at: new Date().toISOString(),
+    ...(approval?.record.status === 'approved' ? { approval_id: approval.record.approval_id } : {}),
     actions,
     validation
   };
@@ -1726,6 +1800,7 @@ export async function executeRecovery({ root, runId }) {
       status,
       execution_id: executionId,
       recovery_id: plan.recovery_id,
+      ...(approval?.record.status === 'approved' ? { approval_id: approval.record.approval_id } : {}),
       validation_status: validation.status
     }
   });
@@ -1752,6 +1827,35 @@ export async function executeRecovery({ root, runId }) {
     validation: validation.status
   });
   return execution;
+}
+
+async function approvalForRecovery({ runDir, runId, stageId, plan }) {
+  const approvalId = approvalIdFor({
+    runId,
+    stageId,
+    actor: 'runtime',
+    capability: 'recovery.execute',
+    subject: plan.recovery_id
+  });
+  const approvalPath = join(runDir, 'approvals', `${approvalId}.json`);
+  const existing = await readJsonFile(approvalPath, null);
+  if (existing) {
+    return { record: existing, created: false };
+  }
+  const approval = {
+    approval_id: approvalId,
+    run_id: runId,
+    stage_id: stageId,
+    actor: 'runtime',
+    capability: 'recovery.execute',
+    subject: plan.recovery_id,
+    status: 'pending',
+    reason: 'recovery_requires_human_approval',
+    recovery_id: plan.recovery_id,
+    requested_at: new Date().toISOString()
+  };
+  await writeJsonFile(approvalPath, approval);
+  return { record: approval, created: true };
 }
 
 async function checkpointReplayPlan(runDir) {

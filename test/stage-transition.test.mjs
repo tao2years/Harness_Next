@@ -8,6 +8,7 @@ import {
   compilePackage,
   createInstance,
   executeRecovery,
+  recordApprovalDecision,
   recordFileArtifactEvidence,
   recoverRun,
   startRun,
@@ -153,13 +154,24 @@ test('executeRecovery restores drifted file artifact snapshots before revalidati
   await validateRunById({ root, runId: 'latest' });
 
   const recovery = await recoverRun({ root, runId: 'latest' });
+  const requested = await executeRecovery({ root, runId: 'latest' });
+  await recordApprovalDecision({
+    root,
+    runId: 'latest',
+    approvalId: requested.approval.approval_id,
+    decision: 'approve',
+    approver: 'recovery-owner',
+    reason: 'artifact restore approved'
+  });
   const execution = await executeRecovery({ root, runId: 'latest' });
   const report = await validateRunById({ root, runId: 'latest' });
   const events = await readEvents(join(run.runDir, 'events.jsonl'));
 
   assert.equal(recovery.plan.affected_artifacts.length, 1);
   assert.equal(recovery.plan.affected_artifacts[0].evidence_id, evidence.record.evidence_id);
+  assert.equal(recovery.plan.required_approval, true);
   assert.equal(recovery.plan.next_actions.includes('restore_artifact_snapshots'), true);
+  assert.equal(requested.status, 'approval_required');
   assert.equal(
     execution.actions.some((action) => action.action === 'restore_artifact_snapshots' && action.status === 'restored'),
     true
@@ -167,6 +179,52 @@ test('executeRecovery restores drifted file artifact snapshots before revalidati
   assert.equal(events.some((event) => event.type === 'recovery.artifacts_restored'), true);
   assert.equal(await readFile(artifactPath, 'utf8'), '# Recoverable Design\n');
   assert.equal(report.status, 'pass');
+});
+
+test('executeRecovery requires approval before restoring artifact snapshots', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-stage-artifact-recovery-approval-'));
+  const run = await startCompiledRun({ root });
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Approval Recovery Design\n', 'utf8');
+  const evidence = await recordFileArtifactEvidence({
+    root,
+    runId: 'latest',
+    subject: 'design.md',
+    path: designPath
+  });
+  const artifactPath = join(run.runDir, evidence.record.artifact_refs[0].path);
+  await writeFile(artifactPath, '# Drifted Approval Snapshot\n', 'utf8');
+  await validateRunById({ root, runId: 'latest' });
+
+  const recovery = await recoverRun({ root, runId: 'latest' });
+  const blocked = await executeRecovery({ root, runId: 'latest' });
+  const blockedEvents = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(recovery.plan.required_approval, true);
+  assert.equal(blocked.status, 'approval_required');
+  assert.match(blocked.approval.approval_id, /^ap-/);
+  assert.equal(blockedEvents.some((event) => event.type === 'approval.requested'), true);
+  assert.equal(blockedEvents.some((event) => event.type === 'recovery.artifacts_restored'), false);
+  assert.equal(await readFile(artifactPath, 'utf8'), '# Drifted Approval Snapshot\n');
+
+  await recordApprovalDecision({
+    root,
+    runId: 'latest',
+    approvalId: blocked.approval.approval_id,
+    decision: 'approve',
+    approver: 'recovery-owner',
+    reason: 'restore approved'
+  });
+  const execution = await executeRecovery({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(execution.approval_id, blocked.approval.approval_id);
+  assert.equal(
+    execution.actions.some((action) => action.action === 'restore_artifact_snapshots' && action.status === 'restored'),
+    true
+  );
+  assert.equal(events.some((event) => event.type === 'recovery.artifacts_restored'), true);
+  assert.equal(await readFile(artifactPath, 'utf8'), '# Approval Recovery Design\n');
 });
 
 test('advanceRun blocks when the current stage evidence gate is missing', async () => {

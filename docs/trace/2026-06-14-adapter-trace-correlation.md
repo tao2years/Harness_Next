@@ -89,4 +89,4 @@ docs/trace/2026-06-14-adapter-trace-correlation.md
 
 - 当前使用显式 `correlation_id` 做 record 级匹配。
 - Trace record 仍保持 hash-only raw body 策略。
-- 页面内点击 evidence / trace 后自动加载详情仍在后续 Workbench 交互链路中推进。
+- 页面内点击 evidence / trace 后自动加载详情已完成，后续 Workbench 交互链路转向 adapter invocation 详情联动。

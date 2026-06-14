@@ -11,6 +11,7 @@ Adapter invocation 已经具备 Runtime API、CLI、Workbench API 和事件账�
 - Runtime 保存 `output_hash`，用于保留原始输出的可追溯摘要。
 - Evidence 校验以 `normalized_result.status` 为准。
 - Workbench snapshot 直接暴露归一化结果，避免界面依赖 Adapter 私有字段。
+- Workbench Evidence Detail 展示 `normalized_result`、refs、metrics、diagnostics 和 correlation 摘要，不展示原始 adapter output。
 
 ## 2. 结果契约
 
@@ -89,6 +90,7 @@ error
 - `recordAdapterInvocation()` 在创建 `adapter_result` evidence 前调用 `normalizeAdapterResult()`。
 - Runtime 对原始 `output` 生成 `sha256` 摘要并写入 `output_hash`。
 - `validateEvidencePayload("adapter_result")` 改为读取 `payload.normalized_result.status`。
+- Workbench `renderEvidenceDetail()` 对 `adapter_result` 展开归一化摘要字段。
 
 ## 5. TDD 记录
 
@@ -109,8 +111,17 @@ pass 42
 fail 0
 ```
 
+Workbench detail 回归：
+
+```text
+node --test test\workbench.test.mjs --test-name-pattern "workbench evidence detail renders normalized adapter result fields"
+tests 22
+pass 22
+fail 0
+```
+
 ## 6. 当前边界
 
 - 本轮只定义 Runtime 内部统一结果契约，不把 Git、CI、MCP 的真实外部执行器一并接入。
 - 原始输出当前只以哈希进入 Evidence payload；后续若需要保存原始输出，应进入 artifact 区并带独立 hash、policy 和可见性标记。
-- `kind`、`refs` 和 `metrics` 是控制面、Trace Center、Recovery routing 后续扩展的稳定接入点。
+- `kind`、`refs` 和 `metrics` 已进入 Workbench Evidence Detail；Trace Center、Recovery routing 后续可继续读取这些稳定字段。

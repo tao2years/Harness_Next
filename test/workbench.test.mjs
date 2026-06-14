@@ -98,28 +98,28 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(appResponse.status, 200);
     assert.match(app, /Harness_Next Workbench/);
     assert.match(app, /api\/snapshot/);
-    assert.match(app, /Publish Package/);
+    assert.match(app, /发布 Package/);
     assert.match(app, /name="spec_json"/);
-    assert.match(app, /Install Package/);
+    assert.match(app, /安装 Package/);
     assert.match(app, /name="package_id"/);
-    assert.match(app, /Start Run/);
+    assert.match(app, /启动 Run/);
     assert.match(app, /name="instance_id"/);
-    assert.match(app, /Run Actions/);
+    assert.match(app, /Run 操作/);
     assert.match(app, /name="run_id"/);
-    assert.match(app, /Stage Graph/);
+    assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
-    assert.match(app, /Submit Evidence/);
-    assert.match(app, /Submit File Evidence/);
+    assert.match(app, /提交命令 Evidence/);
+    assert.match(app, /提交文件 Evidence/);
     assert.match(app, /name="artifact_path"/);
-    assert.match(app, /Evidence Browser/);
-    assert.match(app, /Recovery Center/);
+    assert.match(app, /Evidence 浏览器/);
+    assert.match(app, /Recovery 恢复中心/);
     assert.match(app, /restore_artifact_snapshots/);
-    assert.match(app, /Design Studio/);
+    assert.match(app, /设计工作台/);
     assert.match(app, /name="change_id"/);
-    assert.match(app, /Publish Change Package/);
-    assert.match(app, /Evolution Inbox/);
-    assert.match(app, /Trace Center/);
-    assert.match(app, /Adapter Registry/);
+    assert.match(app, /发布变更 Package/);
+    assert.match(app, /Evolution 收件箱/);
+    assert.match(app, /Trace 中心/);
+    assert.match(app, /Adapter 注册表/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
     assert.equal(snapshot.adapters.length >= 1, true);
@@ -819,6 +819,128 @@ test('workbench snapshot exposes recovery plans and executions', async () => {
   }
 });
 
+test('workbench recovery center surfaces approval required recovery plans', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-recovery-approval-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-recovery-approval',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [{ stage_id: 'design', gates: ['design-doc'] }],
+      gates: [{ gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-recovery-approval',
+    '--version',
+    'latest',
+    '--request',
+    'install recovery approval'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-recovery-approval',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'recovery approval from workbench'
+  ]);
+  const designPath = join(root, 'design.md');
+  await writeFile(designPath, '# Recovery Approval Design\n', 'utf8');
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/file-artifact`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-recovery-approval',
+        subject: 'design.md',
+        path: designPath
+      })
+    });
+    const evidence = await evidenceResponse.json();
+    await writeFile(
+      join(root, '.harness', 'runs', 'run-recovery-approval', evidence.record.artifact_refs[0].path),
+      '# Drifted Recovery Approval Snapshot\n',
+      'utf8'
+    );
+    await fetch(`http://127.0.0.1:${port}/api/runs/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-recovery-approval' })
+    });
+    const recoveryResponse = await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-recovery-approval' })
+    });
+    const recovery = await recoveryResponse.json();
+    const executionResponse = await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-recovery-approval', execute: true })
+    });
+    const execution = await executionResponse.json();
+    const decisionResponse = await fetch(`http://127.0.0.1:${port}/api/approvals/decide`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-recovery-approval',
+        approval_id: execution.approval.approval_id,
+        decision: 'approve',
+        approver: 'recovery-owner',
+        reason: 'approved in workbench'
+      })
+    });
+    const decision = await decisionResponse.json();
+    const approvedExecutionResponse = await fetch(`http://127.0.0.1:${port}/api/runs/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-recovery-approval', execute: true })
+    });
+    const approvedExecution = await approvedExecutionResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(evidenceResponse.status, 201);
+    assert.equal(recoveryResponse.status, 200);
+    assert.equal(executionResponse.status, 200);
+    assert.equal(decisionResponse.status, 200);
+    assert.equal(approvedExecutionResponse.status, 200);
+    assert.equal(recovery.plan.required_approval, true);
+    assert.equal(execution.status, 'approval_required');
+    assert.match(execution.approval.approval_id, /^ap-/);
+    assert.equal(decision.status, 'approved');
+    assert.equal(approvedExecution.status, 'recovered');
+    assert.equal(approvedExecution.approval_id, execution.approval.approval_id);
+    assert.equal(snapshot.recovery[0].plan.required_approval, true);
+    assert.equal(snapshot.recovery[0].plan.approval.status, 'approved');
+    assert.equal(snapshot.recovery[0].plan.approval.approval_id, execution.approval.approval_id);
+    assert.match(appScript, /data-approval-id/);
+    assert.match(appScript, /审批：需要/);
+    assert.match(appScript, /recovery_approval_required/);
+    assert.match(app, /审批决策/);
+    assert.match(app, /id="approval-decision-form"/);
+    assert.match(appScript, /api\/approvals\/decide/);
+  } finally {
+    await close(server);
+  }
+});
+
 test('workbench evolution inbox extracts reviews and promotes lessons', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-evolution-inbox-'));
   const compiled = await compilePackage({
@@ -1039,6 +1161,7 @@ test('workbench exposes evidence and trace detail correlation for a run', async 
   const port = server.address().port;
   try {
     const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
     const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -1072,8 +1195,12 @@ test('workbench exposes evidence and trace detail correlation for a run', async 
     );
     const traceDetail = await traceDetailResponse.json();
 
-    assert.match(app, /Evidence Detail/);
-    assert.match(app, /Trace Detail/);
+    assert.match(app, /Evidence 详情/);
+    assert.match(app, /Trace 详情/);
+    assert.match(appScript, /data-evidence-id/);
+    assert.match(appScript, /data-trace-id/);
+    assert.match(appScript, /loadEvidenceDetail/);
+    assert.match(appScript, /loadTraceDetail/);
     assert.equal(evidenceDetailResponse.status, 200);
     assert.equal(evidenceDetail.record.evidence_id, evidence.record.evidence_id);
     assert.equal(evidenceDetail.producer_event.event_hash, evidence.record.producer_event_id);
@@ -1187,6 +1314,111 @@ test('workbench adapter registry invokes adapters through the runtime api', asyn
     assert.equal(invoked.record.payload.normalized_result.refs[0].value, 'success');
     assert.equal(snapshot.runs[0].evidence_count, 1);
     assert.equal(snapshot.evidence[0].records[0].kind, 'adapter_result');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench evidence detail renders normalized adapter result fields', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-adapter-detail-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-adapter-detail',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-adapter-detail',
+    '--version',
+    'latest',
+    '--request',
+    'install adapter detail package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-adapter-detail',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'adapter detail flow'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    const invokeResponse = await fetch(`http://127.0.0.1:${port}/api/adapters/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-adapter-detail',
+        adapter_id: 'ci',
+        operation: 'run_check',
+        capability: 'ci.run_check',
+        subject: 'ci check',
+        status: 'success',
+        output: { check: 'unit', conclusion: 'success' }
+      })
+    });
+    const invoked = await invokeResponse.json();
+    const evidenceDetail = await (
+      await fetch(
+        `http://127.0.0.1:${port}/api/evidence/detail?run_id=run-adapter-detail&evidence_id=${encodeURIComponent(invoked.record.evidence_id)}`
+      )
+    ).json();
+
+    assert.equal(invokeResponse.status, 201);
+    assert.equal(evidenceDetail.record.payload.normalized_result.kind, 'ci_check');
+    assert.equal(evidenceDetail.record.payload.normalized_result.summary, 'unit');
+    assert.equal(evidenceDetail.record.payload.normalized_result.refs[0].kind, 'ci_conclusion');
+    assert.equal(evidenceDetail.record.payload.correlation.adapter_id, 'ci');
+    assert.match(appScript, /normalized_result/);
+    assert.match(appScript, /Adapter 结果：/);
+    assert.match(appScript, /引用：/);
+    assert.match(appScript, /指标：/);
+    assert.match(appScript, /关联：/);
   } finally {
     await close(server);
   }
@@ -1366,6 +1598,8 @@ test('workbench correlates adapter evidence with trace records by correlation id
   await listen(server);
   const port = server.address().port;
   try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
     const invokeResponse = await fetch(`http://127.0.0.1:${port}/api/adapters/invoke`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -1437,10 +1671,19 @@ test('workbench correlates adapter evidence with trace records by correlation id
         `http://127.0.0.1:${port}/api/traces/detail?run_id=run-adapter-trace-correlation&trace_id=${encodeURIComponent(imported.trace_id)}`
       )
     ).json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const traceGraph = snapshot.trace_graphs.find((graph) => graph.run_id === 'run-adapter-trace-correlation');
 
     assert.equal(invokeResponse.status, 201);
     assert.match(correlationId, /^corr-[a-f0-9]{16}$/);
     assert.equal(invoked.record.payload.correlation.adapter_id, 'ci');
+    assert.match(app, /Trace 图谱/);
+    assert.match(app, /id="trace-graphs"/);
+    assert.match(appScript, /renderTraceGraphs/);
+    assert.equal(traceGraph.nodes.some((node) => node.type === 'trace_record' && node.ref === 'adapter-trace-record-1'), true);
+    assert.equal(traceGraph.nodes.some((node) => node.type === 'evidence' && node.ref === invoked.record.evidence_id), true);
+    assert.equal(traceGraph.edges.some((edge) => edge.kind === 'correlates' && edge.correlation_id === correlationId), true);
+    assert.equal(traceGraph.edges.some((edge) => edge.kind === 'event_trace_ref' && edge.to === `trace:${imported.trace_id}`), true);
     assert.equal(evidenceDetail.related_trace_records[0].trace_id, imported.trace_id);
     assert.equal(evidenceDetail.related_trace_records[0].record.source_id, 'adapter-trace-record-1');
     assert.equal(evidenceDetail.related_trace_records[0].record.correlation.correlation_id, correlationId);
