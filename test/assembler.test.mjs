@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -73,6 +73,18 @@ const SPEC = {
     ]
   },
   trace: { provider: 'ccrt', required: false },
+  context: {
+    items: [
+      {
+        context_id: 'design-doc',
+        source: 'repo_file',
+        path: 'docs/design.md',
+        required: false,
+        lifecycle: ['load', 'inject', 'freeze'],
+        stage_refs: ['design']
+      }
+    ]
+  },
   evolution: { candidate_types: ['pattern', 'pitfall'] }
 };
 
@@ -116,6 +128,14 @@ test('compilePackage compiles a multi-stage spec into deterministic product pack
   assert.deepEqual(first.lock.evidence_contract.gates, SPEC.gates);
   assert.deepEqual(first.lock.checkpoint_plan.stages.implementation, { trigger: 'after_stage' });
   assert.deepEqual(first.lock.recovery_plan.stages.design, { routes: ['revise_spec'] });
+  assert.deepEqual(first.lock.context_plan.items[0], {
+    context_id: 'design-doc',
+    source: 'repo_file',
+    path: 'docs/design.md',
+    required: false,
+    lifecycle: ['load', 'inject', 'freeze'],
+    stage_refs: ['design']
+  });
   assert.deepEqual(first.lock.trace_plan, { provider: 'ccrt', required: false });
   assert.deepEqual(first.lock.evolution_plan, { candidate_types: ['pattern', 'pitfall'] });
 });
@@ -210,6 +230,51 @@ test('startRun enters the package runtime plan entry stage', async () => {
 
   assert.equal(status.current_stage, 'design');
   assert.equal(stageEvent.stage_id, 'design');
+});
+
+test('startRun materializes context lifecycle plan as runtime facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-context-lifecycle-'));
+  await mkdir(join(root, 'docs'), { recursive: true });
+  await writeFile(join(root, 'docs', 'design.md'), '# Design\n\nContext facts.\n', 'utf8');
+  const spec = {
+    ...SPEC,
+    package_id: 'context-lifecycle',
+    context: {
+      items: [
+        {
+          context_id: 'design-doc',
+          source: 'repo_file',
+          path: 'docs/design.md',
+          required: true,
+          lifecycle: ['load', 'inject', 'freeze'],
+          stage_refs: ['design']
+        }
+      ]
+    }
+  };
+  const compiled = await compilePackage({ root, spec });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'materialize context lifecycle'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-context-lifecycle',
+    request: 'materialize context lifecycle',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const plan = JSON.parse(await readFile(join(run.runDir, 'context', 'plan.json'), 'utf8'));
+  const frozen = JSON.parse(await readFile(join(run.runDir, 'context', 'frozen', 'design-doc.json'), 'utf8'));
+
+  assert.equal(plan.items[0].context_id, 'design-doc');
+  assert.equal(events.some((event) => event.type === 'context.loaded' && event.result.context_id === 'design-doc'), true);
+  assert.equal(events.some((event) => event.type === 'context.injected' && event.result.context_id === 'design-doc'), true);
+  assert.equal(events.some((event) => event.type === 'context.frozen' && event.result.context_hash === frozen.context_hash), true);
+  assert.equal(frozen.status, 'frozen');
+  assert.match(frozen.context_hash, /^[a-f0-9]{64}$/);
 });
 
 test('validateRunById uses evidence_contract gates when top-level gates are absent', async () => {

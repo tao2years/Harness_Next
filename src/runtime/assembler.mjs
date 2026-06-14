@@ -43,6 +43,7 @@ const DEFAULT_SPEC = {
     ]
   },
   trace: { provider: 'manual', required: false },
+  context: { items: [] },
   evolution: { candidate_types: [] },
   dependencies: []
 };
@@ -77,6 +78,7 @@ export function compileHarnessPackage(spec = defaultSpec(), { adapterRegistry = 
       ])
     )
   };
+  const contextPlan = normalized.context;
   const tracePlan = normalized.trace ?? { provider: 'manual', required: false };
   const evolutionPlan = normalized.evolution ?? { candidate_types: [] };
   const specHash = sha256Hex(normalized);
@@ -93,6 +95,7 @@ export function compileHarnessPackage(spec = defaultSpec(), { adapterRegistry = 
     evidence_contract: evidenceContract,
     checkpoint_plan: checkpointPlan,
     recovery_plan: recoveryPlan,
+    context_plan: contextPlan,
     trace_plan: tracePlan,
     evolution_plan: evolutionPlan,
     dependencies: normalized.dependencies,
@@ -139,6 +142,7 @@ function normalizeSpec(spec) {
     gates,
     capability_bindings: merged.capability_bindings ?? [],
     policy: merged.policy ?? { rules: [] },
+    context: normalizeContextPlan(merged.context ?? { items: [] }),
     trace: merged.trace ?? { provider: 'manual', required: false },
     evolution: merged.evolution ?? { candidate_types: [] },
     dependencies: normalizeDependencies(merged.dependencies ?? [])
@@ -221,6 +225,21 @@ function validateSpec(spec, { adapterRegistry = null } = {}) {
     }
     assertSafePathSegment(dependency.version, 'dependency package version');
   }
+
+  for (const item of spec.context.items ?? []) {
+    if (!isNonEmptyString(item.context_id)) {
+      throw new Error('Context item context_id is required');
+    }
+    assertSafePathSegment(item.context_id, 'context id');
+    if (!Array.isArray(item.lifecycle) || item.lifecycle.length === 0) {
+      throw new Error(`Context lifecycle is required: ${item.context_id}`);
+    }
+    for (const action of item.lifecycle) {
+      if (!['load', 'inject', 'distill', 'unload', 'freeze', 'promote'].includes(action)) {
+        throw new Error(`Unsupported context lifecycle action: ${action}`);
+      }
+    }
+  }
 }
 
 function validateAdapterCoverage(capabilityBindings, adapterRegistry) {
@@ -249,6 +268,21 @@ function normalizeDependencies(dependencies) {
     version: dependency.version ?? 'latest',
     scope: dependency.scope ?? null
   }));
+}
+
+function normalizeContextPlan(context) {
+  const items = Array.isArray(context?.items) ? context.items : [];
+  return {
+    schema_version: context?.schema_version ?? 1,
+    items: items.map((item) => ({
+      context_id: item.context_id,
+      source: item.source ?? 'repo_file',
+      path: item.path ?? null,
+      required: Boolean(item.required ?? false),
+      lifecycle: item.lifecycle ?? ['load', 'inject'],
+      stage_refs: item.stage_refs ?? []
+    }))
+  };
 }
 
 function compileRuntimePlan(spec) {

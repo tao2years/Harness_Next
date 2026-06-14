@@ -1,5 +1,5 @@
 import { access, copyFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
 import { appendEvent, readEvents, validateEventChain } from './events.mjs';
@@ -702,6 +702,7 @@ export async function startRun({
   await ensureDir(join(runDir, 'approvals'));
   await ensureDir(join(runDir, 'recovery'));
   await ensureDir(join(runDir, 'traces'));
+  await ensureDir(join(runDir, 'context'));
   await copyFile(packageLockPath, join(runDir, 'package.lock.json'));
   await copyFile(instanceLockPath, join(runDir, 'instance.lock.json'));
   await writeJsonFile(join(runDir, 'run.json'), {
@@ -729,6 +730,14 @@ export async function startRun({
     type: 'run.started',
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: { status: 'running' }
+  });
+  await materializeContextPlan({
+    root,
+    runDir,
+    runId,
+    eventsPath,
+    stageId: entryStage,
+    contextPlan: packageLock.context_plan ?? { schema_version: 1, items: [] }
   });
   const stageEvent = await appendEvent(eventsPath, {
     run_id: runId,
@@ -768,6 +777,105 @@ export async function startRun({
   });
 
   return { runId, runDir, packageLockPath, instanceLockPath };
+}
+
+async function materializeContextPlan({ root, runDir, runId, eventsPath, stageId, contextPlan }) {
+  const plan = contextPlan ?? { schema_version: 1, items: [] };
+  await writeJsonFile(join(runDir, 'context', 'plan.json'), plan);
+  for (const item of plan.items ?? []) {
+    await appendEvent(eventsPath, {
+      run_id: runId,
+      type: 'context.loaded',
+      stage_id: stageId,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'loaded',
+        context_id: item.context_id,
+        source: item.source ?? 'repo_file',
+        path: item.path ?? null,
+        lifecycle: item.lifecycle ?? []
+      }
+    });
+    if ((item.lifecycle ?? []).includes('inject')) {
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'context.injected',
+        stage_id: stageId,
+        actor: { actor_id: 'runtime', actor_type: 'system' },
+        result: {
+          status: 'injected',
+          context_id: item.context_id,
+          stage_refs: item.stage_refs ?? []
+        }
+      });
+    }
+    if ((item.lifecycle ?? []).includes('freeze')) {
+      const frozen = await freezeContextItem({ root, runDir, item });
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'context.frozen',
+        stage_id: stageId,
+        actor: { actor_id: 'runtime', actor_type: 'system' },
+        result: {
+          status: frozen.status,
+          context_id: item.context_id,
+          context_hash: frozen.context_hash,
+          frozen_path: frozen.frozen_path,
+          source_path: frozen.source_path,
+          reason: frozen.reason ?? null
+        }
+      });
+    }
+  }
+}
+
+async function freezeContextItem({ root, runDir, item }) {
+  let sourcePath = null;
+  let contextHash = sha256Hex(item);
+  let status = 'frozen';
+  let reason = null;
+  if (item.path) {
+    sourcePath = resolveContextSourcePath(root, item.path);
+    try {
+      contextHash = sha256BytesHex(await readFile(sourcePath));
+    } catch (error) {
+      if (error.code !== 'ENOENT' || item.required) {
+        throw error;
+      }
+      status = 'missing_optional_source';
+      reason = 'source_not_found';
+      contextHash = sha256Hex({ context_id: item.context_id, path: item.path, status, reason });
+    }
+  }
+  const frozen = {
+    schema_version: 1,
+    context_id: item.context_id,
+    source: item.source ?? 'repo_file',
+    source_path: sourcePath,
+    context_hash: contextHash,
+    status,
+    reason,
+    frozen_at: new Date().toISOString()
+  };
+  const frozenPath = join(runDir, 'context', 'frozen', `${item.context_id}.json`);
+  await writeJsonFile(frozenPath, frozen);
+  return {
+    ...frozen,
+    frozen_path: frozenPath
+  };
+}
+
+function resolveContextSourcePath(root, candidatePath) {
+  if (typeof candidatePath !== 'string' || candidatePath.trim() === '') {
+    throw new Error('Context source path is required');
+  }
+  const base = resolve(root);
+  const target = resolve(base, candidatePath);
+  const relativePath = relative(base, target);
+  if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+    throw new Error('Context source path must stay within the harness root');
+  }
+  return target;
 }
 
 export async function statusRun({ root, runId }) {

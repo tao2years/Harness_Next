@@ -164,6 +164,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
 - Trace 图谱：展示 event、Evidence、Trace bundle、Trace record、recovery execution、recovery action 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail，event 节点联动 Event Detail；支持节点类型筛选、边关系折叠、节点摘要展开和缩放；`trace_record` 节点身份包含 `trace_id`，避免同名 record ref 合并。
+- Context Lifecycle：Assembler 输出 `context_plan`；Run 启动写入 `context/plan.json`，记录 `context.loaded`、`context.injected`、`context.frozen`，并写入 `context/frozen/{context_id}.json`。
 
 Design Studio 的首批默认生命周期是：
 
