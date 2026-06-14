@@ -1,5 +1,27 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWK Trust Material
+
+更新时间：2026-06-15
+
+Provider Trust Bundle 已支持 JWK / JWKS 输入：
+
+- `trust provider-add --public-key` 继续兼容 PEM。
+- `trust provider-add --public-key-jwk` 支持单把 JWK JSON。
+- `trust provider-add --public-key-jwks` 支持 JWKS JSON。
+- JWKS 输入会按 `key_id / kid` 选择单把 key 写入 key ring。
+- key ring 内持久化 canonical JWK。
+- Ed25519 receipt 验签可以从 JWK 创建 public key。
+- `public_key_hash` 基于规范化后的 key material 计算。
+
+当前仍待深化：
+
+- 远程 JWKS URL 拉取、缓存和刷新。
+- JWKS kid 轮换发现。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider Key Status Governance
 
 更新时间：2026-06-15

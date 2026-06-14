@@ -1,5 +1,27 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider JWK Trust Material
+
+更新时间：2026-06-15 00:01:11 +08:00
+
+本轮关闭 provider trust material 的首批 JWK 缺口：remote anchor receipt 的 Ed25519 验签不再只依赖 PEM public key，也可以使用 JWK / JWKS 输入。
+
+已完成：
+
+- CLI 支持 `--public-key-jwk`。
+- CLI 支持 `--public-key-jwks`。
+- Runtime 支持 JWK canonical 持久化。
+- Runtime 支持从 JWKS 中按 `kid` 选择 key。
+- Governance Audit 能使用 JWK public key 完成 Ed25519 receipt 验签。
+
+剩余缺口更新：
+
+- JWK / JWKS 本地输入首批能力已经落地。
+- 远程 JWKS URL 拉取、缓存、刷新和 pinning 仍未完成。
+- JWKS kid 轮换发现与 missing key finding 仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider Key Status Governance
 
 更新时间：2026-06-15 00:01:11 +08:00

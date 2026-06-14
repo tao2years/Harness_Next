@@ -245,6 +245,12 @@ export function parseCliArgs(argv) {
     } else if (token === '--public-key') {
       parsed.publicKey = requireOptionValue(args, index, token, { allowLeadingDash: true });
       index += 1;
+    } else if (token === '--public-key-jwk') {
+      parsed.publicKey = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--public-key-jwks') {
+      parsed.publicKey = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--valid-from') {
       parsed.validFrom = requireOptionValue(args, index, token);
       index += 1;

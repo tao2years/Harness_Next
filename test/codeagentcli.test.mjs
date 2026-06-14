@@ -457,6 +457,34 @@ test('parseCliArgs dispatches supported harness commands', () => {
     reason: 'compromised key retired',
     actor: 'security-admin'
   });
+  assert.deepEqual(parseCliArgs([
+    'trust',
+    'provider-add',
+    '--root',
+    'D:/repo',
+    '--provider-id',
+    'jwk-provider',
+    '--endpoint-origin',
+    'https://anchor.example.test/v1/anchors',
+    '--signer',
+    'jwk-provider',
+    '--algorithm',
+    'ed25519-remote-receipt',
+    '--key-id',
+    'jwk-key-1',
+    '--public-key-jwk',
+    '{"kty":"OKP","crv":"Ed25519","x":"abc","kid":"jwk-key-1"}'
+  ]), {
+    command: 'trust',
+    subcommand: 'provider-add',
+    root: 'D:/repo',
+    providerId: 'jwk-provider',
+    endpointOrigin: 'https://anchor.example.test/v1/anchors',
+    signer: 'jwk-provider',
+    algorithm: 'ed25519-remote-receipt',
+    keyId: 'jwk-key-1',
+    publicKey: '{"kty":"OKP","crv":"Ed25519","x":"abc","kid":"jwk-key-1"}'
+  });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',
     subcommand: 'attach',

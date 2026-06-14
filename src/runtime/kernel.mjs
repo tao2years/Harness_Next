@@ -2,7 +2,7 @@ import { access, copyFile, readFile, readdir, stat, unlink } from 'node:fs/promi
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { createPublicKey, timingSafeEqual, verify as verifySignature } from 'node:crypto';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
-import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
+import { canonicalJson, sha256BytesHex, sha256Hex } from '../core/hash.mjs';
 import { appendEvent, readEvents, validateEventChain } from './events.mjs';
 import { projectRunState, stateHash } from './state.mjs';
 import { createCheckpoint } from './checkpoint.mjs';
@@ -1037,7 +1037,7 @@ export async function upsertAnchorProviderTrust({
   const existing = await readJsonFile(trustPath, null);
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
   const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
-  const normalizedPublicKey = publicKey ? normalizePublicKeyMaterial(publicKey) : existingProvider?.public_key ?? null;
+  const normalizedPublicKey = publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null;
   const keyRing = upsertProviderKeyRing({
     existingProvider,
     algorithm: normalizedAlgorithm,
@@ -6242,7 +6242,7 @@ function normalizeAnchorProviderTrustRecord(provider) {
     status: normalizeAnchorProviderTrustStatus(provider.status ?? 'untrusted'),
     key_id: activeKey?.key_id ?? provider.key_id ?? null,
     public_key_hash: activeKey?.public_key_hash ?? provider.public_key_hash ?? null,
-    public_key: activeKey?.public_key ?? (provider.public_key ? normalizePublicKeyMaterial(provider.public_key) : null),
+    public_key: activeKey?.public_key ?? (provider.public_key ? normalizePublicKeyMaterial(provider.public_key, { keyId: provider.key_id ?? null }) : null),
     keys
   };
 }
@@ -6263,7 +6263,7 @@ function upsertProviderKeyRing({
   if (!publicKey) {
     return { keys: existingKeys };
   }
-  const normalizedPublicKey = normalizePublicKeyMaterial(publicKey);
+  const normalizedPublicKey = normalizePublicKeyMaterial(publicKey, { keyId: normalizedKeyId });
   const keyRecord = {
     schema_version: 1,
     key_id: normalizedKeyId,
@@ -6289,7 +6289,7 @@ function normalizeProviderKeys(provider, fallback = {}) {
   const keys = rawKeys
     .filter((key) => key && typeof key === 'object')
     .map((key) => {
-      const publicKey = key.public_key ? normalizePublicKeyMaterial(key.public_key) : null;
+      const publicKey = key.public_key ? normalizePublicKeyMaterial(key.public_key, { keyId: key.key_id ?? fallback.keyId ?? null }) : null;
       return {
         ...key,
         key_id: key.key_id ?? null,
@@ -6306,7 +6306,7 @@ function normalizeProviderKeys(provider, fallback = {}) {
     })
     .filter((key) => key.key_id && key.algorithm);
   if (keys.length === 0 && (fallback.publicKey || fallback.publicKeyHash)) {
-    const publicKey = fallback.publicKey ? normalizePublicKeyMaterial(fallback.publicKey) : null;
+    const publicKey = fallback.publicKey ? normalizePublicKeyMaterial(fallback.publicKey, { keyId: fallback.keyId ?? null }) : null;
     keys.push({
       schema_version: 1,
       key_id: fallback.keyId ?? (publicKey ? `${fallback.algorithm ?? 'key'}-${sha256Hex(publicKey).slice(0, 12)}` : null),
@@ -6467,7 +6467,7 @@ function verifyRemoteReceiptSignature({ signature, payloadHash, provider }) {
       return { status: 'failed', failures: ['signature.value_missing'] };
     }
     try {
-      const publicKey = createPublicKey(provider.public_key);
+      const publicKey = createProviderPublicKey(provider.public_key);
       const ok = verifySignature(
         null,
         Buffer.from(payloadHash, 'utf8'),
@@ -6496,8 +6496,50 @@ function constantTimeStringEqual(left, right) {
   return timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function normalizePublicKeyMaterial(publicKey) {
-  return String(publicKey).replace(/\\n/g, '\n');
+function createProviderPublicKey(publicKey) {
+  const normalized = normalizePublicKeyMaterial(publicKey);
+  const jwk = parsePublicKeyJson(normalized);
+  if (jwk?.kty) {
+    return createPublicKey({ key: jwk, format: 'jwk' });
+  }
+  return createPublicKey(normalized);
+}
+
+function normalizePublicKeyMaterial(publicKey, { keyId = null } = {}) {
+  const material = String(publicKey).replace(/\\n/g, '\n').trim();
+  const parsed = parsePublicKeyJson(material);
+  if (!parsed) {
+    return material;
+  }
+  if (Array.isArray(parsed.keys)) {
+    const selected = keyId
+      ? parsed.keys.find((key) => key?.kid === keyId) ?? null
+      : parsed.keys[0] ?? null;
+    if (!selected) {
+      throw new Error(`JWK not found in JWKS for key id: ${keyId}`);
+    }
+    return canonicalJson(selected);
+  }
+  if (parsed.kty) {
+    return canonicalJson(parsed);
+  }
+  return material;
+}
+
+function parsePublicKeyJson(publicKey) {
+  if (typeof publicKey !== 'string') {
+    return null;
+  }
+  const trimmed = publicKey.trim();
+  if (!trimmed.startsWith('{')) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 async function collectPackagePolicyAuditSnapshots(registryRoot) {

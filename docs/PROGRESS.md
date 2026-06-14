@@ -1,5 +1,46 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider JWK Trust Material
+
+更新时间：2026-06-15 00:01:11 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 provider public key trust material 从 PEM 扩展到 JWK / JWKS 输入，使 Ed25519 remote receipt 可以通过 JSON key material 完成真实验签。
+
+已完成：
+
+- CLI 新增 `--public-key-jwk`。
+- CLI 新增 `--public-key-jwks`。
+- `--public-key` 继续兼容 PEM。
+- Runtime 支持规范化 JWK JSON，并以 canonical JSON 形式持久化。
+- Runtime 支持从 JWKS JSON 中按 `key_id / kid` 选择单把 key 写入 key ring。
+- Ed25519 receipt 验签支持从 canonical JWK 创建 public key。
+- `public_key_hash` 基于规范化后的 PEM 或 JWK material 计算。
+- 测试覆盖 JWK public key 注册、remote receipt 签名和 Governance Audit 验签。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-jwk-trust-material.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "JWK|ed25519"
+```
+
+下一步优先级：
+
+1. 远程 JWKS URL 拉取、缓存和刷新。
+2. JWKS kid 轮换发现与 missing key finding。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口。
+5. 透明日志 inclusion proof。
+
 ## 最新增量：Provider Key Status Governance
 
 更新时间：2026-06-15 00:01:11 +08:00
@@ -1257,9 +1298,9 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化 JWK / JWKS 和 X.509 证书链，把 provider trust material 从 PEM key 扩展到组织级信任材料。
-2. 深化 receipt 在线重新验证入口，让历史 anchor receipt 能被独立复核。
-3. 深化透明日志查询与 receipt inclusion proof。
+1. 深化远程 JWKS URL 拉取、缓存、刷新和 pinning 策略。
+2. 深化 X.509 证书链验证。
+3. 深化 receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 9. 阅读顺序
 
@@ -1271,6 +1312,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-15-provider-jwk-trust-material.md`
 7. `docs/trace/2026-06-15-provider-key-status-governance.md`
 7. `docs/trace/2026-06-14-provider-key-rotation.md`
 7. `docs/trace/2026-06-14-provider-ed25519-verification.md`
