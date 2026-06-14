@@ -1,5 +1,38 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench 治理审计控制面
+
+更新时间：2026-06-14 15:45:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Governance / Audit 从 registry 事实能力推进到 Workbench 可审视控制面。
+
+已完成：
+
+- Workbench snapshot 新增 `governance.audit`。
+- Registry event ledger 校验状态、事件数、head event hash 进入控制面。
+- Audit anchor latest pointer 与完整 anchor chain 进入控制面。
+- Package policy snapshot、dependency graph policy、签名状态进入控制面。
+- Instance 冻结范围与 Run 运行范围进入治理审计摘要。
+- Workbench 页面新增“治理审计”面板。
+- 测试覆盖 `snapshot summarizes` 和 `serves the app shell` 两条 Workbench 主测试路径。
+- 全量 `npm test` 通过，当前 137 条测试全部成功。
+- `codeagentcli plugin validate D:\harness_repos\Harness_Next` 通过。
+- 浏览器验证确认治理审计面板渲染 ledger、anchor、Package audit event、policy snapshot、Instance scope，控制台错误为 0。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-workbench-governance-audit.md
+```
+
+下一步优先级：
+
+1. Context Lifecycle 控制面：展示 context plan、loaded、injected、frozen 和 frozen hash。
+2. Policy 与 Instance 边界联动：把 target path、permission、adapter binding、secret profile 纳入运行时 violation evidence。
+3. Contract Editor 深化：补齐 policy editor、PackageLock diff preview 和流程图编辑。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 最后更新：2026-06-14 15:12:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
 当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联、Workbench Evidence / Trace 详情关联、页面内点击加载详情、Trace 图谱、Trace 图谱节点联动、Event Detail、Recovery action 图谱节点、Trace 图谱视图控制、trace_record 节点身份去重、Package Registry audit anchor、Context Lifecycle 运行事实、Instance 冻结范围深化、adapter result 归一化详情展示、Recovery artifact restore 审批保护、Workbench 审批决策入口和 Contract Editor 已形成可运行产品主链；最近完成 Package Registry 审计锚点、Context Lifecycle loaded/injected/frozen 事件和 InstanceLock repo/workspace/target/permission/adapter/secret/delivery 冻结，下一步推进 Governance / Audit 视图和 Context Lifecycle 后续动作产品化。

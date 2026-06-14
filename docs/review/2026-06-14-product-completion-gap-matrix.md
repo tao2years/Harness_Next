@@ -1,5 +1,23 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Governance / Audit 控制面
+
+更新时间：2026-06-14 15:45:00 +08:00
+
+本轮已把 Governance / Audit 从 registry 后端事实推进到 Workbench 可审视控制面：
+
+- Registry event ledger 状态、事件数、head seq、head event hash 可在 snapshot 中读取。
+- Audit anchor latest pointer 和完整 anchor chain 可在 snapshot 中读取。
+- Package policy snapshot、dependency graph policy 和签名状态可在 snapshot 中读取。
+- Instance 冻结范围和 Run 运行范围可在 Workbench 治理审计面板查看。
+
+剩余缺口更新：
+
+- remote append-only audit provider 仍未接入。
+- audit report export API 仍未接入。
+- Context Lifecycle 尚未进入独立 Workbench 面板，也尚未与治理审计联动。
+- Instance-aware policy validation 与 violation evidence 仍需深化。
+
 日期：2026-06-14  
 分支：`wt/runtime-kernel-dev`  
 依据：原始需求、成品系统架构、工程实施计划、当前代码、当前测试、两个只读审视代理结论。

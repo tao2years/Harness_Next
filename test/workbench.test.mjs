@@ -64,6 +64,18 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
     '--request',
     'design workbench flow'
   ]);
+  await runCli([
+    'package',
+    'audit-anchor',
+    '--root',
+    root,
+    '--provider',
+    'local_file',
+    '--subject',
+    'organization.registry',
+    '--actor',
+    'workbench-test'
+  ]);
 
   const snapshot = await buildWorkbenchSnapshot({ root });
 
@@ -90,6 +102,21 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
   assert.equal(snapshot.runs[0].stage_graph.stages[0].status, 'current');
   assert.equal(snapshot.runs[0].stage_graph.transitions[0].condition, 'design-doc.pass');
   assert.equal(snapshot.latest_run.run_id, 'run-workbench');
+  assert.equal(snapshot.governance.audit.registry_event_log.status, 'valid');
+  assert.equal(snapshot.governance.audit.registry_event_log.event_count, 1);
+  assert.equal(snapshot.governance.audit.coverage.registry_event_count, 1);
+  assert.equal(snapshot.governance.audit.coverage.anchored_event_count, 1);
+  assert.equal(snapshot.governance.audit.latest_anchor.subject, 'organization.registry');
+  assert.equal(snapshot.governance.audit.anchor_chain.length, 1);
+  assert.equal(snapshot.governance.audit.anchor_chain[0].signature.status, 'signed');
+  assert.equal(snapshot.governance.audit.package_events[0].type, 'package.installed');
+  assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
+  assert.equal(snapshot.governance.audit.policy_snapshots[0].rule_count, 1);
+  assert.equal(snapshot.governance.audit.instance_scopes[0].instance_id, installed.instanceId);
+  assert.equal(snapshot.governance.audit.instance_scopes[0].permission_count, 1);
+  assert.equal(snapshot.governance.audit.instance_scopes[0].enforced_permission_count, 1);
+  assert.equal(snapshot.governance.audit.run_scopes[0].run_id, 'run-workbench');
+  assert.equal(snapshot.governance.audit.run_scopes[0].adapter_count, 1);
 });
 
 test('workbench server serves the app shell and snapshot api', async () => {
@@ -109,10 +136,13 @@ test('workbench server serves the app shell and snapshot api', async () => {
   try {
     const appResponse = await fetch(`http://127.0.0.1:${port}/`);
     const app = await appResponse.text();
+    const appScriptResponse = await fetch(`http://127.0.0.1:${port}/app.js`);
+    const appScript = await appScriptResponse.text();
     const snapshotResponse = await fetch(`http://127.0.0.1:${port}/api/snapshot`);
     const snapshot = await snapshotResponse.json();
 
     assert.equal(appResponse.status, 200);
+    assert.equal(appScriptResponse.status, 200);
     assert.match(app, /Harness_Next Workbench/);
     assert.match(app, /api\/snapshot/);
     assert.match(app, /发布 Package/);
@@ -125,6 +155,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="run_id"/);
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
+    assert.match(app, /id="governance-audit"/);
+    assert.match(appScript, /renderGovernanceAudit/);
     assert.match(app, /提交命令 Evidence/);
     assert.match(app, /提交文件 Evidence/);
     assert.match(app, /name="artifact_path"/);
@@ -139,6 +171,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Adapter 注册表/);
     assert.equal(snapshotResponse.status, 200);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
+    assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
+    assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
+    assert.equal(snapshot.governance.audit.coverage.package_policy_count, 1);
     assert.equal(snapshot.adapters.length >= 1, true);
     assert.deepEqual(
       snapshot.adapters.map((adapter) => adapter.adapter_id),

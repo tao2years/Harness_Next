@@ -550,6 +550,10 @@ tests|command_result|npm test</textarea></label>
         <div id="instances" class="stack"></div>
       </div>
       <div class="panel wide">
+        <div class="panel-title"><h2>治理审计</h2></div>
+        <div id="governance-audit" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>Run 执行记录</h2></div>
         <div id="runs" class="run-table"></div>
       </div>
@@ -1328,6 +1332,7 @@ function render(snapshot) {
   renderAdapters(snapshot.adapters ?? []);
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
+  renderGovernanceAudit(snapshot.governance?.audit ?? null);
   renderRuns(snapshot.runs);
   renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
@@ -1407,6 +1412,38 @@ function renderInstances(instances) {
     const adapters = (instance.adapter_bindings ?? []).map((binding) => binding.adapter_id + ':' + binding.kind).join(', ') || '无 Adapter';
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? '兼容' : '未检查') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div><div class="muted">Repo：' + escapeHtml(repos) + ' · Branch：' + escapeHtml(instance.branch ?? 'current') + ' · Target：' + escapeHtml(targets) + '</div><div class="muted">Permission：' + escapeHtml(permissions) + '</div><div class="muted">Adapter：' + escapeHtml(adapters) + ' · Secret：' + escapeHtml(instance.secret_profile?.profile_id ?? 'none') + '</div></article>';
   }).join('');
+}
+
+function renderGovernanceAudit(audit) {
+  const target = document.getElementById('governance-audit');
+  if (!audit) {
+    target.innerHTML = '<div class="empty">暂无治理审计事实</div>';
+    return;
+  }
+  const coverage = audit.coverage ?? {};
+  const ledger = audit.registry_event_log ?? {};
+  const latestAnchor = audit.latest_anchor;
+  const anchorLine = latestAnchor
+    ? '最新锚点：' + escapeHtml(latestAnchor.anchor_id) + ' · ' + escapeHtml(latestAnchor.provider) + ' · 事件 ' + escapeHtml(latestAnchor.event_count)
+    : '最新锚点：无';
+  const packageEvents = (audit.package_events ?? []).slice(-6).map((event) => {
+    const targetPackage = event.package_id ? event.package_id + '@' + (event.resolved_version ?? event.requested_version ?? 'unknown') : 'unknown';
+    const instance = event.instance_id ? ' · Instance ' + escapeHtml(event.instance_id) : '';
+    const channel = event.to_channel ? ' · ' + escapeHtml(event.from_channel ?? 'none') + ' -> ' + escapeHtml(event.to_channel) : '';
+    return '<div class="muted">seq ' + escapeHtml(event.seq) + ' · ' + escapeHtml(event.type) + ' · ' + escapeHtml(targetPackage) + instance + channel + '</div>';
+  }).join('');
+  const policies = (audit.policy_snapshots ?? []).slice(0, 6).map((policy) => {
+    const dependency = policy.dependency_graph_policy ? ' · dependency policy' : '';
+    return '<span class="badge ' + className(policy.signature_status) + '">' + escapeHtml(policy.package_id) + '@' + escapeHtml(policy.version) + ' rules ' + escapeHtml(policy.rule_count) + dependency + '</span>';
+  }).join(' ');
+  const instances = (audit.instance_scopes ?? []).slice(0, 6).map((scope) => {
+    return '<div class="muted">' + escapeHtml(scope.instance_id) + ' · target ' + escapeHtml((scope.target_paths ?? []).join(', ') || '.') + ' · permission ' + escapeHtml(scope.permission_count) + ' · adapter ' + escapeHtml(scope.adapter_count) + ' · secret ' + escapeHtml(scope.secret_profile_id) + '</div>';
+  }).join('');
+  target.innerHTML =
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry Ledger</div><div class="muted">' + escapeHtml(ledger.path ?? '') + '</div></div><span class="badge ' + className(ledger.status) + '">' + escapeHtml(ledger.status ?? 'unknown') + '</span></div><div class="muted">事件 ' + escapeHtml(coverage.registry_event_count ?? 0) + ' · 已锚定 ' + escapeHtml(coverage.anchored_event_count ?? 0) + ' · 锚点 ' + escapeHtml(coverage.anchor_count ?? 0) + '</div><div class="muted">' + anchorLine + '</div></article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Package Audit Events</div><div class="muted">install / promote / policy graph</div></div><span class="badge event">' + escapeHtml((audit.package_events ?? []).length) + '</span></div>' + (packageEvents || '<div class="empty">暂无 Package 审计事件</div>') + '</article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance / Run Scope</div><div class="muted">冻结边界与运行事实关联</div></div><span class="badge published">' + escapeHtml(coverage.instance_scope_count ?? 0) + '</span></div>' + (instances || '<div class="empty">暂无 Instance 范围</div>') + '</article>';
 }
 
 function renderRuns(runs) {

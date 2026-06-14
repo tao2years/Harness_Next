@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
 import { loadAdapterRegistry } from '../runtime/adapter-registry.mjs';
 import { listEvidence, listPackages } from '../runtime/kernel.mjs';
-import { readEvents } from '../runtime/events.mjs';
+import { readEvents, validateEventChain } from '../runtime/events.mjs';
 
 export async function buildWorkbenchSnapshot({ root }) {
   const harnessRoot = join(root, '.harness');
@@ -17,6 +17,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const runs = await readRuns(harnessRoot, evidence, traces);
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
+  const governance = await readGovernanceAudit(harnessRoot, instances, runs);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -36,9 +37,33 @@ export async function buildWorkbenchSnapshot({ root }) {
     trace_graphs: traceGraphs,
     recovery,
     evolution,
+    governance,
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }
       : null
+  };
+}
+
+async function readGovernanceAudit(harnessRoot, instances = [], runs = []) {
+  const registryRoot = join(harnessRoot, 'registry');
+  const eventsPath = join(registryRoot, 'events.jsonl');
+  const registryEvents = await readRegistryEvents(eventsPath);
+  const anchors = await readAuditAnchors(registryRoot);
+  const policySnapshots = await readPackagePolicySnapshots(registryRoot);
+  const instanceScopes = instances.map(summarizeInstanceGovernanceScope);
+  const runScopes = runs.map(summarizeRunGovernanceScope);
+  return {
+    audit: {
+      registry_event_log: registryEvents.log,
+      registry_events: registryEvents.events,
+      latest_anchor: anchors.latest,
+      anchor_chain: anchors.chain,
+      package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
+      policy_snapshots: policySnapshots,
+      instance_scopes: instanceScopes,
+      run_scopes: runScopes,
+      coverage: summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes })
+    }
   };
 }
 
@@ -136,6 +161,191 @@ function summarizeAdapterManifest(manifest) {
     evidence_surface: manifest.evidence_surface ?? null,
     coverage,
     capabilities
+  };
+}
+
+async function readRegistryEvents(eventsPath) {
+  const events = await readEvents(eventsPath);
+  let validation = { ok: events.length === 0, failures: [] };
+  if (events.length > 0) {
+    validation = await validateEventChain(eventsPath);
+  }
+  return {
+    log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length
+    },
+    events: events.map(summarizeRegistryEvent)
+  };
+}
+
+function summarizeRegistryEvent(event) {
+  return {
+    seq: event.seq,
+    type: event.type,
+    event_hash: event.event_hash,
+    prev_event_hash: event.prev_event_hash ?? null,
+    timestamp: event.timestamp ?? null,
+    actor: event.actor ?? null,
+    package_id: event.package_id ?? null,
+    requested_version: event.requested_version ?? null,
+    resolved_version: event.resolved_version ?? event.version ?? null,
+    package_hash: event.package_hash ?? null,
+    instance_id: event.instance_id ?? null,
+    instance_hash: event.instance_hash ?? null,
+    from_channel: event.from_channel ?? null,
+    to_channel: event.to_channel ?? null,
+    dependencies: summarizeDependencyList(event.dependencies),
+    dependency_graph: summarizeDependencyGraph(event.dependency_graph),
+    compatibility: event.compatibility ?? null
+  };
+}
+
+async function readAuditAnchors(registryRoot) {
+  const anchorsDir = join(registryRoot, 'audit-anchors');
+  const latest = await readJsonFile(join(anchorsDir, 'latest.json'), null);
+  const anchorFiles = (await listFileNames(anchorsDir)).filter((name) => name.endsWith('.json') && name !== 'latest.json');
+  const chain = [];
+  for (const fileName of anchorFiles) {
+    const anchor = await readJsonFile(join(anchorsDir, fileName), null);
+    if (anchor) {
+      chain.push(summarizeAuditAnchor(anchor));
+    }
+  }
+  return {
+    latest: latest ? summarizeAuditAnchor(latest) : null,
+    chain: chain.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? '')))
+  };
+}
+
+function summarizeAuditAnchor(anchor) {
+  return {
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider: anchor.provider,
+    subject: anchor.subject,
+    actor: anchor.actor ?? null,
+    event_count: anchor.event_count,
+    head_seq: anchor.head_seq ?? null,
+    head_event_hash: anchor.head_event_hash,
+    previous_anchor_hash: anchor.previous_anchor_hash ?? null,
+    anchored_at: anchor.anchored_at,
+    signature: anchor.signature
+      ? {
+          status: anchor.signature.status,
+          algorithm: anchor.signature.algorithm,
+          signer: anchor.signature.signer ?? null
+        }
+      : null
+  };
+}
+
+async function readPackagePolicySnapshots(registryRoot) {
+  const packagesRoot = join(registryRoot, 'packages');
+  const packageIds = await listDirNames(packagesRoot);
+  const snapshots = [];
+  for (const packageId of packageIds) {
+    const versionsDir = join(packagesRoot, packageId, 'versions');
+    const versionFiles = (await listFileNames(versionsDir)).filter((name) => name.endsWith('.json'));
+    for (const fileName of versionFiles) {
+      const record = await readJsonFile(join(versionsDir, fileName), null);
+      if (!record) {
+        continue;
+      }
+      const policy = record.policy_bundle ?? { rules: [] };
+      snapshots.push({
+        package_id: record.package_id ?? packageId,
+        version: record.version ?? fileName.replace(/\.json$/, ''),
+        package_hash: record.package_hash ?? null,
+        status: record.status ?? 'unknown',
+        signature_status: record.signature?.status ?? 'unsigned',
+        rule_count: Array.isArray(policy.rules) ? policy.rules.length : 0,
+        dependency_graph_policy: policy.dependency_graph
+          ? {
+              max_depth: policy.dependency_graph.max_depth ?? null,
+              denied_packages: policy.dependency_graph.denied_packages ?? []
+            }
+          : null
+      });
+    }
+  }
+  return snapshots.sort((a, b) => `${a.package_id}@${a.version}`.localeCompare(`${b.package_id}@${b.version}`));
+}
+
+function summarizeInstanceGovernanceScope(instance) {
+  return {
+    instance_id: instance.instance_id,
+    instance_hash: instance.instance_hash,
+    package_ref: instance.package_ref ?? null,
+    registry_ref: instance.registry_ref
+      ? {
+          package_id: instance.registry_ref.package_id,
+          resolved_version: instance.registry_ref.resolved_version,
+          package_hash: instance.registry_ref.package_hash
+        }
+      : null,
+    repo_count: instance.repo_set?.length ?? 0,
+    target_paths: instance.target_paths ?? [],
+    permission_count: instance.permissions?.length ?? 0,
+    enforced_permission_count: (instance.permissions ?? []).filter((permission) => permission.enforceability === 'enforced').length,
+    adapter_count: instance.adapter_bindings?.length ?? 0,
+    secret_profile_id: instance.secret_profile?.profile_id ?? 'none',
+    secret_required: Boolean(instance.secret_profile?.required),
+    policy_override_rule_count: Array.isArray(instance.policy_overrides?.rules) ? instance.policy_overrides.rules.length : 0,
+    delivery_mode: instance.delivery_settings?.mode ?? 'manual',
+    auto_advance: Boolean(instance.delivery_settings?.auto_advance)
+  };
+}
+
+function summarizeRunGovernanceScope(run) {
+  return {
+    run_id: run.run_id,
+    status: run.status,
+    package_ref: run.package_ref ?? null,
+    instance_hash: run.instance_hash ?? null,
+    event_count: run.event_count ?? 0,
+    evidence_count: run.evidence_count ?? 0,
+    trace_count: run.trace_count ?? 0,
+    target_paths: run.target_paths ?? [],
+    permission_count: run.permissions?.length ?? 0,
+    adapter_count: run.adapter_bindings?.length ?? 0
+  };
+}
+
+function summarizeDependencyList(dependencies) {
+  return (dependencies ?? []).map((dependency) => ({
+    package_id: dependency.package_id,
+    resolved_version: dependency.resolved_version ?? null,
+    package_hash: dependency.package_hash ?? null
+  }));
+}
+
+function summarizeDependencyGraph(graph) {
+  if (!graph) {
+    return null;
+  }
+  return {
+    root: graph.root,
+    node_count: graph.nodes?.length ?? 0,
+    edge_count: graph.edges?.length ?? 0
+  };
+}
+
+function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes }) {
+  return {
+    registry_event_log_status: registryEvents.log.status,
+    registry_event_count: registryEvents.log.event_count,
+    anchored_event_count: anchors.latest?.event_count ?? 0,
+    anchor_count: anchors.chain.length,
+    package_policy_count: policySnapshots.length,
+    package_policy_rule_count: policySnapshots.reduce((sum, policy) => sum + (policy.rule_count ?? 0), 0),
+    instance_scope_count: instanceScopes.length,
+    enforced_permission_count: instanceScopes.reduce((sum, scope) => sum + (scope.enforced_permission_count ?? 0), 0),
+    run_scope_count: runScopes.length
   };
 }
 

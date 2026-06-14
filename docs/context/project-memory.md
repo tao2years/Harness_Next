@@ -1,5 +1,20 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Governance / Audit 控制面
+
+更新时间：2026-06-14
+
+Workbench 已接入治理审计视图：
+
+- `governance.audit.registry_event_log` 读取并校验 `.harness/registry/events.jsonl`。
+- `governance.audit.latest_anchor` 读取 `.harness/registry/audit-anchors/latest.json`。
+- `governance.audit.anchor_chain` 读取完整 anchor 文件，并保留签名摘要。
+- `governance.audit.policy_snapshots` 汇总 registry package version record 中的 policy bundle 和 dependency graph policy。
+- `governance.audit.instance_scopes` 汇总 InstanceLock 的 repo、target、permission、adapter、secret 和 delivery 冻结范围。
+- `governance.audit.run_scopes` 汇总 Run 继承的 instance hash、event、evidence、trace、target 和 adapter 范围。
+
+当前仍待深化：remote append-only audit provider、audit report export、Context Lifecycle 与治理审计视图联动、Instance-aware policy violation evidence。
+
 更新时间：2026-06-14
 
 ## 1. 核心定位

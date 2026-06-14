@@ -1,5 +1,12 @@
 # Harness_Next 阅读路径
 
+## 当前推荐入口
+
+1. `docs/PROGRESS.md`
+2. `docs/trace/2026-06-14-workbench-governance-audit.md`
+3. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+4. `docs/design/harness-next-product-architecture.md`
+
 ## 核心路径
 
 1. `docs/PROGRESS.md`
@@ -37,6 +44,7 @@
 25. `docs/trace/2026-06-14-package-registry-audit-anchor.md`
 26. `docs/trace/2026-06-14-context-lifecycle-runtime-facts.md`
 27. `docs/trace/2026-06-14-instance-scope-freeze.md`
+28. `docs/trace/2026-06-14-workbench-governance-audit.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
