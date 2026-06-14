@@ -45,7 +45,7 @@ Evolution 是经审查的经验提升机制
 | Recovery | 已满足首批 | plan、execute、checkpoint replay、artifact snapshot restore、rerun validation、恢复事件和 artifact restore approval 保护已有；工作区级恢复策略仍需扩展 |
 | Trace | 已满足首批 | ccrt import/pull、Workbench Trace Center、Evidence Detail、Trace Detail、Event Detail、record 级 correlation、Trace 图谱、节点联动、recovery execution、recovery action 节点、节点筛选、边关系折叠、节点摘要展开、缩放和同名 trace record 身份保护已有 |
 | Workbench | 已满足首批 | 中文主文案、Design Studio、Contract Editor、Run、Stage Graph、Evidence、Evidence / Trace 点击详情、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace Center、Trace 图谱节点联动和 Trace 图谱视图控制已有；跨 run 对比、审计查询和更多治理视图仍需增强 |
-| Package Registry | 已满足首批 | publish/install/rollback/promote/pin/multi-scope/compatibility/signature/dependency graph/policy validation 已有 |
+| Package Registry | 已满足首批 | publish/install/rollback/promote/pin/multi-scope/compatibility/signature/dependency graph/policy validation/audit anchor 已有 |
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
 | Context Lifecycle | 部分满足 | 设计已定义；Load/Inject/Distill/Unload/Freeze/Promote 未完整产品化 |
@@ -56,7 +56,7 @@ Evolution 是经审查的经验提升机制
 | 缺口 | 影响 | 下一步可验证动作 |
 |---|---|---|
 | Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
-| Package Registry 仍需外部锚点 | 当前签名和 ledger 是本地治理，组织级不可抵赖不足 | 增加 external signature provider、remote audit anchor |
+| Package Registry 仍需远端锚点 provider | 当前签名、ledger 和 audit anchor 是本地文件型治理，组织级不可抵赖仍需远端 append-only provider | 增加 remote audit anchor provider 和外部签名 provider |
 | Workbench Contract Editor 需深化 | 首批结构化 stage、transition、gate、capability binding 和 package preview 已完成；图形化编排、策略编辑和 PackageLock diff 仍需增强 | 增加流程图编辑、policy editor 和 PackageLock diff preview |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
@@ -64,50 +64,48 @@ Evolution 是经审查的经验提升机制
 | Human Approval Adapter 仍需审批生命周期深化 | request / decision 已有，expiry 和责任链还需加强 | 增加 decision source、expiry、scope validation |
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
-| Tamper-proof 外部锚点缺失 | 当前本地 hash chain 可验篡改，但不是不可篡改存储 | 增加 signed audit anchor 或远端 append-only store adapter |
+| Tamper-proof 远端存储缺失 | 当前本地 hash chain 和 audit anchor 可验篡改，但不是不可篡改存储 | 增加远端 append-only store adapter |
 
 ## 4. 下一步优先级
 
 优先级按“推动完整控制平面”排序：
 
-1. Package Registry 外部签名和远端审计锚点。
-2. Context Lifecycle：把 Load/Inject/Distill/Unload/Freeze/Promote 变成事件和验证规则。
-3. Instance 冻结范围深化：覆盖 repo set、workspace、权限、审批、adapter、secret 和 policy overrides。
+1. Context Lifecycle：把 Load/Inject/Distill/Unload/Freeze/Promote 变成事件和验证规则。
+2. Instance 冻结范围深化：覆盖 repo set、workspace、权限、审批、adapter、secret 和 policy overrides。
+3. Governance / Audit：展示 registry audit anchor、package promote/install、策略快照和审计报告。
 4. Workbench Contract Editor 深化：流程图编辑、policy editor 和 PackageLock diff preview。
-5. Governance / Audit：组织策略、审计报告、外部锚点。
+5. 远端 provider：remote audit anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。
 
 ## 5. 当前选择
 
 当前已推进完成：
 
 ```text
-Workbench Trace 图谱视图控制
+Package Registry 审计锚点
 ```
 
 原因：
 
-- Workbench 是成品系统入口。
-- Trace Explorer 是 Runtime 事实、Evidence、Trace、Recovery 和 Event 的统一观察入口。
-- 图谱筛选、边关系折叠、节点摘要展开和缩放让用户可以在复杂 run 中定位关键事实。
-- 视图控制只改变浏览器端投影，不改变 Event Ledger、Evidence 或 Trace 事实。
-- `trace_record` 节点身份包含 `trace_id`，避免不同 trace bundle 的同名 record 被合并。
+- Package Registry 是 Package / Instance 治理链的事实入口。
+- package promote 和 install 已写入 hash-chained registry event ledger，需要可校验锚点进入审计链。
+- 本地文件型 audit anchor 固化 event count、head event hash 和 previous anchor hash，不改变现有 Package / Instance 契约。
+- 该协议为后续远端 append-only provider 保留稳定字段。
 
 已落地点：
 
 ```text
-trace graph node type filters
-trace graph edge collapse
-trace graph node summary expansion
-trace graph zoom
-visible node and edge counters
-trace_record node identity scoped by trace_id
-browser verified trace graph controls
+anchorRegistryAuditLog runtime API
+package audit-anchor CLI
+registry audit-anchors directory
+latest anchor pointer
+previous_anchor_hash chain
+sha256-local anchor signature
 ```
 
 验收命令：
 
 ```powershell
-node --test test\workbench.test.mjs --test-name-pattern "trace graph"
+node --test test\package-registry.test.mjs --test-name-pattern "audit anchor"
 npm test
 codeagentcli plugin validate D:\harness_repos\Harness_Next
 ```

@@ -874,6 +874,70 @@ test('package install writes recursive dependency graph and rejects dependency c
   );
 });
 
+test('package registry anchors the registry event ledger for audit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-audit-anchor-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-audit-anchor',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-audit-anchor',
+    '--version',
+    'latest',
+    '--request',
+    'install audited package'
+  ]);
+
+  const first = await runCli([
+    'package',
+    'audit-anchor',
+    '--root',
+    root,
+    '--provider',
+    'local_file',
+    '--subject',
+    'organization.registry',
+    '--actor',
+    'release-bot'
+  ]);
+  const second = await runCli([
+    'package',
+    'audit-anchor',
+    '--root',
+    root,
+    '--provider',
+    'local_file',
+    '--subject',
+    'organization.registry',
+    '--actor',
+    'release-bot'
+  ]);
+  const anchor = JSON.parse(await readFile(first.anchor_path, 'utf8'));
+  const latest = JSON.parse(await readFile(join(root, '.harness', 'registry', 'audit-anchors', 'latest.json'), 'utf8'));
+
+  assert.equal(first.status, 'anchored');
+  assert.equal(first.provider, 'local_file');
+  assert.equal(first.subject, 'organization.registry');
+  assert.equal(first.event_count, 1);
+  assert.match(first.anchor_hash, /^[a-f0-9]{64}$/);
+  assert.equal(anchor.signature.status, 'signed');
+  assert.equal(anchor.signature.algorithm, 'sha256-local');
+  assert.equal(anchor.actor, 'release-bot');
+  assert.equal(second.previous_anchor_hash, first.anchor_hash);
+  assert.equal(latest.anchor_id, second.anchor_id);
+  assert.equal(latest.previous_anchor_hash, first.anchor_hash);
+});
+
 test('package install rejects dependencies denied by graph policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-graph-policy-deny-'));
   const base = await compilePackage({

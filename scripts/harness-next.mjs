@@ -15,6 +15,7 @@ import {
   unpinPackage,
   checkPackageCompatibility,
   installPackage,
+  anchorRegistryAuditLog,
   createInstance,
   startRun,
   statusRun,
@@ -174,6 +175,9 @@ export function parseCliArgs(argv) {
     } else if (token === '--approver') {
       parsed.approver = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--actor') {
+      parsed.actor = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--reason') {
       parsed.reason = requireOptionValue(args, index, token);
       index += 1;
@@ -258,6 +262,14 @@ export async function runCli(argv = process.argv.slice(2)) {
       fromChannel: args.fromChannel ?? null,
       toChannel: args.toChannel ?? 'stable',
       reason: args.reason ?? ''
+    });
+  }
+  if (command === 'package' && args.subcommand === 'audit-anchor') {
+    return anchorRegistryAuditLog({
+      root: args.root,
+      provider: args.provider ?? 'local_file',
+      subject: args.subject ?? 'registry.events',
+      actor: args.actor ?? 'system'
     });
   }
   if (command === 'package' && args.subcommand === 'pin') {

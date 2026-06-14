@@ -2,7 +2,7 @@ import { access, copyFile, readFile, readdir, stat, unlink } from 'node:fs/promi
 import { join } from 'node:path';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { sha256BytesHex, sha256Hex } from '../core/hash.mjs';
-import { appendEvent, readEvents } from './events.mjs';
+import { appendEvent, readEvents, validateEventChain } from './events.mjs';
 import { projectRunState, stateHash } from './state.mjs';
 import { createCheckpoint } from './checkpoint.mjs';
 import { validateRun } from './validation.mjs';
@@ -510,6 +510,87 @@ export async function installPackage({
     instanceLockPath: instance.instanceLockPath,
     registry_ref: registryRef,
     compatibility
+  };
+}
+
+export async function anchorRegistryAuditLog({
+  root,
+  provider = 'local_file',
+  subject = 'registry.events',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const registryRoot = join(harnessPath(root), 'registry');
+  const eventsPath = join(registryRoot, 'events.jsonl');
+  let events = [];
+  try {
+    events = await readEvents(eventsPath);
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  if (events.length === 0) {
+    throw new Error('Registry audit log has no events to anchor');
+  }
+  const validation = await validateEventChain(eventsPath);
+  if (!validation.ok) {
+    throw new Error(`Registry audit log is invalid: ${validation.failures[0]?.message ?? 'validation failed'}`);
+  }
+  const anchorsDir = join(registryRoot, 'audit-anchors');
+  const latestAnchor = await readJsonFile(join(anchorsDir, 'latest.json'), null);
+  const headEvent = events.at(-1);
+  const anchoredAt = new Date().toISOString();
+  const anchorBody = {
+    schema_version: 1,
+    provider,
+    subject,
+    actor,
+    event_log_path: eventsPath,
+    event_count: events.length,
+    head_seq: headEvent.seq,
+    head_event_hash: headEvent.event_hash,
+    previous_anchor_hash: latestAnchor?.anchor_hash ?? null,
+    anchored_at: anchoredAt
+  };
+  const anchorHash = sha256Hex(anchorBody);
+  const anchor = {
+    ...anchorBody,
+    anchor_id: `raa-${anchorHash.slice(0, 16)}`,
+    anchor_hash: anchorHash,
+    signature: {
+      status: 'signed',
+      algorithm: 'sha256-local',
+      signer: 'harness-next-local',
+      payload_hash: anchorHash,
+      signature_hash: sha256Hex({ algorithm: 'sha256-local', payload_hash: anchorHash, signer: 'harness-next-local' }),
+      signed_at: anchoredAt
+    }
+  };
+  await writeJsonFile(join(anchorsDir, `${anchor.anchor_id}.json`), anchor);
+  await writeJsonFile(join(anchorsDir, 'latest.json'), {
+    schema_version: 1,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider,
+    subject,
+    event_count: anchor.event_count,
+    head_seq: anchor.head_seq,
+    head_event_hash: anchor.head_event_hash,
+    previous_anchor_hash: anchor.previous_anchor_hash,
+    anchored_at: anchor.anchored_at
+  });
+  return {
+    status: 'anchored',
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider,
+    subject,
+    event_count: anchor.event_count,
+    head_event_hash: anchor.head_event_hash,
+    previous_anchor_hash: anchor.previous_anchor_hash,
+    anchor_path: join(anchorsDir, `${anchor.anchor_id}.json`),
+    latest_anchor_path: join(anchorsDir, 'latest.json')
   };
 }
 

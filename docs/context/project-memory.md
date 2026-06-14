@@ -221,11 +221,13 @@ console_errors: []
 - package dependency cycle detection
 - package dependency graph policy validation
 - install event ledger：`.harness/registry/events.jsonl`
+- audit anchor：`.harness/registry/audit-anchors/{anchor-id}.json`
+- audit anchor latest pointer：`.harness/registry/audit-anchors/latest.json`
 
 当前仍待深化：
 
-- external signature provider
-- remote audit anchor
+- remote append-only audit provider
+- Governance / Audit 视图
 
 ## 11. Adapter Registry 当前边界
 

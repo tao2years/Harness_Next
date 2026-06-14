@@ -1,8 +1,8 @@
 # Harness_Next 项目进度总览
 
-最后更新：2026-06-14 14:33:50 +08:00
+最后更新：2026-06-14 14:47:00 +08:00
 当前分支：`wt/runtime-kernel-dev`
-当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联、Workbench Evidence / Trace 详情关联、页面内点击加载详情、Trace 图谱、Trace 图谱节点联动、Event Detail、Recovery action 图谱节点、Trace 图谱视图控制、trace_record 节点身份去重、adapter result 归一化详情展示、Recovery artifact restore 审批保护、Workbench 审批决策入口和 Contract Editor 已形成可运行产品主链；最近完成 Workbench 中文主文案、Recovery approval 联动、Evidence / Trace 点击详情交互、首批 Trace graph view、结构化契约编辑、Trace graph node detail、Event detail、Recovery action graph、Trace 图谱筛选、边关系折叠、节点摘要展开和缩放，下一步推进外部审计锚点、Context Lifecycle 事件化和 Instance 冻结范围深化。
+当前状态：核心 Runtime、Package/Instance 治理、Workbench 主操作面、Trace、Recovery、Evolution、Adapter Manifest Registry、Runtime Adapter invocation、Adapter result 归一化、Git / CI / MCP / Human Approval Adapter 真实执行器、Workbench Adapter 真实执行输入、Adapter 与 Trace Record 级关联、Workbench Evidence / Trace 详情关联、页面内点击加载详情、Trace 图谱、Trace 图谱节点联动、Event Detail、Recovery action 图谱节点、Trace 图谱视图控制、trace_record 节点身份去重、Package Registry audit anchor、adapter result 归一化详情展示、Recovery artifact restore 审批保护、Workbench 审批决策入口和 Contract Editor 已形成可运行产品主链；最近完成 Workbench 中文主文案、Recovery approval 联动、Evidence / Trace 点击详情交互、首批 Trace graph view、结构化契约编辑、Trace graph node detail、Event detail、Recovery action graph、Trace 图谱视图控制和 Package Registry 审计锚点，下一步推进 Context Lifecycle 事件化、Instance 冻结范围深化和 Governance / Audit 视图。
 
 ## 1. 当前结论
 
@@ -70,7 +70,7 @@ Design Studio / Design / Spec
 -> Workbench Control Plane
 ```
 
-最重要的进展：Workbench Trace Explorer 已能从图谱进入 Event Detail，并把 recovery execution / recovery action 纳入同一运行图谱；本轮继续补齐图谱视图筛选、边关系折叠、节点摘要展开、缩放和同名 trace record 节点身份保护。
+最重要的进展：Workbench Trace Explorer 已具备图谱详情联动和视图控制；Package Registry 新增本地文件型 audit anchor，可把 registry event ledger 的 head event hash、事件数量和上一锚点 hash 固化为可校验锚点链。
 
 ## 2. 最近 checkpoint
 
@@ -106,12 +106,13 @@ d5fddb2 feat: deepen workbench trace and recovery controls
 2d23518 feat: add workbench contract editor
 882ba20 feat: link trace graph nodes to details
 2740a74 feat: link workbench events and recovery graph details
+94dfd16 feat: add trace graph view controls
 ```
 
 本轮 checkpoint 主题：
 
 ```text
-Workbench Trace 图谱视图控制与 trace_record 节点身份修复
+Package Registry 审计锚点
 ```
 
 涉及文件：
@@ -128,6 +129,8 @@ docs/review/2026-06-14-product-completion-gap-matrix.md
 docs/trace/2026-06-14-workbench-contract-editor.md
 docs/trace/2026-06-14-workbench-trace-graph-node-detail.md
 docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md
+docs/trace/2026-06-14-workbench-trace-graph-view-controls.md
+docs/trace/2026-06-14-package-registry-audit-anchor.md
 ```
 
 ## 3. 本轮新增能力
@@ -160,6 +163,10 @@ docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md
 - Trace 图谱新增边关系折叠、节点摘要展开和缩放控制。
 - Trace 图谱边关系只展示两端节点都在当前视图中的关系。
 - `trace_record` 节点 ID 包含 `trace_id`，避免同一 run 内不同 trace bundle 的同名 record 被合并。
+- Package Registry 新增 `anchorRegistryAuditLog()` Runtime API。
+- CLI 新增 `package audit-anchor`，可对 `.harness/registry/events.jsonl` 生成本地文件型审计锚点。
+- 审计锚点写入 `.harness/registry/audit-anchors/{anchor-id}.json` 和 `latest.json`。
+- 连续锚定时通过 `previous_anchor_hash` 形成锚点链。
 
 ## 4. 模块进度
 
@@ -179,7 +186,7 @@ docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md
 | CodeAgentCLI Adapter | 已真实宿主验证 | 本机命令使用 `codeagentcli`，manifest 和 hook bridge 已验证。 |
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
-| Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation 和安装事件账本。 |
+| Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation、安装事件账本和 audit anchor。 |
 | Workbench UI | 已进入可操作阶段 | 支持中文主文案、Design Studio、Contract Editor、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace、Trace Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
 | 多 Adapter Runtime | 已进入执行链路 | CodeAgentCLI、MCP、Git、CI、Human Approval manifest 已进入 registry；Runtime 已有统一 invocation 入口、结果归一化契约、Git commit、CI run_check、MCP invoke、MCP read_resource、Human Approval record_decision 和 request_decision 执行器。 |
@@ -242,8 +249,8 @@ pass 24
 fail 0
 
 node --test test\package-registry.test.mjs
-tests 16
-pass 16
+tests 17
+pass 17
 fail 0
 
 node --test test\kernel.test.mjs test\workbench.test.mjs
@@ -261,8 +268,8 @@ pass 25
 fail 0
 
 npm test
-tests 133
-pass 133
+tests 134
+pass 134
 fail 0
 
 codeagentcli plugin validate D:\harness_repos\Harness_Next
@@ -285,6 +292,12 @@ trace graph node filter: 19 -> 7
 trace graph edge collapse: 19 -> 0
 trace graph zoom: 130%
 console_errors: []
+
+package registry audit anchor
+provider: local_file
+event_count: 1
+anchor signature: sha256-local
+anchor chain: previous_anchor_hash verified
 ```
 
 ## 7. 已关闭的关键问题
@@ -330,12 +343,13 @@ console_errors: []
 39. Workbench Trace 图谱曾无法进入事件事实与恢复动作，已新增 Event Detail、recovery execution 节点和 recovery action 节点。
 40. Workbench Trace 图谱曾只能静态展示当前图谱，已新增节点类型筛选、边关系折叠、节点摘要展开和缩放。
 41. Workbench Trace record 图谱节点曾可能按 record ref 合并，已改为按 `trace_id + record ref` 形成节点身份。
+42. Package Registry 曾只有本地签名和 registry event ledger，已新增 audit anchor 文件和连续锚点链。
 
 ## 8. 下一批执行顺序
 
-1. 深化外部签名锚点和组织级 audit anchor。
-2. 推进 Context Lifecycle 的事件化和验证规则。
-3. 深化 Instance 冻结范围，覆盖 repo set、workspace、权限、审批、adapter、secret 和 policy overrides。
+1. 推进 Context Lifecycle 的事件化和验证规则。
+2. 深化 Instance 冻结范围，覆盖 repo set、workspace、权限、审批、adapter、secret 和 policy overrides。
+3. 深化 Governance / Audit 视图，把 registry audit anchor、package promote/install 和策略快照产品化展示。
 
 ## 9. 阅读顺序
 
@@ -368,18 +382,19 @@ console_errors: []
 25. `docs/trace/2026-06-14-workbench-trace-graph-node-detail.md`
 26. `docs/trace/2026-06-14-workbench-event-recovery-graph-detail.md`
 27. `docs/trace/2026-06-14-workbench-trace-graph-view-controls.md`
-28. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
-29. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
-30. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
-31. `docs/trace/2026-06-14-package-registry-promote-scope.md`
-32. `docs/trace/2026-06-14-workbench-trace-center.md`
-33. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
-34. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+28. `docs/trace/2026-06-14-package-registry-audit-anchor.md`
+29. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
+30. `docs/trace/2026-06-14-package-registry-dependency-graph.md`
+31. `docs/trace/2026-06-14-package-registry-dependency-graph-policy.md`
+32. `docs/trace/2026-06-14-package-registry-promote-scope.md`
+33. `docs/trace/2026-06-14-workbench-trace-center.md`
+34. `docs/trace/2026-06-14-workbench-stage-graph-recovery-ops.md`
+35. `docs/review/2026-06-14-product-completion-gap-matrix.md`
 
 ## 10. 当前主要风险
 
 - Runtime Adapter invocation、结果归一、Git / CI / MCP / Human Approval 真实执行器、Workbench 真实执行输入和 record 级 trace correlation 已形成统一事实链。
-- Workbench 已进入可操作阶段，Contract Editor、Stage Graph、Recovery replay/rollback 动作详情、Recovery approval、Evidence / Trace 页面内点击加载详情、Event Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、adapter result normalized detail 和中文主文案已接入；后续重点是外部审计锚点、Context Lifecycle 和 Instance 冻结范围。
+- Workbench 已进入可操作阶段，Contract Editor、Stage Graph、Recovery replay/rollback 动作详情、Recovery approval、Evidence / Trace 页面内点击加载详情、Event Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、adapter result normalized detail 和中文主文案已接入；后续重点是 Context Lifecycle、Instance 冻结范围和 Governance / Audit 视图。
 - Trace 已支持 ccrt JSON/JSONL 导入、SQLite / REST 拉取、Workbench 详情关联和 record 级调用定位。
-- Package Registry 已补签名、直接依赖解析、递归依赖图、循环依赖检测、dependency graph policy validation、promote、多级 scope resolution 和 install event ledger；仍需外部签名锚点。
+- Package Registry 已补签名、直接依赖解析、递归依赖图、循环依赖检测、dependency graph policy validation、promote、多级 scope resolution、install event ledger 和 audit anchor；仍需远端 append-only provider 与 Governance / Audit 视图。
 - 当前本地文件事实链具备 tamper-evident 能力，不等同于 tamper-proof 存储。
