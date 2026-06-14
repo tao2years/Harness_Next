@@ -1,5 +1,28 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：正式化 Evolution 治理运行时接入
+
+更新时间：2026-06-15 06:50:09 +08:00
+
+本轮关闭 formalized Evolution 只能落盘、不能进入 Governance Audit coverage 和 Runtime policy decision 的缺口：正式化 rule / policy / template 现在会进入审计覆盖、Workbench 图谱与运行时策略合并；active formalized policy/rule 中声明的 `policy_rules` 会参与 command / adapter policy decision。
+
+已完成：
+
+- Governance Audit Report 新增 `formalized_evolution_governance`。
+- Governance Audit coverage 暴露 formalized rule / policy / template / policy rule 计数。
+- Workbench snapshot 暴露 formalized Evolution governance。
+- Workbench Governance Audit 面板新增 `Formalized Evolution Governance` 卡片。
+- Workbench Trace Graph 新增 `formalized_evolution` 节点。
+- Runtime policy decision 加载 active formalized Evolution `policy_rules`。
+- formalized policy rule 可触发 `require_approval`，并覆盖 package 默认 allow。
+
+剩余缺口更新：
+
+- formalized policy / rule 已进入 Governance Audit coverage 和 Runtime policy decision。
+- formalized template improvement 仍需进入模板版本与发布链路。
+- formalized governance provenance 仍需增强，对 candidate / review / draft / apply record / target hash drift 做强审计。
+- Lifecycle Orchestrator 仍需把完整产品链路串成统一可恢复执行链。
+
 ## 最新更新：Evolution Draft Formalization
 
 更新时间：2026-06-15 06:29:07 +08:00

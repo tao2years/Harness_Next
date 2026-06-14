@@ -1,5 +1,25 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：正式化 Evolution 治理运行时接入
+
+更新时间：2026-06-15
+
+Formalized Evolution governance 已经进入审计与运行时约束：
+
+- Governance Audit Report 新增 `formalized_evolution_governance`。
+- Governance Audit coverage 新增 formalized rule / policy / template / policy rule 计数。
+- Workbench snapshot 和 Governance Audit 面板可见 formalized Evolution governance。
+- Workbench Trace Graph 新增 `formalized_evolution` 节点。
+- Runtime policy decision 会加载 active formalized Evolution `policy_rules`。
+- formalized policy rule 可以覆盖 package 默认 allow，并触发 `require_approval`。
+- JWKS pin mismatch 类 policy draft 默认生成 `anchor_provider_key_refresh` 审批规则。
+
+当前仍待深化：
+
+- formalized template improvement 进入模板版本和发布链路。
+- formalized governance provenance 强审计。
+- Lifecycle Orchestrator 串起完整成品链路。
+
 ## 最新记忆：Evolution Draft Formalization
 
 更新时间：2026-06-15

@@ -11,7 +11,9 @@ import {
   createInstance,
   extractEvolutionCandidates,
   extractGovernanceEvolutionCandidates,
+  generateGovernanceAuditReport,
   promoteEvolutionCandidate,
+  recordAdapterInvocation,
   recordCommandEvidence,
   reviewEvolutionCandidate,
   reviewEvolutionDraft,
@@ -253,6 +255,21 @@ test('promoteEvolutionCandidate can create reviewed policy drafts without applyi
   assert.equal(draft.formalization_gate.status, 'pending');
   assert.equal(draft.proposed_policy.finding_reason, 'jwks_pin_mismatch');
   assert.equal(existsSync(join(root, '.harness', 'rules', 'security', `evo-policy-${candidate.candidate_id}.json`)), false);
+  await writeJsonFile(promotion.draft_path, {
+    ...draft,
+    proposed_policy: {
+      ...draft.proposed_policy,
+      policy_rules: [
+        {
+          capability: 'git.commit',
+          resource_scope: 'repo',
+          effect: 'require_approval',
+          enforceability: 'enforced',
+          reason: 'formalized_policy_requires_commit_review'
+        }
+      ]
+    }
+  });
 
   await assert.rejects(
     () => applyEvolutionDraft({ root, candidateId: candidate.candidate_id, draftKind: 'policies' }),
@@ -282,10 +299,74 @@ test('promoteEvolutionCandidate can create reviewed policy drafts without applyi
   assert.equal(formalPolicy.status, 'active');
   assert.equal(formalPolicy.source_candidate_id, candidate.candidate_id);
   assert.equal(formalPolicy.finding_reason, 'jwks_pin_mismatch');
+  assert.equal(formalPolicy.policy_rules.length, 1);
+  assert.equal(formalPolicy.policy_rules[0].effect, 'require_approval');
   assert.equal(updatedDraft.status, 'applied');
   assert.equal(updatedDraft.formalization_gate.status, 'applied');
   assert.equal(updatedPromotion.formalization_status, 'applied');
   assert.equal(updatedPromotion.formalized_target_path, applied.target_path);
+
+  const auditReport = await generateGovernanceAuditReport({ root, actor: 'policy-board' });
+  assert.equal(auditReport.coverage.formalized_evolution_policy_count, 1);
+  assert.equal(auditReport.coverage.formalized_evolution_policy_rule_count, 1);
+  assert.equal(auditReport.formalized_evolution_governance.records[0].source_candidate_id, candidate.candidate_id);
+
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'formalized-policy-runtime-flow',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          capabilities: ['git.commit']
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'git.commit',
+          adapter_id: 'git',
+          operation: 'commit',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'git.commit',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'formalized policy runtime enforcement'
+  });
+  await startRun({
+    root,
+    runId: 'run-formalized-policy',
+    request: 'formalized policy runtime enforcement',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const runtimeDecision = await recordAdapterInvocation({
+    root,
+    runId: 'run-formalized-policy',
+    adapterId: 'git',
+    operation: 'commit',
+    capability: 'git.commit',
+    subject: 'git commit',
+    status: 'success'
+  });
+  assert.equal(runtimeDecision.policy.effect, 'require_approval');
+  assert.equal(runtimeDecision.policy.reason, 'formalized_policy_requires_commit_review');
+  assert.equal(runtimeDecision.approval.status, 'pending');
 });
 
 async function startCompletedRun({ root, runId }) {

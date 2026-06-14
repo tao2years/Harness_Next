@@ -247,6 +247,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/evolution\/draft-apply/);
     assert.match(appScript, /evolution-draft-review-form/);
     assert.match(appScript, /evolution-draft-apply-form/);
+    assert.match(appScript, /Formalized Evolution Governance/);
+    assert.match(appScript, /formalized_evolution/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -2735,6 +2737,12 @@ test('workbench evolution inbox extracts governance audit candidates', async () 
     assert.equal(snapshot.evolution.promoted[0].formalization_status, 'applied');
     assert.equal(snapshot.evolution.policy_drafts[0].candidate_id, candidate.candidate_id);
     assert.equal(snapshot.evolution.policy_drafts[0].formalized_target_path, applied.target_path);
+    assert.equal(snapshot.governance.audit.coverage.formalized_evolution_policy_count, 1);
+    assert.equal(snapshot.governance.audit.coverage.formalized_evolution_policy_rule_count, 1);
+    assert.equal(snapshot.governance.audit.formalized_evolution_governance.records[0].source_candidate_id, candidate.candidate_id);
+    const governanceGraph = snapshot.trace_graphs.find((graph) => graph.graph_kind === 'governance');
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'formalized_evolution' && node.ref === `evo-policy-${candidate.candidate_id}`), true);
+    assert.equal(governanceGraph.edges.some((edge) => edge.kind === 'formalized_evolution_governance'), true);
   } finally {
     await close(server);
   }

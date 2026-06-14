@@ -1838,6 +1838,7 @@ export async function generateGovernanceAuditReport({
   const providerKeyStatuses = await collectAnchorProviderKeyStatusAuditReport(harnessRoot);
   const providerX509Verifications = await collectAnchorProviderX509VerificationAuditReport(harnessRoot);
   const anchorReceiptVerifications = await collectAnchorReceiptVerificationAuditReport(harnessRoot);
+  const formalizedEvolutionGovernance = await collectFormalizedEvolutionGovernanceAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -1855,6 +1856,7 @@ export async function generateGovernanceAuditReport({
     providerJwksPinPolicies,
     providerX509Verifications,
     anchorReceiptVerifications,
+    formalizedEvolutionGovernance,
     anchorProviderTrust,
     runs
   }));
@@ -1881,6 +1883,7 @@ export async function generateGovernanceAuditReport({
     anchor_provider_key_statuses: providerKeyStatuses,
     anchor_provider_x509_verifications: providerX509Verifications,
     anchor_receipt_verifications: anchorReceiptVerifications,
+    formalized_evolution_governance: formalizedEvolutionGovernance,
     instances,
     runs,
     findings,
@@ -1893,6 +1896,7 @@ export async function generateGovernanceAuditReport({
       providerJwksPinPolicies,
       providerX509Verifications,
       anchorReceiptVerifications,
+      formalizedEvolutionGovernance,
       anchorProviderTrust,
       instances,
       runs,
@@ -1943,7 +1947,8 @@ export async function generateGovernanceAuditReport({
     report_path: reportPath,
     latest_report_path: join(reportsDir, 'latest.json'),
     finding_count: findings.length,
-    coverage: report.coverage
+    coverage: report.coverage,
+    formalized_evolution_governance: report.formalized_evolution_governance
   };
 }
 
@@ -3399,7 +3404,7 @@ export async function recordCommandEvidence({
     actor: 'codeagentcli',
     capability: 'bash_command',
     stageId: currentStage,
-    rules: mergedPolicyRules(packageLock, instanceLock)
+    rules: await mergedPolicyRules({ root, packageLock, instanceLock })
   });
   const boundary = evaluateInstanceBoundary({
     root,
@@ -3598,7 +3603,7 @@ export async function recordAdapterInvocation({
     actor: adapterId,
     capability,
     stageId: currentStage,
-    rules: mergedPolicyRules(packageLock, instanceLock)
+    rules: await mergedPolicyRules({ root, packageLock, instanceLock })
   });
   const boundary = evaluateInstanceBoundary({
     root,
@@ -4082,11 +4087,55 @@ async function appendPolicyDecision(eventsPath, { runId, actor, capability, stag
   return decision;
 }
 
-function mergedPolicyRules(packageLock, instanceLock) {
+async function mergedPolicyRules({ root, packageLock, instanceLock }) {
+  const formalizedRules = await loadFormalizedEvolutionPolicyRules(root);
   return [
     ...(instanceLock?.policy_overrides?.rules ?? []),
+    ...formalizedRules,
     ...(packageLock?.policy_bundle?.rules ?? [])
   ];
+}
+
+async function loadFormalizedEvolutionPolicyRules(root) {
+  const harnessRoot = harnessPath(root);
+  const dirs = [
+    join(harnessRoot, 'rules', 'policy', 'evolution'),
+    join(harnessRoot, 'rules', 'evolution')
+  ];
+  const rules = [];
+  for (const dir of dirs) {
+    for (const fileName of await listFileNames(dir)) {
+      if (!fileName.endsWith('.json')) {
+        continue;
+      }
+      const record = await readJsonFile(join(dir, fileName), null);
+      if (!record || record.status !== 'active') {
+        continue;
+      }
+      const declaredRules = Array.isArray(record.policy_rules)
+        ? record.policy_rules
+        : Array.isArray(record.runtime_policy_rules)
+          ? record.runtime_policy_rules
+          : [];
+      for (const rule of declaredRules) {
+        if (!rule?.capability || !rule?.effect) {
+          continue;
+        }
+        rules.push({
+          ...rule,
+          enforceability: rule.enforceability ?? 'enforced',
+          reason: rule.reason ?? `formalized_evolution_${record.policy_id ?? record.rule_id ?? 'governance'}`,
+          source: {
+            kind: 'formalized_evolution',
+            id: record.policy_id ?? record.rule_id ?? fileName.replace(/\.json$/, ''),
+            source_candidate_id: record.source_candidate_id ?? null,
+            target_path: join(dir, fileName)
+          }
+        });
+      }
+    }
+  }
+  return rules;
 }
 
 function evaluateInstanceBoundary({
@@ -6124,6 +6173,7 @@ async function writeFormalizedPolicyDraft({ root, draft, candidateId, actor, app
     subject: proposed.subject ?? draft.failure?.subject ?? null,
     scope: proposed.scope ?? draft.failure?.scope ?? null,
     suggested_control: proposed.suggested_control ?? draft.recommendation ?? draft.summary,
+    policy_rules: proposed.policy_rules ?? defaultFormalizedEvolutionPolicyRules({ proposed, draft, candidateId }),
     finding_refs: draft.finding_refs ?? [],
     evidence_refs: draft.evidence_refs ?? [],
     review_ref: draft.formalization_gate?.review_ref ?? null,
@@ -6133,6 +6183,20 @@ async function writeFormalizedPolicyDraft({ root, draft, candidateId, actor, app
   await writeJsonFile(targetPath, body);
   await writeTextFile(markdownPath, formalizedEvolutionMarkdown('Policy', body));
   return formalizedEvolutionApplyRecord({ candidateId, draftKind: 'policies', targetPath, markdownPath, actor, appliedAt, body });
+}
+
+function defaultFormalizedEvolutionPolicyRules({ proposed, draft, candidateId }) {
+  const reason = proposed.finding_reason ?? draft.failure?.reason ?? null;
+  if (reason === 'jwks_pin_mismatch' || reason === 'jwks_pin_policy_mismatch') {
+    return [{
+      rule_id: `evo-runtime-policy-${candidateId}`,
+      capability: 'anchor_provider_key_refresh',
+      effect: 'require_approval',
+      enforceability: 'enforced',
+      reason: 'formalized_evolution_requires_pin_policy_review'
+    }];
+  }
+  return [];
 }
 
 function formalizedEvolutionApplyRecord({ candidateId, draftKind, targetPath, markdownPath, actor, appliedAt, body }) {
@@ -8022,6 +8086,75 @@ async function collectProviderJwksPinPolicyAuditReport({ root, harnessRoot }) {
   };
 }
 
+async function collectFormalizedEvolutionGovernanceAuditReport(harnessRoot) {
+  const rules = await readFormalizedEvolutionGovernanceRecords({
+    dir: join(harnessRoot, 'rules', 'evolution'),
+    kind: 'rule',
+    idField: 'rule_id'
+  });
+  const policies = await readFormalizedEvolutionGovernanceRecords({
+    dir: join(harnessRoot, 'rules', 'policy', 'evolution'),
+    kind: 'policy',
+    idField: 'policy_id'
+  });
+  const templates = await readFormalizedEvolutionGovernanceRecords({
+    dir: join(harnessRoot, 'templates', 'evolution-improvements'),
+    kind: 'template',
+    idField: 'template_id'
+  });
+  const records = [...rules, ...policies, ...templates]
+    .sort((a, b) => String(a.applied_at ?? '').localeCompare(String(b.applied_at ?? '')) || a.id.localeCompare(b.id));
+  return {
+    rule_count: rules.length,
+    policy_count: policies.length,
+    template_count: templates.length,
+    active_rule_count: rules.filter((record) => record.status === 'active').length,
+    active_policy_count: policies.filter((record) => record.status === 'active').length,
+    active_template_count: templates.filter((record) => record.status === 'active').length,
+    record_count: records.length,
+    policy_rule_count: records.reduce((sum, record) => sum + (record.policy_rule_count ?? 0), 0),
+    malformed_count: records.filter((record) => record.malformed).length,
+    records
+  };
+}
+
+async function readFormalizedEvolutionGovernanceRecords({ dir, kind, idField }) {
+  const records = [];
+  for (const fileName of await listFileNames(dir)) {
+    if (!fileName.endsWith('.json')) {
+      continue;
+    }
+    const path = join(dir, fileName);
+    const record = await readJsonFile(path, null);
+    if (!record) {
+      continue;
+    }
+    const missing = [];
+    if (!record[idField]) missing.push(idField);
+    if (!record.source_candidate_id) missing.push('source_candidate_id');
+    if (!record.review_ref) missing.push('review_ref');
+    if (!record.applied_at) missing.push('applied_at');
+    records.push({
+      kind,
+      id: record[idField] ?? fileName.replace(/\.json$/, ''),
+      status: record.status ?? 'unknown',
+      source: record.source ?? null,
+      source_candidate_id: record.source_candidate_id ?? null,
+      review_ref: record.review_ref ?? null,
+      applied_by: record.applied_by ?? null,
+      applied_at: record.applied_at ?? null,
+      target_path: path,
+      target_hash: sha256Hex(record),
+      policy_rule_count: Array.isArray(record.policy_rules) ? record.policy_rules.length : Array.isArray(record.runtime_policy_rules) ? record.runtime_policy_rules.length : 0,
+      finding_ref_count: Array.isArray(record.finding_refs) ? record.finding_refs.length : 0,
+      evidence_ref_count: Array.isArray(record.evidence_refs) ? record.evidence_refs.length : 0,
+      missing_fields: missing,
+      malformed: missing.length > 0
+    });
+  }
+  return records.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 async function collectAnchorProviderKeyRefreshRecoveryAuditReport(harnessRoot) {
   const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-refresh-recoveries.jsonl');
   const events = await readEventsOrEmpty(eventsPath);
@@ -9301,6 +9434,7 @@ function summarizeAuditFindings({
   providerJwksPinPolicies,
   providerX509Verifications,
   anchorReceiptVerifications,
+  formalizedEvolutionGovernance,
   anchorProviderTrust,
   runs
 }) {
@@ -9446,6 +9580,23 @@ function summarizeAuditFindings({
         head_event_hash: anchorReceiptVerifications.event_log.head_event_hash ?? null
       }
     });
+  }
+  for (const record of formalizedEvolutionGovernance?.records ?? []) {
+    if (record.malformed) {
+      findings.push({
+        severity: 'warning',
+        subject: `formalized_evolution_${record.kind}`,
+        reason: 'formalized_evolution_governance_metadata_incomplete',
+        detail: `${record.kind} ${record.id} is missing ${record.missing_fields.join(', ')}`,
+        refs: {
+          kind: record.kind,
+          id: record.id,
+          target_path: record.target_path,
+          target_hash: record.target_hash,
+          missing_fields: record.missing_fields
+        }
+      });
+    }
   }
   for (const verification of anchorReceiptVerifications?.verifications ?? []) {
     if (verification.status !== 'verified') {
@@ -10057,6 +10208,7 @@ function summarizeAuditReportCoverage({
   providerJwksPinPolicies = { rule_count: 0, active_rule_count: 0, disabled_rule_count: 0, event_log: { event_count: 0 } },
   providerX509Verifications = { verification_count: 0, verified_count: 0, failed_count: 0, event_log: { event_count: 0 } },
   anchorReceiptVerifications = { verification_count: 0, verified_count: 0, failed_count: 0, inclusion_verified_count: 0, inclusion_failed_count: 0, event_log: { event_count: 0 } },
+  formalizedEvolutionGovernance = { rule_count: 0, policy_count: 0, template_count: 0, active_rule_count: 0, active_policy_count: 0, active_template_count: 0, record_count: 0, policy_rule_count: 0, malformed_count: 0 },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -10116,6 +10268,15 @@ function summarizeAuditReportCoverage({
     anchor_provider_x509_verification_count: providerX509Verifications.verification_count ?? 0,
     anchor_provider_x509_verification_event_count: providerX509Verifications.event_log?.event_count ?? 0,
     anchor_provider_x509_verification_failed_count: providerX509Verifications.failed_count ?? 0,
+    formalized_evolution_governance_count: formalizedEvolutionGovernance.record_count ?? 0,
+    formalized_evolution_rule_count: formalizedEvolutionGovernance.rule_count ?? 0,
+    formalized_evolution_policy_count: formalizedEvolutionGovernance.policy_count ?? 0,
+    formalized_evolution_template_count: formalizedEvolutionGovernance.template_count ?? 0,
+    formalized_evolution_active_rule_count: formalizedEvolutionGovernance.active_rule_count ?? 0,
+    formalized_evolution_active_policy_count: formalizedEvolutionGovernance.active_policy_count ?? 0,
+    formalized_evolution_active_template_count: formalizedEvolutionGovernance.active_template_count ?? 0,
+    formalized_evolution_policy_rule_count: formalizedEvolutionGovernance.policy_rule_count ?? 0,
+    formalized_evolution_malformed_count: formalizedEvolutionGovernance.malformed_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,

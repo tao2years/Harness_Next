@@ -1,5 +1,51 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：正式化 Evolution 治理运行时接入
+
+更新时间：2026-06-15 06:50:09 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把已经 formalization review / apply 的 Evolution 治理变更接入 Governance Audit coverage、Workbench 治理图谱和 Runtime policy decision，让正式化规则不只“落盘可见”，也能进入后续运行约束。
+
+已完成：
+
+- Governance Audit Report 新增 `formalized_evolution_governance`。
+- Governance Audit coverage 新增正式化 rule / policy / template / policy rule 计数。
+- Workbench snapshot 新增正式化 Evolution 治理摘要。
+- Workbench Governance Audit 面板新增 `Formalized Evolution Governance` 卡片。
+- Workbench Trace Graph 新增 `formalized_evolution` 节点与 `formalized_evolution_governance` 边。
+- Runtime policy decision 会加载 active formalized Evolution `policy_rules`。
+- formalized Evolution policy rule 可以覆盖 package 默认 allow，并触发 `require_approval`。
+- JWKS pin mismatch 类 policy draft 默认生成 `anchor_provider_key_refresh` 审批规则。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-formalized-evolution-governance-runtime.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check test/evolution.test.mjs
+node --check test/workbench.test.mjs
+node --test test/evolution.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "evolution inbox|app shell"
+npm test
+codeagentcli plugin validate .
+git diff --check
+Workbench browser smoke: title=Harness_Next Workbench, Formalized Evolution Governance card visible, policy rules metric visible, formalized_evolution filter checked
+```
+
+下一步优先级：
+
+1. formalized template improvement 进入模板版本与发布链路。
+2. formalized governance provenance 强审计，反查 candidate / review / draft / apply record / target hash。
+3. Lifecycle Orchestrator，把 Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution 串成统一可恢复执行链。
+
 ## 最新增量：Evolution Draft Formalization
 
 更新时间：2026-06-15 06:29:07 +08:00
