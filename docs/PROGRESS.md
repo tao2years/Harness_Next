@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Governance Audit Report Hash 锁定
+
+更新时间：2026-06-14 20:45:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Governance Audit Report 的 `report_hash` 纳入 append-only anchor 链，让审计报告不只可生成、可钻取，也能被独立锁定并进入发布前治理审查。
+
+已完成：
+
+- Runtime 新增 `anchorGovernanceAuditReport()`。
+- CLI 新增 `audit anchor-report`。
+- Workbench API 新增 `POST /api/audit/report/anchor`。
+- Workbench 治理审计面板新增 `锁定报告 hash` 表单。
+- Governance Audit Report 卡片和详情展示最新 report anchor。
+- Report anchor 写入 `.harness/reports/governance-audit/anchors/{anchor-id}.json` 和 `anchors/latest.json`。
+- 连续锁定通过 `previous_anchor_hash` 形成 report anchor chain。
+- 锁定前校验 `report_hash`，报告主体漂移会阻断锁定。
+- Workbench snapshot 暴露 `latest_report.latest_anchor`、`latest_report_anchor`、`report_anchor_chain` 和 `coverage.report_anchor_count`。
+- 发布前治理审查新增 `audit_report_anchor_missing` warning 和 `audit_report_anchor_mismatch` error。
+- 测试覆盖 Workbench API、CLI、anchor chain、snapshot、报告详情和发布前审查。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-14-governance-report-anchor.md
+```
+
+下一步优先级：
+1. Remote provider：补齐远端 append-only audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+2. Contract Editor 图形化编排和策略模板。
+3. Context 聚焦 Trace Graph 与历史审计报告对比。
+4. Report anchor chain drilldown 与外部签名验证。
+
 ## 最新增量：Workbench Context 详情联动
 
 更新时间：2026-06-14 20:10:00 +08:00
@@ -27,7 +59,7 @@ docs/trace/2026-06-14-workbench-context-detail-linkage.md
 ```
 
 下一步优先级：
-1. Report hash 外部 append-only 锁定。
+1. 远端 append-only provider 与外部签名验证。
 2. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 3. Contract Editor 图形化编排和策略模板。
 4. Context 聚焦 Trace Graph 与历史审计报告对比。
@@ -61,7 +93,7 @@ docs/trace/2026-06-14-contract-review-explainability.md
 下一步优先级：
 
 1. Context 与 Evidence / Trace / Recovery 详情联动。
-2. Report hash 外部 append-only 锁定。
+2. 远端 append-only provider 与外部签名验证。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 4. Contract Editor 图形化编排和策略模板。
 
@@ -96,7 +128,7 @@ docs/trace/2026-06-14-contract-publication-governance-review.md
 下一步优先级：
 
 1. Context 与 Evidence / Trace / Recovery 详情联动。
-2. Report hash 外部 append-only 锁定。
+2. 远端 append-only provider 与外部签名验证。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 4. Contract Editor 图形化编排和策略模板。
 
@@ -131,7 +163,7 @@ docs/trace/2026-06-14-governance-audit-drilldown.md
 1. Contract Editor 发布前治理审查门：把 PackageLock diff、Policy、governed context、Governance Audit Report 和 finding drilldown 合成发布前检查。
 2. Context 与 Evidence / Trace / Recovery 详情联动。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
-4. Report hash 外部锚定：把治理报告 hash 纳入远端 append-only 或组织级锚定。
+4. Report anchor 后续治理：接入远端 append-only provider、外部签名和组织级验证。
 
 ## 最新增量：Promoted Context Governance
 
@@ -163,7 +195,7 @@ docs/trace/2026-06-14-promoted-context-governance.md
 下一步优先级：
 
 1. Contract Editor 发布前审查：把 PackageLock diff、policy、context governance 和 audit report 合成发布前检查。
-2. Audit report 后续治理：将已完成的 report detail / finding drilldown 接入发布前审查门，并补 report hash 外部锚定。
+2. Audit report 后续治理：深化远端 append-only provider、外部签名和组织级验证。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 4. Context 与 Evidence / Trace / Recovery 详情联动。
 
@@ -198,7 +230,7 @@ docs/trace/2026-06-14-governance-audit-report.md
 1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 2. Context 与 Evidence / Trace / Recovery 详情联动。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
-4. Audit report 后续治理：将已完成的 report detail / finding drilldown 接入发布前审查门，并补 report hash 外部锚定。
+4. Audit report 后续治理：深化远端 append-only provider、外部签名和组织级验证。
 
 ## 最新增量：Context Drift Validation
 
@@ -592,6 +624,7 @@ docs/trace/2026-06-14-instance-scope-freeze.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation、安装事件账本和 audit anchor。 |
+| Governance / Audit | 已具备首批治理能力 | 支持 Registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、Workbench 展示和发布前审查门；远端 append-only provider 与外部签名仍需深化。 |
 | Instance Lock | 已深化冻结范围 | InstanceLock 已冻结 repo set、branch、workspace、target path、environment、actor、approver、permission、adapter binding、secret profile、policy override 和 delivery setting，并纳入 `instance_hash`。 |
 | Workbench UI | 已进入可操作阶段 | 支持中文主文案、Design Studio、Contract Editor、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace、Trace Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
@@ -783,11 +816,12 @@ console_errors: []
 42. Package Registry 曾只有本地签名和 registry event ledger，已新增 audit anchor 文件和连续锚点链。
 43. Context Lifecycle 曾停留在设计层，已进入 PackageLock 和 Run event ledger，并生成 frozen context hash。
 44. Context Lifecycle 曾只能展示状态和执行动作，已新增 Context Detail，并联动 Event、Evidence、Trace、Recovery 和 Governance Audit finding。
-44. InstanceLock 曾只冻结 request、environment、actor、approver 和 adapter 摘要，已扩展为 repo/workspace/target/permission/adapter/secret/policy/delivery 的完整运行边界。
+45. Governance Audit Report 曾只有 `report_hash`，已新增 report anchor chain、CLI / Workbench 锁定入口和发布前审查门校验。
+46. InstanceLock 曾只冻结 request、environment、actor、approver 和 adapter 摘要，已扩展为 repo/workspace/target/permission/adapter/secret/policy/delivery 的完整运行边界。
 
 ## 8. 下一批执行顺序
 
-1. 深化 Governance / Audit 视图，把 registry audit anchor、package promote/install、Instance 冻结边界和策略快照产品化展示。
+1. 深化远端 provider，把 registry audit anchor 和 report anchor 接入远端 append-only store、外部签名和组织级验证。
 2. 深化 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
 3. 深化 Policy validation 对 Instance 权限、target path、adapter binding 和 secret profile 的执行时校验。
 

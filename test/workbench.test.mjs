@@ -181,6 +181,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
     assert.match(app, /id="audit-report-form"/);
+    assert.match(app, /id="audit-report-anchor-form"/);
     assert.match(app, /id="audit-report-detail"/);
     assert.match(app, /生成审计报告/);
     assert.match(app, /id="context-lifecycle"/);
@@ -193,6 +194,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/contexts\/validate-drift/);
     assert.match(appScript, /api\/contexts\/govern/);
     assert.match(appScript, /api\/audit\/report/);
+    assert.match(appScript, /api\/audit\/report\/anchor/);
     assert.match(appScript, /api\/audit\/report\/detail/);
     assert.match(appScript, /loadAuditReportDetail/);
     assert.match(appScript, /data-audit-finding-id/);
@@ -233,6 +235,109 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.deepEqual(snapshot.changes, []);
     assert.deepEqual(snapshot.evolution.candidates, []);
     assert.deepEqual(snapshot.traces, []);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench anchors governance audit report hashes with an append-only chain', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-report-anchor-'));
+  await runCli(['run', 'start', '--root', root, '--run-id', 'run-report-anchor', '--request', 'report anchor flow']);
+  const report = await runCli([
+    'audit',
+    'report',
+    '--root',
+    root,
+    '--run-id',
+    'run-report-anchor',
+    '--actor',
+    'report-anchor-test'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const anchorResponse = await fetch(`http://127.0.0.1:${port}/api/audit/report/anchor`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        report_id: 'latest',
+        provider: 'local_append_only'
+      })
+    });
+    const anchor = await anchorResponse.json();
+    const secondAnchor = await runCli([
+      'audit',
+      'anchor-report',
+      '--root',
+      root,
+      '--report-id',
+      report.report_id,
+      '--provider',
+      'local_append_only',
+      '--actor',
+      'cli-anchor-test'
+    ]);
+    const reportFile = JSON.parse(await readFile(report.report_path, 'utf8'));
+    const latest = JSON.parse(await readFile(join(root, '.harness', 'reports', 'governance-audit', 'latest.json'), 'utf8'));
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-006-anchored-report',
+        title: '已锁定审计报告发布',
+        intent: '验证发布前审查识别 report anchor',
+        package_id: 'anchored-report-flow',
+        version: '1.0.0'
+      })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-006-anchored-report',
+        package_id: 'anchored-report-flow',
+        version: '1.0.0',
+        entry_stage: 'design',
+        stages: 'design|设计||',
+        gates: '',
+        capability_bindings: '',
+        policy_json: JSON.stringify({
+          rules: [
+            {
+              capability: 'bash_command',
+              resource_scope: 'repo',
+              effect: 'allow',
+              enforceability: 'enforced'
+            }
+          ]
+        })
+      })
+    });
+    const reviewResponse = await fetch(`http://127.0.0.1:${port}/api/changes/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ change_id: 'us-006-anchored-report' })
+    });
+    const review = await reviewResponse.json();
+
+    assert.equal(anchorResponse.status, 200);
+    assert.equal(anchor.status, 'anchored');
+    assert.equal(anchor.report_id, report.report_id);
+    assert.equal(anchor.report_hash, report.report_hash);
+    assert.match(anchor.anchor_id, /^gara-[a-f0-9]{16}$/);
+    assert.equal(secondAnchor.previous_anchor_hash, anchor.anchor_hash);
+    assert.equal(reportFile.anchors.latest.anchor_id, secondAnchor.anchor_id);
+    assert.equal(reportFile.anchors.anchor_count, 2);
+    assert.equal(latest.latest_anchor.anchor_id, secondAnchor.anchor_id);
+    assert.equal(snapshot.governance.audit.latest_report.latest_anchor.anchor_id, secondAnchor.anchor_id);
+    assert.equal(snapshot.governance.audit.latest_report.latest_anchor.report_hash, report.report_hash);
+    assert.equal(snapshot.governance.audit.report_anchor_chain.length, 2);
+    assert.equal(snapshot.governance.audit.coverage.report_anchor_count, 2);
+    assert.equal(reviewResponse.status, 200);
+    assert.equal(review.checks.audit_report.latest_anchor.anchor_id, secondAnchor.anchor_id);
+    assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_anchor_missing'), false);
   } finally {
     await close(server);
   }
@@ -1023,6 +1128,7 @@ test('workbench contract publication governance review blocks failed audit state
     assert.equal(review.publish_allowed, false);
     assert.equal(review.checks.audit_report.report_id, auditReport.report_id);
     assert.equal(review.checks.audit_findings.some((finding) => finding.finding_id && finding.subject === 'policy_violation'), true);
+    assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_anchor_missing'), true);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_failed'), true);
     assert.equal(publishResponse.status, 400);
     assert.match(blocked.error, /blocked by governance review/);

@@ -1,5 +1,24 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Governance Audit Report Hash 锁定
+
+更新时间：2026-06-14
+
+Governance Audit Report 已经进入 report anchor 锁定链：
+
+- Runtime 提供 `anchorGovernanceAuditReport()`。
+- CLI 提供 `audit anchor-report`。
+- Workbench 提供 `POST /api/audit/report/anchor`。
+- Workbench 治理审计面板提供 `锁定报告 hash` 表单。
+- report anchor 写入 `.harness/reports/governance-audit/anchors/{anchor-id}.json` 和 `anchors/latest.json`。
+- report anchor 覆盖 `report_id`、`report_hash`、状态、finding 数、provider、actor、前序 anchor hash 和签名摘要。
+- 连续锁定通过 `previous_anchor_hash` 形成链。
+- 锁定前校验 `report_hash`，报告主体漂移会阻断锁定。
+- Workbench snapshot 暴露 latest report anchor、report anchor chain 和 report anchor count。
+- 发布前治理审查已检查 report anchor：缺失为 warning，hash 不匹配为 error。
+
+当前仍待深化：远端 append-only audit anchor provider、外部签名验证、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
+
 ## 最新记忆：Workbench Context 详情联动
 
 更新时间：2026-06-14
@@ -14,7 +33,7 @@ Context Lifecycle 已经成为事实追溯入口：
 - Context 详情内的 event、evidence、trace、audit finding 可继续跳转到已有详情面板。
 - 关联规则覆盖 context id、context path、context hash、event refs、artifact refs、trace correlation、recovery plan / execution 和 audit typed refs。
 
-当前仍待深化：Report hash 外部锁定、remote provider 治理输入、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
+当前仍待深化：远端 append-only provider、外部签名验证、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
 
 ## 最新记忆：Contract Review Explainability
 
@@ -30,7 +49,7 @@ Contract Publication Governance Review 已经具备解释层：
 - Workbench change 卡片展示 changed section、字段变化、review findings 和 audit findings。
 - audit finding 可从 change 卡片点击进入 Governance Audit Report Detail，并选中对应 finding。
 
-当前仍待深化：Context 与 Evidence / Trace / Recovery 详情联动、report hash 外部锁定、remote provider 治理输入、Contract Editor 图形化编排和策略模板。
+当前仍待深化：远端 append-only provider、外部签名验证、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
 
 ## 最新记忆：Contract Publication Governance Review
 
@@ -48,7 +67,7 @@ Contract Editor 发布链路已经接入发布前治理审查门：
 - Workbench Design Studio 新增“发布前审查”按钮。
 - Workbench snapshot 暴露 `changes[].publish_review`。
 
-当前仍待深化：report hash 外部锁定、remote provider 治理输入、Contract Editor 图形化编排和策略模板。
+当前仍待深化：远端 append-only provider、外部签名验证、Contract Editor 图形化编排和策略模板。
 
 ## 最新记忆：Governance Audit Report Detail 与 Finding Drilldown
 
@@ -66,7 +85,7 @@ Governance Audit Report 已从摘要卡片推进到可复核详情层：
 - finding 可点击或按 Enter 进入 drilldown。
 - drilldown 展示 selected finding、refs、关联 Run、Evidence、Context、Recovery、Policy Violation 或 Registry 事实。
 
-当前仍待深化：Contract Editor 发布前治理审查门、Context 与 Evidence / Trace / Recovery 详情联动、report hash 外部锚定、remote append-only audit provider。
+当前仍待深化：远端 append-only audit provider、外部签名验证、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
 
 ## 最新记忆：Promoted Context Governance
 
@@ -102,7 +121,7 @@ Governance / Audit 已从 Workbench 快照摘要推进到 Runtime 可持久化�
 - 报告覆盖 registry event ledger、audit anchor、package policy snapshot、Instance scope、Run event ledger、Evidence、Trace、Recovery、Approval、Context drift 和 policy violation。
 - 报告输出 `findings[]`、`coverage` 和 `pass / warn / fail` 状态。
 
-当前仍待深化：report hash 外部锚定、remote append-only audit provider、Contract Editor 发布前审查联动。
+当前仍待深化：远端 append-only audit provider、外部签名验证、report anchor chain drilldown 和组织级留存策略。
 
 ## 最新记忆：Context Drift Validation
 

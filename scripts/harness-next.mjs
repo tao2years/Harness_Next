@@ -16,6 +16,7 @@ import {
   checkPackageCompatibility,
   installPackage,
   anchorRegistryAuditLog,
+  anchorGovernanceAuditReport,
   generateGovernanceAuditReport,
   createInstance,
   startRun,
@@ -70,6 +71,9 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--run-id') {
       parsed.runId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--report-id') {
+      parsed.reportId = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--adapter-id') {
       parsed.adapterId = requireOptionValue(args, index, token);
@@ -423,6 +427,15 @@ export async function runCli(argv = process.argv.slice(2)) {
     return generateGovernanceAuditReport({
       root: args.root,
       runId: args.runId ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'audit' && args.subcommand === 'anchor-report') {
+    return anchorGovernanceAuditReport({
+      root: args.root,
+      reportId: args.reportId ?? 'latest',
+      provider: args.provider ?? 'local_append_only',
+      subject: args.subject ?? 'governance.audit_report',
       actor: args.actor ?? 'cli'
     });
   }

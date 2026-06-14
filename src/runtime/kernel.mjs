@@ -681,6 +681,114 @@ export async function generateGovernanceAuditReport({
   };
 }
 
+export async function anchorGovernanceAuditReport({
+  root,
+  reportId = 'latest',
+  provider = 'local_append_only',
+  subject = 'governance.audit_report',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const harnessRoot = harnessPath(root);
+  const reportsDir = join(harnessRoot, 'reports', 'governance-audit');
+  const latest = await readJsonFile(join(reportsDir, 'latest.json'), null);
+  const resolvedReportId = reportId === 'latest'
+    ? latest?.report_id
+    : safeIdSegment(reportId, 'report id');
+  const reportPath = reportId === 'latest'
+    ? latest?.report_path
+    : join(reportsDir, `${resolvedReportId}.json`);
+  if (!resolvedReportId || !reportPath) {
+    throw new Error(`Governance Audit Report not found: ${reportId}`);
+  }
+  const report = await readJsonFile(reportPath, null);
+  if (!report) {
+    throw new Error(`Governance Audit Report not found: ${resolvedReportId}`);
+  }
+  assertGovernanceAuditReportHash(report);
+
+  const anchorsDir = join(reportsDir, 'anchors');
+  const latestAnchor = await readJsonFile(join(anchorsDir, 'latest.json'), null);
+  const anchoredAt = new Date().toISOString();
+  const anchorBody = {
+    schema_version: 1,
+    provider,
+    subject,
+    actor,
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    report_path: reportPath,
+    report_status: report.coverage?.status ?? null,
+    finding_count: report.findings?.length ?? report.coverage?.finding_count ?? 0,
+    generated_at: report.generated_at,
+    previous_anchor_hash: latestAnchor?.anchor_hash ?? null,
+    anchored_at: anchoredAt
+  };
+  const anchorHash = sha256Hex(anchorBody);
+  const anchor = {
+    ...anchorBody,
+    anchor_id: `gara-${anchorHash.slice(0, 16)}`,
+    anchor_hash: anchorHash,
+    signature: {
+      status: 'signed',
+      algorithm: 'sha256-local',
+      signer: 'harness-next-local',
+      payload_hash: anchorHash,
+      signature_hash: sha256Hex({ algorithm: 'sha256-local', payload_hash: anchorHash, signer: 'harness-next-local' }),
+      signed_at: anchoredAt
+    }
+  };
+  await writeJsonFile(join(anchorsDir, `${anchor.anchor_id}.json`), anchor);
+  const anchorSummary = summarizeGovernanceReportAnchor(anchor);
+  await writeJsonFile(join(anchorsDir, 'latest.json'), anchorSummary);
+
+  const anchoredReport = {
+    ...report,
+    anchors: {
+      latest: anchorSummary,
+      anchor_count: await countJsonFiles(anchorsDir, { exclude: ['latest.json'] })
+    }
+  };
+  await writeJsonFile(reportPath, anchoredReport);
+  if (latest?.report_id === report.report_id) {
+    await writeJsonFile(join(reportsDir, 'latest.json'), {
+      ...latest,
+      latest_anchor: anchorSummary
+    });
+  }
+
+  for (const auditedRun of report.runs ?? []) {
+    const runDir = runPath(root, auditedRun.run_id);
+    await appendEvent(join(runDir, 'events.jsonl'), {
+      run_id: auditedRun.run_id,
+      type: 'governance.audit_report_anchored',
+      actor: { actor_id: actor, actor_type: actor === 'system' ? 'system' : 'user' },
+      result: {
+        status: 'anchored',
+        report_id: report.report_id,
+        report_hash: report.report_hash,
+        anchor_id: anchor.anchor_id,
+        anchor_hash: anchor.anchor_hash,
+        provider
+      }
+    });
+    await writeState(runDir);
+  }
+
+  return {
+    status: 'anchored',
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider,
+    subject,
+    previous_anchor_hash: anchor.previous_anchor_hash,
+    anchor_path: join(anchorsDir, `${anchor.anchor_id}.json`),
+    latest_anchor_path: join(anchorsDir, 'latest.json')
+  };
+}
+
 export async function listPackages({ root }) {
   await initWorkspace({ root });
   const registryRoot = join(harnessPath(root), 'registry', 'packages');
@@ -4795,6 +4903,41 @@ function assignAuditFindingIds(findings) {
   }));
 }
 
+function assertGovernanceAuditReportHash(report) {
+  if (!report?.report_hash) {
+    throw new Error('Governance Audit Report is missing report_hash');
+  }
+  const body = governanceAuditReportHashBody(report);
+  const expectedHash = sha256Hex(body);
+  if (report.report_hash !== expectedHash) {
+    throw new Error(`Governance Audit Report hash mismatch: ${report.report_id ?? 'unknown'}`);
+  }
+}
+
+function governanceAuditReportHashBody(report) {
+  const body = { ...report };
+  delete body.report_id;
+  delete body.report_hash;
+  delete body.anchors;
+  return body;
+}
+
+function summarizeGovernanceReportAnchor(anchor) {
+  return {
+    schema_version: 1,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider: anchor.provider,
+    subject: anchor.subject,
+    report_id: anchor.report_id,
+    report_hash: anchor.report_hash,
+    report_status: anchor.report_status,
+    finding_count: anchor.finding_count,
+    previous_anchor_hash: anchor.previous_anchor_hash,
+    anchored_at: anchor.anchored_at
+  };
+}
+
 function summarizeAuditReportCoverage({ registry, instances, runs, findings }) {
   const severityCounts = {
     critical: findings.filter((finding) => finding.severity === 'critical').length,
@@ -4873,6 +5016,11 @@ async function listFileNames(path) {
     }
     throw error;
   }
+}
+
+async function countJsonFiles(path, { exclude = [] } = {}) {
+  const excluded = new Set(exclude);
+  return (await listFileNames(path)).filter((name) => name.endsWith('.json') && !excluded.has(name)).length;
 }
 
 async function writeTextFile(path, text) {

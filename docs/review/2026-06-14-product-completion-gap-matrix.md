@@ -1,5 +1,24 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Governance Audit Report Hash 锁定
+
+更新时间：2026-06-14 20:45:00 +08:00
+
+本轮已把 Governance Audit Report 从“带 report hash 的报告文件”推进到“可被 report anchor 链锁定的治理事实”：
+- Runtime 新增 `anchorGovernanceAuditReport()`。
+- CLI 新增 `audit anchor-report`。
+- Workbench API 新增 `/api/audit/report/anchor`。
+- Workbench 新增 `锁定报告 hash` 表单。
+- Report anchor 写入 `.harness/reports/governance-audit/anchors/`。
+- Workbench snapshot 暴露 latest report anchor、anchor chain 和 anchor count。
+- 发布前治理审查已检查 report anchor：缺失为 warning，hash 不匹配为 error。
+
+剩余缺口更新：
+- Report hash 本地 append-only 锁定已完成首批能力；后续重点转为远端 append-only provider、外部签名验证和完整 anchor chain drilldown。
+- Remote provider 仍需补齐。
+- Contract Editor 仍需图形化编排和策略模板。
+- Context 仍需专用 Trace Graph 聚焦视图和历史审计报告对比。
+
 ## 最新更新：Workbench Context 详情联动
 
 更新时间：2026-06-14 20:10:00 +08:00
@@ -13,7 +32,7 @@
 
 剩余缺口更新：
 - Context 与 Evidence / Trace / Recovery / Audit 的首批详情联动已完成；后续重点转为 Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联。
-- Report hash 仍需外部锁定或 remote append-only provider。
+- 远端 append-only provider 和外部签名验证仍需补齐。
 - Remote provider 仍需补齐。
 - Contract Editor 仍需图形化编排和策略模板。
 
@@ -33,8 +52,8 @@
 剩余缺口更新：
 
 - Contract Editor 的字段级 diff 展开和 finding 跳转已落地，后续重点转为流程图编排、策略模板和更高层的审查解释文案。
-- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
-- Report hash 仍需外部锁定或 remote append-only provider。
+- Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联仍需深化。
+- 远端 append-only provider 和外部签名验证仍需补齐。
 - Remote provider 仍需补齐。
 
 ## 最新更新：Contract Publication Governance Review
@@ -54,8 +73,8 @@
 剩余缺口更新：
 
 - Contract Editor 的“发布前审查门”已落地；字段级 diff 展开和审查 finding 与 Audit Report Detail 的页面跳转也已在后续落地，剩余重点转为流程图编排、策略模板和审查解释文案。
-- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
-- Report hash 仍需外部锁定或 remote append-only provider。
+- Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联仍需深化。
+- 远端 append-only provider 和外部签名验证仍需补齐。
 - Remote provider 仍需补齐。
 
 ## 最新更新：Governance Audit Report Detail 与 Finding Drilldown
@@ -75,8 +94,8 @@
 剩余缺口更新：
 
 - Contract Editor 发布前治理审查门已在后续接入 PackageLock diff、Policy、Context plan、Governance Audit Report 和 report findings；字段级 diff 和 finding 页面跳转已完成，剩余是策略模板、图形化编排和解释层文案深化。
-- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
-- Report hash 仍需外部锚定或 remote append-only provider。
+- Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联仍需深化。
+- 远端 append-only provider 和外部签名验证仍需补齐。
 - Remote provider 仍需补齐。
 
 ## 最新更新：Promoted Context Governance
@@ -96,8 +115,8 @@
 
 剩余缺口更新：
 
-- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
-- Governance Audit Report detail 和 finding drilldown 已完成；后续需接入发布前治理审查门和外部锚定。
+- Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联仍需深化。
+- Governance Audit Report detail、finding drilldown、发布前治理审查门和本地 report anchor 已完成；后续需接入远端 append-only provider 和外部签名。
 - Contract Editor 发布前审查已接入 Context plan 和 audit report；剩余是 context finding 与页面详情跳转深化。
 - Remote provider 仍需补齐。
 
@@ -117,9 +136,9 @@
 
 剩余缺口更新：
 
-- Governance / Audit 已具备 report detail 页面和 finding drilldown；后续需接入发布前治理审查门和 report hash 外部锚定。
-- Audit report 仍需 remote append-only provider 或外部锚定能力。
-- Contract Editor 发布前审查已接入 Governance Audit Report；剩余是 report hash 外部锁定和远程 provider 输入。
+- Governance / Audit 已具备 report detail、finding drilldown、发布前治理审查门和本地 report anchor；后续需接入远端 append-only provider 和外部签名。
+- Audit report 仍需 remote append-only provider、外部签名和组织级验证能力。
+- Contract Editor 发布前审查已接入 Governance Audit Report 与本地 report anchor；剩余是远程 provider 输入和外部签名验证。
 - Promoted context 已接入规则库和团队偏好库的结构化审批晋升流程，后续需要与发布前审查和详情跳转联动。
 
 ## 最新更新：Context Drift Validation
@@ -137,7 +156,7 @@
 
 剩余缺口更新：
 
-- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
+- Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联仍需深化。
 
 ## 最新更新：Context 生命周期动作产品化
 
@@ -154,7 +173,7 @@
 
 剩余缺口更新：
 
-- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
+- Context 聚焦 Trace Graph、历史审计报告对比和跨 run 关联仍需深化。
 
 ## 最新更新：Contract Editor 契约治理与 PackageLock 差异预览
 
@@ -277,14 +296,14 @@ Evolution 是经审查的经验提升机制
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
 | Context Lifecycle | 已满足首批 | `context_plan`、context.loaded、context.injected、context.frozen、context.distilled、context.unloaded、context.promoted、context.drift_validated、context.governed、Context Detail、Evidence / Trace / Recovery / Audit finding 联动已进入运行事实与 Workbench 详情链路；Context 聚焦 Trace Graph 与历史审计对比仍需深化 |
-| Governance / Audit | 部分满足 | 事件链、hash、文档边界已有；组织策略、审计、留存、外部锚点待补 |
+| Governance / Audit | 已满足首批 | registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、Workbench 展示和发布前审查门已接入；远端 append-only provider、外部签名和完整 anchor chain drilldown 仍需深化 |
 
 ## 3. 成品系统缺口
 
 | 缺口 | 影响 | 下一步可验证动作 |
 |---|---|---|
 | Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
-| Package Registry 仍需远端锚点 provider | 当前签名、ledger 和 audit anchor 是本地文件型治理，组织级不可抵赖仍需远端 append-only provider | 增加 remote audit anchor provider 和外部签名 provider |
+| Package Registry / Report Anchor 仍需远端 provider | 当前 registry audit anchor 和 report anchor 已有本地 append-only 文件链，组织级不可抵赖仍需远端 append-only provider | 增加 remote audit anchor provider、report anchor provider 和外部签名 provider |
 | Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览、section-level PackageLock diff preview、发布前治理审查门、字段级 diff 和审查 finding 跳转已完成；图形化编排、策略模板和更高层审查解释文案仍需增强 | 增加流程图编辑、策略模板和审查解释文案 |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
@@ -293,17 +312,17 @@ Evolution 是经审查的经验提升机制
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
 | Policy 与 Instance 边界联动仍需深化 | Instance 已冻结 permission、target path、adapter binding 和 secret profile，但运行时 mutation 判定还需读取这些实例边界 | 增加 Instance-aware policy validation 和 violation evidence |
-| Tamper-proof 远端存储缺失 | 当前本地 hash chain 和 audit anchor 可验篡改，但不是不可篡改存储 | 增加远端 append-only store adapter |
+| Tamper-proof 远端存储缺失 | 当前本地 hash chain、registry audit anchor 和 report anchor 可验篡改，但不是不可篡改远端存储 | 增加远端 append-only store adapter、透明日志适配和外部签名验证 |
 
 ## 4. 下一步优先级
 
 优先级按“推动完整控制平面”排序：
 
-1. Governance / Audit：展示 registry audit anchor、package promote/install、Instance 冻结边界、策略快照和审计报告。
-2. Context Lifecycle：补齐 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
-3. Policy 与 Instance 边界联动：把 permission、target path、adapter binding 和 secret profile 纳入运行时校验。
-4. Workbench Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
-5. 远端 provider：remote audit anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。
+1. 远端 provider：remote append-only audit/report anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。
+2. Workbench Contract Editor 后续产品化：流程图编辑、策略模板和更高层审查解释文案。
+3. Context Lifecycle：补齐 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
+4. Governance / Audit：补齐 report anchor chain drilldown、外部签名验证和组织级留存策略。
+5. Policy 与 Instance 边界联动：继续深化 permission、target path、adapter binding 和 secret profile 的运行时校验。
 
 ## 5. 当前选择
 

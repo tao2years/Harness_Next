@@ -56,19 +56,22 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const runScopes = runs.map(summarizeRunGovernanceScope);
   const policyViolations = summarizePolicyViolations(evidenceGroups);
   const latestReport = await readLatestGovernanceAuditReport(harnessRoot);
+  const reportAnchors = await readGovernanceReportAnchors(harnessRoot);
   return {
     audit: {
       registry_event_log: registryEvents.log,
       registry_events: registryEvents.events,
       latest_anchor: anchors.latest,
       anchor_chain: anchors.chain,
+      latest_report_anchor: reportAnchors.latest,
+      report_anchor_chain: reportAnchors.chain,
       package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
       policy_snapshots: policySnapshots,
       instance_scopes: instanceScopes,
       run_scopes: runScopes,
       policy_violations: policyViolations,
       latest_report: latestReport,
-      coverage: summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes, policyViolations })
+      coverage: summarizeGovernanceCoverage({ registryEvents, anchors, reportAnchors, policySnapshots, instanceScopes, runScopes, policyViolations })
     }
   };
 }
@@ -323,6 +326,46 @@ function summarizeAuditAnchor(anchor) {
   };
 }
 
+async function readGovernanceReportAnchors(harnessRoot) {
+  const anchorsDir = join(harnessRoot, 'reports', 'governance-audit', 'anchors');
+  const latest = await readJsonFile(join(anchorsDir, 'latest.json'), null);
+  const anchorFiles = (await listFileNames(anchorsDir)).filter((name) => name.endsWith('.json') && name !== 'latest.json');
+  const chain = [];
+  for (const fileName of anchorFiles) {
+    const anchor = await readJsonFile(join(anchorsDir, fileName), null);
+    if (anchor) {
+      chain.push(summarizeGovernanceReportAnchor(anchor));
+    }
+  }
+  return {
+    latest: latest ? summarizeGovernanceReportAnchor(latest) : null,
+    chain: chain.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? '')))
+  };
+}
+
+function summarizeGovernanceReportAnchor(anchor) {
+  return {
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    provider: anchor.provider,
+    subject: anchor.subject,
+    actor: anchor.actor ?? null,
+    report_id: anchor.report_id,
+    report_hash: anchor.report_hash,
+    report_status: anchor.report_status ?? null,
+    finding_count: anchor.finding_count ?? null,
+    previous_anchor_hash: anchor.previous_anchor_hash ?? null,
+    anchored_at: anchor.anchored_at,
+    signature: anchor.signature
+      ? {
+          status: anchor.signature.status,
+          algorithm: anchor.signature.algorithm,
+          signer: anchor.signature.signer ?? null
+        }
+      : null
+  };
+}
+
 async function readPackagePolicySnapshots(registryRoot) {
   const packagesRoot = join(registryRoot, 'packages');
   const packageIds = await listDirNames(packagesRoot);
@@ -437,12 +480,14 @@ function summarizeDependencyGraph(graph) {
   };
 }
 
-function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes, policyViolations }) {
+function summarizeGovernanceCoverage({ registryEvents, anchors, reportAnchors = { latest: null, chain: [] }, policySnapshots, instanceScopes, runScopes, policyViolations }) {
   return {
     registry_event_log_status: registryEvents.log.status,
     registry_event_count: registryEvents.log.event_count,
     anchored_event_count: anchors.latest?.event_count ?? 0,
     anchor_count: anchors.chain.length,
+    report_anchor_count: reportAnchors.chain.length,
+    latest_report_anchor_id: reportAnchors.latest?.anchor_id ?? null,
     package_policy_count: policySnapshots.length,
     package_policy_rule_count: policySnapshots.reduce((sum, policy) => sum + (policy.rule_count ?? 0), 0),
     instance_scope_count: instanceScopes.length,
@@ -462,7 +507,8 @@ function summarizeGovernanceAuditReport(report, reportPath) {
     status: report.coverage?.status ?? null,
     scope: report.scope ?? null,
     finding_count: report.findings?.length ?? report.coverage?.finding_count ?? 0,
-    coverage: report.coverage ?? {}
+    coverage: report.coverage ?? {},
+    latest_anchor: report.anchors?.latest ? summarizeGovernanceReportAnchor(report.anchors.latest) : null
   };
 }
 
@@ -571,7 +617,8 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
     status: latest.status ?? latest.coverage?.status ?? null,
     scope: latest.scope ?? null,
     finding_count: latest.finding_count ?? latest.coverage?.finding_count ?? 0,
-    coverage: latest.coverage ?? {}
+    coverage: latest.coverage ?? {},
+    latest_anchor: latest.latest_anchor ? summarizeGovernanceReportAnchor(latest.latest_anchor) : null
   };
 }
 
