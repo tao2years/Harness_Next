@@ -308,7 +308,9 @@ export function createWorkbenchServer({ root }) {
           exitCode: Number(body.exit_code),
           stdout: body.stdout ?? '',
           stderr: body.stderr ?? '',
-          approvalId: body.approval_id ?? null
+          approvalId: body.approval_id ?? null,
+          targetPath: body.target_path ?? null,
+          secretProfileId: body.secret_profile_id ?? null
         });
         sendJson(response, 201, evidence);
         return;
@@ -333,7 +335,9 @@ export function createWorkbenchServer({ root }) {
             output: body.output ?? {},
             error: body.error ?? null,
             executeAdapter: body.execute_adapter === true,
-            input: body.input ?? {}
+            input: body.input ?? {},
+            targetPath: body.target_path ?? null,
+            secretProfileId: body.secret_profile_id ?? null
           })
         );
         return;
@@ -1444,11 +1448,18 @@ function renderGovernanceAudit(audit) {
   const instances = (audit.instance_scopes ?? []).slice(0, 6).map((scope) => {
     return '<div class="muted">' + escapeHtml(scope.instance_id) + ' · target ' + escapeHtml((scope.target_paths ?? []).join(', ') || '.') + ' · permission ' + escapeHtml(scope.permission_count) + ' · adapter ' + escapeHtml(scope.adapter_count) + ' · secret ' + escapeHtml(scope.secret_profile_id) + '</div>';
   }).join('');
+  const violations = (audit.policy_violations ?? []).slice(0, 6).map((violation) => {
+    const reasons = (violation.violations ?? []).map((item) => item.reason).join(', ') || violation.reason || 'unknown';
+    const target = violation.target_path ? ' · target ' + escapeHtml(violation.target_path) : '';
+    const adapter = violation.adapter_id ? ' · adapter ' + escapeHtml(violation.adapter_id + ':' + (violation.operation ?? '')) : '';
+    return '<div class="muted">' + escapeHtml(violation.run_id) + ' · ' + escapeHtml(violation.capability ?? 'unknown') + adapter + target + ' · ' + escapeHtml(reasons) + '</div>';
+  }).join('');
   target.innerHTML =
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry Ledger</div><div class="muted">' + escapeHtml(ledger.path ?? '') + '</div></div><span class="badge ' + className(ledger.status) + '">' + escapeHtml(ledger.status ?? 'unknown') + '</span></div><div class="muted">事件 ' + escapeHtml(coverage.registry_event_count ?? 0) + ' · 已锚定 ' + escapeHtml(coverage.anchored_event_count ?? 0) + ' · 锚点 ' + escapeHtml(coverage.anchor_count ?? 0) + '</div><div class="muted">' + anchorLine + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Package Audit Events</div><div class="muted">install / promote / policy graph</div></div><span class="badge event">' + escapeHtml((audit.package_events ?? []).length) + '</span></div>' + (packageEvents || '<div class="empty">暂无 Package 审计事件</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
-    '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance / Run Scope</div><div class="muted">冻结边界与运行事实关联</div></div><span class="badge published">' + escapeHtml(coverage.instance_scope_count ?? 0) + '</span></div>' + (instances || '<div class="empty">暂无 Instance 范围</div>') + '</article>';
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance / Run Scope</div><div class="muted">冻结边界与运行事实关联</div></div><span class="badge published">' + escapeHtml(coverage.instance_scope_count ?? 0) + '</span></div>' + (instances || '<div class="empty">暂无 Instance 范围</div>') + '</article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance Policy Violations</div><div class="muted">运行时边界拒绝与 violation evidence</div></div><span class="badge blocked">' + escapeHtml(coverage.policy_violation_count ?? 0) + '</span></div>' + (violations || '<div class="empty">暂无 Instance policy violation</div>') + '</article>';
 }
 
 function renderContextLifecycle(contexts) {

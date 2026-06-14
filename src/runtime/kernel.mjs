@@ -1113,20 +1113,44 @@ export async function recordCommandEvidence({
   subject,
   exitCode,
   stdout = '',
-  stderr = ''
+  stderr = '',
+  targetPath = null,
+  secretProfileId = null
 }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
   const eventsPath = join(runDir, 'events.jsonl');
   const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'));
   const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
   const policy = await appendPolicyDecision(eventsPath, {
     runId: resolvedRunId,
     actor: 'codeagentcli',
     capability: 'bash_command',
     stageId: currentStage,
-    rules: packageLock.policy_bundle?.rules ?? []
+    rules: mergedPolicyRules(packageLock, instanceLock)
   });
+  const boundary = evaluateInstanceBoundary({
+    root,
+    instanceLock,
+    capability: 'bash_command',
+    actor: 'codeagentcli',
+    targetPath,
+    secretProfileId
+  });
+  if (boundary.status === 'violation') {
+    return blockForInstanceBoundary({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      stageId: currentStage,
+      policy,
+      boundary,
+      subject,
+      capability: 'bash_command',
+      source: 'runtime'
+    });
+  }
   const approval = await approvalForPolicy({
     runDir,
     runId: resolvedRunId,
@@ -1287,12 +1311,15 @@ export async function recordAdapterInvocation({
   output = {},
   error = null,
   executeAdapter = false,
-  input = {}
+  input = {},
+  targetPath = null,
+  secretProfileId = null
 }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
   const eventsPath = join(runDir, 'events.jsonl');
   const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'));
   const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? 'implementation';
   const adapter = await resolveAdapterCapability({ packageLock, adapterId, operation, capability });
   const policy = await appendPolicyDecision(eventsPath, {
@@ -1300,8 +1327,33 @@ export async function recordAdapterInvocation({
     actor: adapterId,
     capability,
     stageId: currentStage,
-    rules: packageLock.policy_bundle?.rules ?? []
+    rules: mergedPolicyRules(packageLock, instanceLock)
   });
+  const boundary = evaluateInstanceBoundary({
+    root,
+    instanceLock,
+    capability,
+    actor: adapterId,
+    adapterId,
+    operation,
+    targetPath: targetPath ?? input?.target_path ?? input?.path ?? input?.resource ?? null,
+    secretProfileId: secretProfileId ?? input?.secret_profile_id ?? null
+  });
+  if (boundary.status === 'violation') {
+    return blockForInstanceBoundary({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      stageId: currentStage,
+      policy,
+      boundary,
+      subject,
+      capability,
+      adapterId,
+      operation,
+      source: 'runtime'
+    });
+  }
   const approval = await approvalForPolicy({
     runDir,
     runId: resolvedRunId,
@@ -1757,6 +1809,253 @@ async function appendPolicyDecision(eventsPath, { runId, actor, capability, stag
     result: decision
   });
   return decision;
+}
+
+function mergedPolicyRules(packageLock, instanceLock) {
+  return [
+    ...(instanceLock?.policy_overrides?.rules ?? []),
+    ...(packageLock?.policy_bundle?.rules ?? [])
+  ];
+}
+
+function evaluateInstanceBoundary({
+  root,
+  instanceLock,
+  capability,
+  actor,
+  adapterId = null,
+  operation = null,
+  targetPath = null,
+  secretProfileId = null
+}) {
+  const violations = [];
+  const permission = resolveInstancePermission(instanceLock?.permissions ?? [], capability);
+  if (!permission.allowed) {
+    violations.push({
+      reason: permission.reason,
+      capability,
+      actor,
+      expected: permission.expected ?? null
+    });
+  }
+  const adapter = resolveInstanceAdapterBinding(instanceLock?.adapter_bindings ?? [], adapterId, operation);
+  if (!adapter.allowed) {
+    violations.push({
+      reason: adapter.reason,
+      adapter_id: adapterId,
+      operation,
+      capability,
+      expected: adapter.expected ?? null
+    });
+  }
+  const target = resolveInstanceTargetBoundary(root, instanceLock?.target_paths ?? ['.'], targetPath);
+  if (!target.allowed) {
+    violations.push({
+      reason: target.reason,
+      target_path: target.target_path,
+      allowed_target_paths: target.allowed_target_paths
+    });
+  }
+  const secret = resolveInstanceSecretBoundary(instanceLock?.secret_profile, secretProfileId);
+  if (!secret.allowed) {
+    violations.push({
+      reason: secret.reason,
+      expected_secret_profile_id: secret.expected_secret_profile_id,
+      actual_secret_profile_id: secret.actual_secret_profile_id ?? null
+    });
+  }
+  return {
+    status: violations.length > 0 ? 'violation' : 'pass',
+    instance_id: instanceLock?.instance_id ?? null,
+    instance_hash: instanceLock?.instance_hash ?? null,
+    capability,
+    adapter_id: adapterId,
+    operation,
+    target_path: target.target_path ?? null,
+    secret_profile_id: instanceLock?.secret_profile?.profile_id ?? 'none',
+    violations
+  };
+}
+
+function resolveInstancePermission(permissions, capability) {
+  const entries = Array.isArray(permissions) ? permissions : [];
+  const matches = entries.filter((permission) => {
+    return permission.capability === '*' || permission.capability === capability;
+  });
+  const denies = matches.filter((permission) => permission.effect === 'deny');
+  if (denies.length > 0) {
+    return { allowed: false, reason: 'instance_permission_denied', expected: capability };
+  }
+  const allows = matches.filter((permission) => permission.effect === 'allow');
+  if (allows.length > 0) {
+    return { allowed: true };
+  }
+  if (entries.length > 0) {
+    return { allowed: false, reason: 'instance_permission_missing', expected: capability };
+  }
+  return { allowed: true };
+}
+
+function resolveInstanceAdapterBinding(adapterBindings, adapterId, operation) {
+  if (!adapterId) {
+    return { allowed: true };
+  }
+  const entries = Array.isArray(adapterBindings) ? adapterBindings : [];
+  if (isDefaultUnrestrictedAdapterBinding(entries)) {
+    return { allowed: true };
+  }
+  const matches = entries.filter((binding) => binding.adapter_id === adapterId);
+  if (matches.length === 0) {
+    return { allowed: false, reason: 'instance_adapter_not_bound', expected: adapterId };
+  }
+  const operationMatches = matches.filter((binding) => {
+    const operations = binding.operations ?? [];
+    return operations.length === 0 || operations.includes(operation);
+  });
+  if (operationMatches.length === 0) {
+    return { allowed: false, reason: 'instance_adapter_operation_not_allowed', expected: operation };
+  }
+  return { allowed: true };
+}
+
+function isDefaultUnrestrictedAdapterBinding(adapterBindings) {
+  return (
+    adapterBindings.length === 1 &&
+    adapterBindings[0].adapter_id === 'codeagentcli' &&
+    adapterBindings[0].kind === 'runtime_host' &&
+    (adapterBindings[0].operations ?? []).length === 0
+  );
+}
+
+function resolveInstanceTargetBoundary(root, targetPaths, targetPath) {
+  if (typeof targetPath !== 'string' || targetPath.trim() === '') {
+    return { allowed: true, target_path: null };
+  }
+  let normalizedTarget = null;
+  try {
+    normalizedTarget = normalizeRelativeWorkspacePath(root, targetPath, 'action target path');
+  } catch {
+    return {
+      allowed: false,
+      reason: 'instance_target_path_outside_workspace',
+      target_path: targetPath,
+      allowed_target_paths: (targetPaths ?? ['.']).map((item) => String(item))
+    };
+  }
+  const allowedTargetPaths = (targetPaths ?? ['.']).map((item) => String(item));
+  const allowed = allowedTargetPaths.some((allowedPath) => pathIsWithinTarget(normalizedTarget, allowedPath));
+  return {
+    allowed,
+    reason: allowed ? null : 'instance_target_path_out_of_scope',
+    target_path: normalizedTarget,
+    allowed_target_paths: allowedTargetPaths
+  };
+}
+
+function pathIsWithinTarget(candidatePath, allowedPath) {
+  if (allowedPath === '.') {
+    return true;
+  }
+  return candidatePath === allowedPath || candidatePath.startsWith(`${allowedPath}/`);
+}
+
+function resolveInstanceSecretBoundary(secretProfile, secretProfileId) {
+  if (!secretProfile?.required) {
+    return { allowed: true };
+  }
+  if (secretProfileId === secretProfile.profile_id) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    reason: 'instance_secret_profile_required',
+    expected_secret_profile_id: secretProfile.profile_id,
+    actual_secret_profile_id: secretProfileId
+  };
+}
+
+async function blockForInstanceBoundary({
+  runDir,
+  eventsPath,
+  runId,
+  stageId,
+  policy,
+  boundary,
+  subject,
+  capability,
+  adapterId = null,
+  operation = null,
+  source = 'runtime'
+}) {
+  const blocked = await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'action.blocked',
+    stage_id: stageId,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    policy_decision_id: policy.policy_decision_id,
+    result: {
+      status: 'blocked',
+      reason: 'instance_policy_violation',
+      capability,
+      adapter_id: adapterId,
+      operation,
+      violations: boundary.violations
+    }
+  });
+  const record = createEvidenceRecord({
+    runId,
+    kind: 'policy_violation',
+    producerEventId: blocked.event_hash,
+    subject: subject ?? capability,
+    payload: {
+      reason: 'instance_policy_violation',
+      policy_decision_id: policy.policy_decision_id,
+      boundary
+    },
+    source
+  });
+  const evidencePath = await writeEvidenceRecord(join(runDir, 'evidence'), record);
+  await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'evidence.created',
+    stage_id: stageId,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    evidence_refs: [record.evidence_id],
+    result: {
+      status: 'created',
+      evidence_id: record.evidence_id,
+      kind: record.kind
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'run.blocked',
+    stage_id: stageId,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: {
+      status: 'blocked',
+      reason: 'instance_policy_violation',
+      evidence_id: record.evidence_id,
+      policy_decision_id: policy.policy_decision_id
+    }
+  });
+  await writeState(runDir);
+  await writeJsonFile(join(runDir, 'latest.json'), {
+    run_id: runId,
+    status: 'blocked',
+    current_stage: stageId,
+    reason: 'instance_policy_violation',
+    evidence_id: record.evidence_id
+  });
+  return {
+    status: 'blocked',
+    run_id: runId,
+    reason: 'instance_policy_violation',
+    policy,
+    boundary,
+    record,
+    evidencePath
+  };
 }
 
 export async function recordApprovalDecision({

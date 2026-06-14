@@ -18,7 +18,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
-  const governance = await readGovernanceAudit(harnessRoot, instances, runs);
+  const governance = await readGovernanceAudit(harnessRoot, instances, runs, evidence);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -46,7 +46,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   };
 }
 
-async function readGovernanceAudit(harnessRoot, instances = [], runs = []) {
+async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evidenceGroups = []) {
   const registryRoot = join(harnessRoot, 'registry');
   const eventsPath = join(registryRoot, 'events.jsonl');
   const registryEvents = await readRegistryEvents(eventsPath);
@@ -54,6 +54,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = []) {
   const policySnapshots = await readPackagePolicySnapshots(registryRoot);
   const instanceScopes = instances.map(summarizeInstanceGovernanceScope);
   const runScopes = runs.map(summarizeRunGovernanceScope);
+  const policyViolations = summarizePolicyViolations(evidenceGroups);
   return {
     audit: {
       registry_event_log: registryEvents.log,
@@ -64,7 +65,8 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = []) {
       policy_snapshots: policySnapshots,
       instance_scopes: instanceScopes,
       run_scopes: runScopes,
-      coverage: summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes })
+      policy_violations: policyViolations,
+      coverage: summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes, policyViolations })
     }
   };
 }
@@ -318,6 +320,29 @@ function summarizeRunGovernanceScope(run) {
   };
 }
 
+function summarizePolicyViolations(evidenceGroups = []) {
+  return evidenceGroups.flatMap((group) => {
+    return (group.records ?? [])
+      .filter((record) => record.kind === 'policy_violation')
+      .map((record) => ({
+        run_id: group.run_id,
+        evidence_id: record.evidence_id,
+        subject: record.subject,
+        producer_event_id: record.producer_event_id,
+        validation_status: record.validation_status,
+        policy_decision_id: record.payload?.policy_decision_id ?? null,
+        reason: record.payload?.reason ?? null,
+        instance_id: record.payload?.boundary?.instance_id ?? null,
+        instance_hash: record.payload?.boundary?.instance_hash ?? null,
+        capability: record.payload?.boundary?.capability ?? null,
+        adapter_id: record.payload?.boundary?.adapter_id ?? null,
+        operation: record.payload?.boundary?.operation ?? null,
+        target_path: record.payload?.boundary?.target_path ?? null,
+        violations: record.payload?.boundary?.violations ?? []
+      }));
+  });
+}
+
 function summarizeDependencyList(dependencies) {
   return (dependencies ?? []).map((dependency) => ({
     package_id: dependency.package_id,
@@ -337,7 +362,7 @@ function summarizeDependencyGraph(graph) {
   };
 }
 
-function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes }) {
+function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes, policyViolations }) {
   return {
     registry_event_log_status: registryEvents.log.status,
     registry_event_count: registryEvents.log.event_count,
@@ -347,7 +372,8 @@ function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots,
     package_policy_rule_count: policySnapshots.reduce((sum, policy) => sum + (policy.rule_count ?? 0), 0),
     instance_scope_count: instanceScopes.length,
     enforced_permission_count: instanceScopes.reduce((sum, scope) => sum + (scope.enforced_permission_count ?? 0), 0),
-    run_scope_count: runScopes.length
+    run_scope_count: runScopes.length,
+    policy_violation_count: policyViolations.length
   };
 }
 

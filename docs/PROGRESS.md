@@ -1,5 +1,39 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Instance-aware Policy Violation Evidence
+
+更新时间：2026-06-14 16:35:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 InstanceLock 中冻结的 permission、adapter binding、target path、secret profile 纳入 Runtime policy validation，并形成 violation evidence。
+
+已完成：
+
+- `recordCommandEvidence()` 支持 `targetPath` 和 `secretProfileId`。
+- `recordAdapterInvocation()` 支持 `targetPath` 和 `secretProfileId`。
+- CLI 新增 `--target-path` 和 `--secret-profile-id`。
+- Workbench API 支持 `target_path` 和 `secret_profile_id`。
+- Runtime 在 Package policy 通过后继续校验 Instance permission、adapter binding、target path 和 secret profile。
+- Violation 会写入 `policy_violation` evidence，并产生 `action.blocked`、`evidence.created`、`run.blocked` 事件。
+- Workbench Governance / Audit 新增 `Instance Policy Violations` 汇总。
+- 测试覆盖 command target 越界、adapter binding 不匹配、mcp resource workspace 越界和 Workbench violation 汇总。
+- 全量 `npm test` 通过，当前 140 条测试全部成功。
+- `codeagentcli plugin validate D:\harness_repos\Harness_Next` 通过。
+- 浏览器验证确认 Governance / Audit 面板渲染 `Instance Policy Violations`、target path 和 violation reason，控制台错误为 0。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-instance-aware-policy-violation.md
+```
+
+下一步优先级：
+
+1. Contract Editor 深化：补齐 policy editor、PackageLock diff preview 和流程图编辑。
+2. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
+3. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新增量：Workbench Context 生命周期控制面
 
 更新时间：2026-06-14 16:05:00 +08:00

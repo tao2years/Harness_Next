@@ -89,6 +89,12 @@ export function parseCliArgs(argv) {
     } else if (token === '--subject') {
       parsed.subject = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--target-path') {
+      parsed.targetPath = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--secret-profile-id') {
+      parsed.secretProfileId = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--exit-code') {
       parsed.exitCode = parseExitCode(requireOptionValue(args, index, token));
       index += 1;
@@ -356,7 +362,9 @@ export async function runCli(argv = process.argv.slice(2)) {
       subject: args.subject,
       exitCode: args.exitCode,
       stdout,
-      stderr
+      stderr,
+      targetPath: args.targetPath ?? null,
+      secretProfileId: args.secretProfileId ?? null
     });
   }
   if (command === 'evidence' && args.subcommand === 'file-artifact') {
@@ -379,7 +387,9 @@ export async function runCli(argv = process.argv.slice(2)) {
       output: args.outputJson ? JSON.parse(args.outputJson) : {},
       error: args.errorJson ? JSON.parse(args.errorJson) : null,
       executeAdapter: args.executeAdapter ?? false,
-      input: args.inputJson ? JSON.parse(args.inputJson) : {}
+      input: args.inputJson ? JSON.parse(args.inputJson) : {},
+      targetPath: args.targetPath ?? null,
+      secretProfileId: args.secretProfileId ?? null
     });
   }
   if (command === 'approval' && args.subcommand === 'decide') {

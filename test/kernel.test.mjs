@@ -455,6 +455,76 @@ test('recordAdapterInvocation blocks operations denied by package policy', async
   assert.equal(events.some((event) => event.type === 'action.blocked'), true);
 });
 
+test('recordAdapterInvocation writes violation evidence when adapter is outside instance bindings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-instance-adapter-policy-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'instance-adapter-policy-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: [],
+          capabilities: ['git.commit']
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'git.commit',
+          adapter_id: 'git',
+          operation: 'commit',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'git.commit',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'instance adapter policy validation',
+    instanceConfig: {
+      permissions: [{ capability: 'git.commit', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+      adapter_bindings: [{ adapter_id: 'ci', kind: 'ci', trust_level: 'local', operations: ['run_check'] }]
+    }
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'instance adapter policy validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await recordAdapterInvocation({
+    root,
+    runId: 'latest',
+    adapterId: 'git',
+    operation: 'commit',
+    capability: 'git.commit',
+    subject: 'git commit',
+    status: 'success'
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.reason, 'instance_policy_violation');
+  assert.equal(result.record.kind, 'policy_violation');
+  assert.equal(result.record.payload.boundary.violations[0].reason, 'instance_adapter_not_bound');
+  assert.equal(events.some((event) => event.type === 'adapter.invocation.completed'), false);
+  assert.equal(events.some((event) => event.type === 'evidence.created' && event.result.kind === 'policy_violation'), true);
+});
+
 test('adapter invoke CLI records adapter result evidence', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-adapter-cli-'));
   const compiled = await compilePackage({
@@ -837,7 +907,7 @@ test('adapter invoke CLI blocks mcp read_resource paths outside the harness root
     packageLockPath: compiled.packageLockPath,
     request: 'mcp resource escape validation'
   });
-  await startRun({
+  const run = await startRun({
     root,
     runId: 'run-fixed',
     request: 'mcp resource escape validation',
@@ -865,11 +935,14 @@ test('adapter invoke CLI blocks mcp read_resource paths outside the harness root
     '{"resource":"outside","path":"../outside.md"}'
   ]);
   const report = await validateRunById({ root, runId: 'latest' });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
 
-  assert.equal(result.status, 'invalid');
-  assert.equal(result.record.payload.status, 'failed');
-  assert.equal(result.record.payload.normalized_result.kind, 'mcp_call');
-  assert.match(result.record.payload.error.message, /path must stay within the harness root/);
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.reason, 'instance_policy_violation');
+  assert.equal(result.record.kind, 'policy_violation');
+  assert.equal(result.record.payload.boundary.violations[0].reason, 'instance_target_path_outside_workspace');
+  assert.equal(events.some((event) => event.type === 'adapter.invocation.completed'), false);
+  assert.equal(events.some((event) => event.type === 'evidence.created' && event.result.kind === 'policy_violation'), true);
   assert.equal(report.status, 'fail');
 });
 
@@ -1492,6 +1565,64 @@ test('recordCommandEvidence blocks a command with unsupported package policy cov
 
   assert.equal(result.status, 'blocked');
   assert.equal(result.policy.effect, 'unsupported_block');
+});
+
+test('recordCommandEvidence writes violation evidence when command target escapes instance scope', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-instance-target-policy-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'instance-target-policy-flow',
+      version: '1.0.0',
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'instance target policy validation',
+    instanceConfig: {
+      target_paths: ['src'],
+      permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }]
+    }
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'instance target policy validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await recordCommandEvidence({
+    root,
+    runId: 'latest',
+    subject: 'npm test',
+    exitCode: 0,
+    stdout: 'pass',
+    targetPath: 'docs/readme.md'
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const status = await statusRun({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.reason, 'instance_policy_violation');
+  assert.equal(result.record.kind, 'policy_violation');
+  assert.equal(result.record.payload.boundary.violations[0].reason, 'instance_target_path_out_of_scope');
+  assert.equal(result.record.payload.boundary.target_path, 'docs/readme.md');
+  assert.equal(events.some((event) => event.type === 'command.completed'), false);
+  assert.equal(events.some((event) => event.type === 'evidence.created' && event.result.kind === 'policy_violation'), true);
+  assert.equal(status.status, 'blocked');
+  assert.equal(status.blocked_reason, 'instance_policy_violation');
 });
 
 test('recordCommandEvidence requests structured approval before an approval-gated command', async () => {

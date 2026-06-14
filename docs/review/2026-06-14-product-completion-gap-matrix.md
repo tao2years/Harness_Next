@@ -1,5 +1,24 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Instance-aware Policy Violation Evidence
+
+更新时间：2026-06-14 16:35:00 +08:00
+
+本轮已把 InstanceLock 冻结边界纳入 Runtime policy validation：
+
+- permission、adapter binding、target path、secret profile 可参与运行时阻断。
+- 阻断时写入 `policy_violation` evidence。
+- 阻断时写入 `action.blocked`、`evidence.created` 和 `run.blocked`。
+- CLI / Workbench API 已支持 target path 和 secret profile 透传。
+- Workbench Governance / Audit 已汇总 Instance policy violations。
+
+剩余缺口更新：
+
+- Contract Editor 仍需补齐 policy editor 和 PackageLock diff preview。
+- Violation evidence 与 Evidence Detail、Trace Graph、Audit Report 的跳转联动仍需深化。
+- Secret profile 仍需外部签名、租户级验证和更细粒度 scope。
+- Remote provider 仍需补齐。
+
 ## 最新更新：Context Lifecycle 控制面
 
 更新时间：2026-06-14 16:05:00 +08:00

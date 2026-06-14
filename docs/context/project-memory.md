@@ -1,5 +1,20 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Instance-aware Policy Violation
+
+更新时间：2026-06-14
+
+Runtime 已把 InstanceLock 冻结边界纳入 policy validation：
+
+- command evidence 和 adapter invocation 支持 `targetPath` / `target_path` 与 `secretProfileId` / `secret_profile_id`。
+- CLI 支持 `--target-path` 和 `--secret-profile-id`。
+- Runtime 校验 Instance permission、adapter binding、target path 和 secret profile。
+- Violation 会写入 `policy_violation` evidence。
+- Violation 会写入 `action.blocked`、`evidence.created` 和 `run.blocked`。
+- Workbench Governance / Audit 汇总 `policy_violations[]`，并在页面显示 `Instance Policy Violations`。
+
+当前仍待深化：Contract Editor policy editor、violation evidence 与 Evidence Detail / Trace Graph / Audit Report 联动、secret profile 外部签名校验。
+
 ## 最新记忆：Context 生命周期控制面
 
 更新时间：2026-06-14

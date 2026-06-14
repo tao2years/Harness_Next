@@ -183,6 +183,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="context-lifecycle"/);
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderContextLifecycle/);
+    assert.match(appScript, /Instance Policy Violations/);
     assert.match(app, /提交命令 Evidence/);
     assert.match(app, /提交文件 Evidence/);
     assert.match(app, /name="artifact_path"/);
@@ -215,6 +216,80 @@ test('workbench server serves the app shell and snapshot api', async () => {
   } finally {
     await close(server);
   }
+});
+
+test('workbench governance audit surfaces instance policy violation evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-policy-violation-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-policy-violation',
+      version: '1.0.0',
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-policy-violation',
+    '--version',
+    'latest',
+    '--request',
+    'install policy violation package',
+    '--instance-config-json',
+    JSON.stringify({
+      target_paths: ['src'],
+      permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }]
+    })
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-policy-violation',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'policy violation flow'
+  ]);
+  await runCli([
+    'evidence',
+    'command-result',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--subject',
+    'npm test',
+    '--exit-code',
+    '0',
+    '--target-path',
+    'docs/readme.md'
+  ]);
+
+  const snapshot = await buildWorkbenchSnapshot({ root });
+  const violation = snapshot.governance.audit.policy_violations[0];
+
+  assert.equal(snapshot.governance.audit.coverage.policy_violation_count, 1);
+  assert.equal(violation.run_id, 'run-policy-violation');
+  assert.equal(violation.capability, 'bash_command');
+  assert.equal(violation.target_path, 'docs/readme.md');
+  assert.equal(violation.violations[0].reason, 'instance_target_path_out_of_scope');
 });
 
 test('workbench design studio creates change workspace files and exposes them in the snapshot', async () => {
