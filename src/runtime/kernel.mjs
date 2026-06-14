@@ -1040,12 +1040,37 @@ export async function upsertAnchorProviderTrust({
   const existing = await readJsonFile(trustPath, null);
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
   const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
+  const pinPolicy = await resolveProviderJwksPinPolicy({
+    root,
+    providerId: safeProviderId,
+    keyId,
+    endpointOrigin: normalizedEndpointOrigin,
+    explicitPinHash: publicKeyPinHash
+  });
   let remoteJwks = null;
   if (publicKeyJwksUrl) {
+    if (pinPolicy.status === 'mismatch') {
+      await recordAnchorProviderKeyRefresh({
+        root,
+        providerId: safeProviderId,
+        keyId,
+        actor,
+        status: 'failed',
+        reason: 'jwks_pin_policy_mismatch',
+        detail: pinPolicy.detail,
+        source: summarizeJwksEndpoint(publicKeyJwksUrl, {
+          pinHash: publicKeyPinHash,
+          maxAgeDays: publicKeyJwksMaxAgeDays,
+          pinPolicyRef: pinPolicy.policy_ref
+        })
+      });
+      throw new Error(pinPolicy.detail);
+    }
     try {
       remoteJwks = await fetchRemoteJwksMaterial(publicKeyJwksUrl, {
         keyId,
-        pinHash: publicKeyPinHash,
+        pinHash: pinPolicy.effective_pin_hash,
+        pinPolicyRef: pinPolicy.policy_ref,
         maxAgeDays: publicKeyJwksMaxAgeDays,
         fetchedAt: now
       });
@@ -1068,7 +1093,8 @@ export async function upsertAnchorProviderTrust({
         reason: classifyJwksRefreshFailure(error),
         detail: error.message,
         source: summarizeJwksEndpoint(publicKeyJwksUrl, {
-          pinHash: publicKeyPinHash,
+          pinHash: pinPolicy.effective_pin_hash,
+          pinPolicyRef: pinPolicy.policy_ref,
           maxAgeDays: publicKeyJwksMaxAgeDays
         })
       });
@@ -1132,6 +1158,85 @@ export async function upsertAnchorProviderTrust({
     key_id: providerRecord.key_id,
     key_count: providerRecord.keys.length,
     trust_path: trustPath
+  };
+}
+
+export async function upsertProviderJwksPinPolicy({
+  root,
+  providerId,
+  keyId,
+  publicKeyPinHash,
+  endpointOrigin = null,
+  status = 'active',
+  reason = '',
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeProviderId = safeIdSegment(providerId, 'anchor provider id');
+  const normalizedKeyId = requireNonEmptyString(keyId, 'anchor provider key id');
+  const normalizedPinHash = normalizeSha256HexOrString(publicKeyPinHash, 'public key pin hash');
+  const normalizedEndpointOrigin = endpointOrigin ? normalizeEndpointOrigin(endpointOrigin) : null;
+  const normalizedStatus = normalizeProviderJwksPinPolicyStatus(status);
+  const now = new Date().toISOString();
+  const policyPath = providerJwksPinPolicyPath(root);
+  const existing = await readJsonFile(policyPath, null);
+  const rules = Array.isArray(existing?.rules)
+    ? existing.rules.map(normalizeProviderJwksPinPolicyRule).filter(Boolean)
+    : [];
+  const ruleId = providerJwksPinPolicyRuleId({
+    providerId: safeProviderId,
+    keyId: normalizedKeyId,
+    endpointOrigin: normalizedEndpointOrigin
+  });
+  const previous = rules.find((rule) => rule.rule_id === ruleId) ?? null;
+  const ruleBody = {
+    rule_id: ruleId,
+    provider_id: safeProviderId,
+    key_id: normalizedKeyId,
+    endpoint_origin: normalizedEndpointOrigin,
+    pin_hash: normalizedPinHash,
+    status: normalizedStatus,
+    enforcement: 'enforced',
+    reason: String(reason ?? '').trim() || null,
+    updated_by: actor,
+    updated_at: now,
+    created_at: previous?.created_at ?? now
+  };
+  const rule = {
+    ...ruleBody,
+    rule_hash: sha256Hex(ruleBody)
+  };
+  const nextRules = [
+    ...rules.filter((item) => item.rule_id !== ruleId),
+    rule
+  ].sort((a, b) => String(a.rule_id).localeCompare(String(b.rule_id)));
+  const policy = {
+    schema_version: existing?.schema_version ?? 1,
+    policy_id: existing?.policy_id ?? 'provider-jwks-pin-policy',
+    policy_type: 'provider_jwks_pin_policy',
+    updated_at: now,
+    updated_by: actor,
+    rules: nextRules
+  };
+  await writeJsonFile(policyPath, policy);
+  await writeProviderJwksPinPolicyMarkdown(root, policy);
+  const event = await recordProviderJwksPinPolicyChange({
+    root,
+    actor,
+    status: normalizedStatus,
+    rule,
+    previousRuleHash: previous?.rule_hash ?? null
+  });
+  return {
+    status: 'provider_jwks_pin_policy_updated',
+    policy_id: policy.policy_id,
+    rule_id: rule.rule_id,
+    rule_hash: rule.rule_hash,
+    provider_id: safeProviderId,
+    key_id: normalizedKeyId,
+    pin_hash: normalizedPinHash,
+    policy_path: policyPath,
+    event_hash: event.event_hash
   };
 }
 
@@ -1278,10 +1383,22 @@ export async function refreshStaleAnchorProviderJwks({
       failures.push(failure);
       continue;
     }
+    let pinPolicy = null;
     try {
+      pinPolicy = await resolveProviderJwksPinPolicy({
+        root,
+        providerId: target.provider.provider_id,
+        keyId: target.key.key_id,
+        endpointOrigin: target.source?.endpoint_origin ?? null,
+        explicitPinHash: target.source?.pin_hash ?? null
+      });
+      if (pinPolicy.status === 'mismatch') {
+        throw new Error(pinPolicy.detail);
+      }
       const remoteJwks = await fetchRemoteJwksMaterial(refreshUrl, {
         keyId: target.key.key_id,
-        pinHash: target.source?.pin_hash ?? null,
+        pinHash: pinPolicy.effective_pin_hash,
+        pinPolicyRef: pinPolicy.policy_ref,
         maxAgeDays: target.source?.max_age_days ?? 30,
         fetchedAt: now
       });
@@ -1338,7 +1455,8 @@ export async function refreshStaleAnchorProviderJwks({
         reason: failure.reason,
         detail: failure.detail,
         source: summarizeJwksEndpoint(refreshUrl, {
-          pinHash: target.source?.pin_hash ?? null,
+          pinHash: pinPolicy?.effective_pin_hash ?? target.source?.pin_hash ?? null,
+          pinPolicyRef: pinPolicy?.policy_ref ?? null,
           maxAgeDays: target.source?.max_age_days ?? 30
         })
       });
@@ -1689,6 +1807,7 @@ export async function generateGovernanceAuditReport({
   await initWorkspace({ root });
   const harnessRoot = harnessPath(root);
   const anchorProviderTrust = await readAnchorProviderTrustBundle(harnessRoot);
+  const providerJwksPinPolicies = await collectProviderJwksPinPolicyAuditReport({ root, harnessRoot });
   const registry = await collectRegistryAuditReport(harnessRoot, anchorProviderTrust);
   const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProviderTrust);
   const providerKeyRefreshes = await collectAnchorProviderKeyRefreshAuditReport(harnessRoot);
@@ -1708,6 +1827,7 @@ export async function generateGovernanceAuditReport({
     providerKeyRefreshes,
     providerKeyRefreshRecoveries,
     providerKeyStatuses,
+    providerJwksPinPolicies,
     anchorProviderTrust,
     runs
   }));
@@ -1728,6 +1848,7 @@ export async function generateGovernanceAuditReport({
     registry,
     report_anchors: reportAnchors,
     anchor_provider_trust: summarizeAnchorProviderTrustBundle(anchorProviderTrust),
+    anchor_provider_jwks_pin_policies: providerJwksPinPolicies,
     anchor_provider_key_refreshes: providerKeyRefreshes,
     anchor_provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
     anchor_provider_key_statuses: providerKeyStatuses,
@@ -1740,6 +1861,7 @@ export async function generateGovernanceAuditReport({
       providerKeyRefreshes,
       providerKeyRefreshRecoveries,
       providerKeyStatuses,
+      providerJwksPinPolicies,
       anchorProviderTrust,
       instances,
       runs,
@@ -5916,6 +6038,18 @@ function anchorProviderTrustPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-providers.json');
 }
 
+function providerJwksPinPolicyPath(root) {
+  return join(harnessPath(root), 'rules', 'security', 'provider-jwks-pin-policy.json');
+}
+
+function providerJwksPinPolicyMarkdownPath(root) {
+  return join(harnessPath(root), 'rules', 'security', 'provider-jwks-pin-policy.md');
+}
+
+function providerJwksPinPolicyEventsPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-provider-jwks-pin-policies.jsonl');
+}
+
 function anchorProviderKeyRefreshEventsPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-provider-key-refreshes.jsonl');
 }
@@ -5949,6 +6083,29 @@ async function recordAnchorProviderKeyRefresh({
     detail,
     public_key_hash: publicKeyHash,
     public_key_source: summarizePublicKeySource(source)
+  });
+}
+
+async function recordProviderJwksPinPolicyChange({
+  root,
+  actor = 'cli',
+  status,
+  rule,
+  previousRuleHash = null
+}) {
+  return appendEvent(providerJwksPinPolicyEventsPath(root), {
+    type: 'anchor_provider_jwks_pin_policy.changed',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    policy_id: 'provider-jwks-pin-policy',
+    rule_id: rule.rule_id,
+    provider_id: rule.provider_id,
+    key_id: rule.key_id,
+    endpoint_origin: rule.endpoint_origin ?? null,
+    status,
+    enforcement: rule.enforcement,
+    pin_hash: rule.pin_hash,
+    rule_hash: rule.rule_hash,
+    previous_rule_hash: previousRuleHash
   });
 }
 
@@ -6004,6 +6161,9 @@ async function recordAnchorProviderKeyStatus({
 
 function classifyJwksRefreshFailure(error) {
   const message = error?.message ?? String(error);
+  if (/JWKS pin policy mismatch/.test(message)) {
+    return 'jwks_pin_policy_mismatch';
+  }
   if (/refreshable endpoint path/.test(message)) {
     return 'jwks_refresh_url_unavailable';
   }
@@ -6023,6 +6183,194 @@ function classifyJwksRefreshFailure(error) {
     return 'jwks_fetch_failed';
   }
   return 'jwks_refresh_failed';
+}
+
+async function resolveProviderJwksPinPolicy({
+  root,
+  providerId,
+  keyId = null,
+  endpointOrigin = null,
+  explicitPinHash = null
+}) {
+  const policy = await readProviderJwksPinPolicy(root);
+  const rule = matchProviderJwksPinPolicyRule(policy.rules, {
+    providerId,
+    keyId,
+    endpointOrigin
+  });
+  const normalizedExplicit = typeof explicitPinHash === 'string' && explicitPinHash.trim() !== ''
+    ? explicitPinHash.trim()
+    : null;
+  if (!rule) {
+    return {
+      status: 'unmatched',
+      effective_pin_hash: normalizedExplicit,
+      policy_ref: null,
+      detail: null
+    };
+  }
+  const policyRef = summarizeProviderJwksPinPolicyRef(policy, rule);
+  if (normalizedExplicit && normalizedExplicit !== rule.pin_hash) {
+    return {
+      status: 'mismatch',
+      effective_pin_hash: normalizedExplicit,
+      policy_ref: policyRef,
+      detail: `JWKS pin policy mismatch: provider ${providerId} key ${keyId ?? 'default'} expected ${rule.pin_hash} but request supplied ${normalizedExplicit}`
+    };
+  }
+  return {
+    status: 'matched',
+    effective_pin_hash: rule.pin_hash,
+    policy_ref: policyRef,
+    detail: null
+  };
+}
+
+async function readProviderJwksPinPolicy(root) {
+  const policy = await readJsonFile(providerJwksPinPolicyPath(root), null);
+  if (!policy) {
+    return defaultProviderJwksPinPolicy();
+  }
+  const rules = Array.isArray(policy.rules)
+    ? policy.rules.map(normalizeProviderJwksPinPolicyRule).filter(Boolean)
+    : [];
+  return {
+    schema_version: policy.schema_version ?? 1,
+    policy_id: policy.policy_id ?? 'provider-jwks-pin-policy',
+    policy_type: policy.policy_type ?? 'provider_jwks_pin_policy',
+    updated_at: policy.updated_at ?? null,
+    updated_by: policy.updated_by ?? null,
+    rules
+  };
+}
+
+function defaultProviderJwksPinPolicy() {
+  return {
+    schema_version: 1,
+    policy_id: 'provider-jwks-pin-policy',
+    policy_type: 'provider_jwks_pin_policy',
+    updated_at: null,
+    updated_by: null,
+    rules: []
+  };
+}
+
+function normalizeProviderJwksPinPolicyRule(rule) {
+  if (!rule || typeof rule !== 'object') {
+    return null;
+  }
+  const providerId = typeof rule.provider_id === 'string' ? rule.provider_id.trim() : '';
+  const keyId = typeof rule.key_id === 'string' ? rule.key_id.trim() : '';
+  const pinHash = typeof rule.pin_hash === 'string' ? rule.pin_hash.trim() : '';
+  if (!providerId || !keyId || !pinHash) {
+    return null;
+  }
+  const endpointOrigin = typeof rule.endpoint_origin === 'string' && rule.endpoint_origin.trim() !== ''
+    ? rule.endpoint_origin.trim()
+    : null;
+  const body = {
+    rule_id: typeof rule.rule_id === 'string' && rule.rule_id.trim() !== ''
+      ? rule.rule_id.trim()
+      : providerJwksPinPolicyRuleId({ providerId, keyId, endpointOrigin }),
+    provider_id: providerId,
+    key_id: keyId,
+    endpoint_origin: endpointOrigin,
+    pin_hash: pinHash,
+    status: normalizeProviderJwksPinPolicyStatus(rule.status ?? 'active'),
+    enforcement: 'enforced',
+    reason: typeof rule.reason === 'string' && rule.reason.trim() !== '' ? rule.reason.trim() : null,
+    updated_by: typeof rule.updated_by === 'string' ? rule.updated_by : null,
+    updated_at: typeof rule.updated_at === 'string' ? rule.updated_at : null,
+    created_at: typeof rule.created_at === 'string' ? rule.created_at : null
+  };
+  return {
+    ...body,
+    rule_hash: typeof rule.rule_hash === 'string' ? rule.rule_hash : sha256Hex(body)
+  };
+}
+
+function normalizeProviderJwksPinPolicyStatus(status) {
+  const normalized = String(status ?? 'active').trim();
+  if (!['active', 'disabled'].includes(normalized)) {
+    throw new Error(`Invalid provider JWKS pin policy status: ${status}`);
+  }
+  return normalized;
+}
+
+function matchProviderJwksPinPolicyRule(rules, { providerId, keyId = null, endpointOrigin = null } = {}) {
+  const activeRules = (rules ?? []).filter((rule) => rule.status === 'active' && rule.enforcement === 'enforced');
+  const exact = activeRules.find((rule) =>
+    rule.provider_id === providerId &&
+    rule.key_id === keyId &&
+    (!rule.endpoint_origin || !endpointOrigin || rule.endpoint_origin === endpointOrigin)
+  );
+  if (exact) {
+    return exact;
+  }
+  return activeRules.find((rule) =>
+    rule.provider_id === providerId &&
+    rule.key_id === '*' &&
+    (!rule.endpoint_origin || !endpointOrigin || rule.endpoint_origin === endpointOrigin)
+  ) ?? null;
+}
+
+function summarizeProviderJwksPinPolicyRef(policy, rule) {
+  if (!rule) {
+    return null;
+  }
+  return {
+    policy_id: policy.policy_id ?? 'provider-jwks-pin-policy',
+    rule_id: rule.rule_id,
+    rule_hash: rule.rule_hash,
+    enforcement: rule.enforcement,
+    status: rule.status
+  };
+}
+
+function summarizeProviderJwksPinPolicyRefFromSource(ref) {
+  if (!ref || typeof ref !== 'object') {
+    return null;
+  }
+  return {
+    policy_id: typeof ref.policy_id === 'string' ? ref.policy_id : null,
+    rule_id: typeof ref.rule_id === 'string' ? ref.rule_id : null,
+    rule_hash: typeof ref.rule_hash === 'string' ? ref.rule_hash : null,
+    enforcement: typeof ref.enforcement === 'string' ? ref.enforcement : null,
+    status: typeof ref.status === 'string' ? ref.status : null
+  };
+}
+
+function providerJwksPinPolicyRuleId({ providerId, keyId, endpointOrigin = null }) {
+  return `jwks-pin-${sha256Hex({
+    provider_id: providerId,
+    key_id: keyId,
+    endpoint_origin: endpointOrigin ?? null
+  }).slice(0, 16)}`;
+}
+
+function normalizeSha256HexOrString(value, label) {
+  const normalized = requireNonEmptyString(value, label);
+  if (!/^[A-Za-z0-9._:-]+$/.test(normalized)) {
+    throw new Error(`Invalid ${label}: ${value}`);
+  }
+  return normalized;
+}
+
+async function writeProviderJwksPinPolicyMarkdown(root, policy) {
+  const lines = [
+    '# Provider JWKS Pin Policy',
+    '',
+    `更新时间：${policy.updated_at ?? 'none'}`,
+    `更新人：${policy.updated_by ?? 'unknown'}`,
+    '',
+    '| Provider | Key | Endpoint | Status | Pin Hash | Rule Hash |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...(policy.rules.length > 0
+      ? policy.rules.map((rule) => `| ${rule.provider_id} | ${rule.key_id} | ${rule.endpoint_origin ?? 'any'} | ${rule.status} | ${rule.pin_hash} | ${rule.rule_hash} |`)
+      : ['| none | none | none | none | none | none |']),
+    ''
+  ];
+  await writeTextFile(providerJwksPinPolicyMarkdownPath(root), lines.join('\n'));
 }
 
 function collectUnresolvedProviderKeyRefreshFailures(refreshes = [], { providerId = null, keyId = null } = {}) {
@@ -6085,7 +6433,7 @@ function buildProviderKeyRefreshRecoveryAction(failure, trustBundle, { explicitR
       command_hint: 'trust provider-add --key-id <new-kid> --public-key-jwks-url <url>'
     };
   }
-  if (failure.reason === 'jwks_pin_mismatch') {
+  if (failure.reason === 'jwks_pin_mismatch' || failure.reason === 'jwks_pin_policy_mismatch') {
     return {
       ...base,
       action: 'security_review_pin_policy',
@@ -6214,7 +6562,7 @@ function countBy(items, keyFn) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = {}) {
+function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null, pinPolicyRef = null } = {}) {
   const normalizedMaxAgeDays = normalizeJwksMaxAgeDays(maxAgeDays);
   const fetchedAt = new Date().toISOString();
   try {
@@ -6231,6 +6579,7 @@ function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = 
       key_count: null,
       selected_kid: null,
       pin_hash: pinHash ?? null,
+      pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(pinPolicyRef),
       max_age_days: normalizedMaxAgeDays,
       fetched_at: fetchedAt,
       stale_after: jwksStaleAfter(fetchedAt, normalizedMaxAgeDays)
@@ -6244,6 +6593,7 @@ function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = 
       key_count: null,
       selected_kid: null,
       pin_hash: pinHash ?? null,
+      pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(pinPolicyRef),
       max_age_days: normalizedMaxAgeDays,
       fetched_at: fetchedAt,
       stale_after: jwksStaleAfter(fetchedAt, normalizedMaxAgeDays)
@@ -6766,6 +7116,63 @@ async function collectAnchorProviderKeyRefreshAuditReport(harnessRoot) {
   };
 }
 
+async function collectProviderJwksPinPolicyAuditReport({ root, harnessRoot }) {
+  const policy = await readProviderJwksPinPolicy(root);
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-jwks-pin-policies.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const rules = policy.rules.map((rule) => ({
+    rule_id: rule.rule_id,
+    rule_hash: rule.rule_hash,
+    provider_id: rule.provider_id,
+    key_id: rule.key_id,
+    endpoint_origin: rule.endpoint_origin ?? null,
+    pin_hash: rule.pin_hash,
+    status: rule.status,
+    enforcement: rule.enforcement,
+    reason: rule.reason ?? null,
+    updated_by: rule.updated_by ?? null,
+    updated_at: rule.updated_at ?? null
+  }));
+  return {
+    policy_id: policy.policy_id,
+    policy_type: policy.policy_type,
+    policy_path: providerJwksPinPolicyPath(root),
+    rules_markdown_path: providerJwksPinPolicyMarkdownPath(root),
+    updated_at: policy.updated_at,
+    updated_by: policy.updated_by,
+    rule_count: rules.length,
+    active_rule_count: rules.filter((rule) => rule.status === 'active').length,
+    disabled_rule_count: rules.filter((rule) => rule.status === 'disabled').length,
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    changes: events.map((event) => ({
+      seq: event.seq,
+      event_hash: event.event_hash,
+      rule_id: event.rule_id ?? null,
+      provider_id: event.provider_id ?? null,
+      key_id: event.key_id ?? null,
+      endpoint_origin: event.endpoint_origin ?? null,
+      status: event.status ?? null,
+      enforcement: event.enforcement ?? null,
+      pin_hash: event.pin_hash ?? null,
+      rule_hash: event.rule_hash ?? null,
+      previous_rule_hash: event.previous_rule_hash ?? null,
+      timestamp: event.timestamp ?? null
+    })),
+    rules
+  };
+}
+
 async function collectAnchorProviderKeyRefreshRecoveryAuditReport(harnessRoot) {
   const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-refresh-recoveries.jsonl');
   const events = await readEventsOrEmpty(eventsPath);
@@ -7031,6 +7438,7 @@ function summarizePublicKeySource(source) {
     key_count: source.key_count ?? null,
     selected_kid: source.selected_kid ?? null,
     pin_hash: source.pin_hash ?? null,
+    pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(source.pin_policy_ref ?? null),
     max_age_days: source.max_age_days ?? null,
     fetched_at: source.fetched_at ?? null,
     stale_after: source.stale_after ?? null
@@ -7325,6 +7733,7 @@ function verifyRemoteReceiptSignature({ signature, payloadHash, provider }) {
 async function fetchRemoteJwksMaterial(jwksUrl, {
   keyId = null,
   pinHash = null,
+  pinPolicyRef = null,
   maxAgeDays = 30,
   fetchedAt = new Date().toISOString()
 } = {}) {
@@ -7380,6 +7789,7 @@ async function fetchRemoteJwksMaterial(jwksUrl, {
       key_count: jwks.keys.length,
       selected_kid: selectedJwk?.kid ?? keyId ?? null,
       pin_hash: normalizedPinHash,
+      pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(pinPolicyRef),
       max_age_days: normalizedMaxAgeDays,
       fetched_at: fetchedAt,
       stale_after: jwksStaleAfter(fetchedAt, normalizedMaxAgeDays)
@@ -7492,6 +7902,7 @@ function normalizePublicKeySource(source) {
     key_count: Number.isInteger(source.key_count) ? source.key_count : null,
     selected_kid: typeof source.selected_kid === 'string' ? source.selected_kid : null,
     pin_hash: typeof source.pin_hash === 'string' ? source.pin_hash : null,
+    pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(source.pin_policy_ref ?? null),
     max_age_days: Number.isInteger(source.max_age_days) ? source.max_age_days : null,
     fetched_at: typeof source.fetched_at === 'string' ? source.fetched_at : null,
     stale_after: typeof source.stale_after === 'string' ? source.stale_after : null
@@ -7710,6 +8121,7 @@ function summarizeAuditFindings({
   providerKeyRefreshes,
   providerKeyRefreshRecoveries,
   providerKeyStatuses,
+  providerJwksPinPolicies,
   anchorProviderTrust,
   runs
 }) {
@@ -7753,7 +8165,7 @@ function summarizeAuditFindings({
   }
   for (const failure of providerKeyRefreshes?.failures ?? []) {
     findings.push({
-      severity: failure.reason === 'jwks_pin_mismatch' ? 'critical' : failure.reason === 'jwks_missing_kid' ? 'error' : 'warning',
+      severity: failure.reason === 'jwks_pin_mismatch' || failure.reason === 'jwks_pin_policy_mismatch' ? 'critical' : failure.reason === 'jwks_missing_kid' ? 'error' : 'warning',
       subject: 'anchor_provider_key_refresh',
       reason: failure.reason,
       detail: failure.detail ?? failure.provider_id ?? 'JWKS refresh failed',
@@ -7763,7 +8175,21 @@ function summarizeAuditFindings({
         event_hash: failure.event_hash ?? null,
         endpoint_origin: failure.public_key_source?.endpoint_origin ?? null,
         endpoint_hash: failure.public_key_source?.endpoint_hash ?? null,
-        pin_hash: failure.public_key_source?.pin_hash ?? null
+        pin_hash: failure.public_key_source?.pin_hash ?? null,
+        pin_policy_rule_id: failure.public_key_source?.pin_policy_ref?.rule_id ?? null,
+        pin_policy_rule_hash: failure.public_key_source?.pin_policy_ref?.rule_hash ?? null
+      }
+    });
+  }
+  if (providerJwksPinPolicies?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'anchor_provider_jwks_pin_policy.event_log',
+      reason: 'anchor_provider_jwks_pin_policy_log_invalid',
+      detail: providerJwksPinPolicies.event_log.failures[0]?.message ?? 'Provider JWKS pin policy log validation failed',
+      refs: {
+        event_log_path: providerJwksPinPolicies.event_log.path ?? null,
+        head_event_hash: providerJwksPinPolicies.event_log.head_event_hash ?? null
       }
     });
   }
@@ -8067,6 +8493,19 @@ function collectStaleRemoteJwksKeys(bundle, now = new Date()) {
   return staleKeys;
 }
 
+function countProviderKeysWithPinPolicyRef(bundle) {
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  let count = 0;
+  for (const provider of providers) {
+    for (const key of provider.keys ?? []) {
+      if (key.public_key_source?.kind === 'remote_jwks' && key.public_key_source?.pin_policy_ref?.rule_hash) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
 function assertGovernanceAuditReportHash(report) {
   if (!report?.report_hash) {
     throw new Error('Governance Audit Report is missing report_hash');
@@ -8217,6 +8656,7 @@ function summarizeAuditReportCoverage({
   providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 },
   providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
+  providerJwksPinPolicies = { rule_count: 0, active_rule_count: 0, disabled_rule_count: 0, event_log: { event_count: 0 } },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -8259,6 +8699,11 @@ function summarizeAuditReportCoverage({
     anchor_provider_key_status_untrusted_count: providerKeyStatuses.untrusted_count ?? 0,
     anchor_provider_key_status_disabled_count: providerKeyStatuses.disabled_count ?? 0,
     anchor_provider_key_status_trusted_count: providerKeyStatuses.trusted_count ?? 0,
+    anchor_provider_jwks_pin_policy_rule_count: providerJwksPinPolicies.rule_count ?? 0,
+    anchor_provider_jwks_pin_policy_active_rule_count: providerJwksPinPolicies.active_rule_count ?? 0,
+    anchor_provider_jwks_pin_policy_disabled_rule_count: providerJwksPinPolicies.disabled_rule_count ?? 0,
+    anchor_provider_jwks_pin_policy_change_count: providerJwksPinPolicies.event_log?.event_count ?? 0,
+    anchor_provider_jwks_pin_policy_protected_key_count: countProviderKeysWithPinPolicyRef(anchorProviderTrust),
     anchor_provider_remote_jwks_stale_key_count: collectStaleRemoteJwksKeys(anchorProviderTrust).length,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,

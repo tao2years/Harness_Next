@@ -98,7 +98,6 @@ codeagentcli plugin validate .
 
 ## 后续主线
 
-1. pin policy 与团队规则集联动。
-2. X.509 证书链验证。
-3. Receipt 在线重新验证入口与透明日志 inclusion proof。
-4. Trace 图谱中的 provider refresh recovery 链路。
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口与透明日志 inclusion proof。
+3. Trace 图谱中的 provider pin policy 与 refresh recovery 链路。

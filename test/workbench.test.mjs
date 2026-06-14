@@ -229,6 +229,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderProviderManagement/);
     assert.match(appScript, /Provider Trust Summary/);
+    assert.match(appScript, /Provider Pin Policy/);
+    assert.match(appScript, /api\/trust\/jwks-pin-policy/);
     assert.match(appScript, /Provider Refresh Recovery/);
     assert.match(appScript, /api\/trust\/jwks-refresh-recovery/);
     assert.match(appScript, /Provider Key Status/);
@@ -255,6 +257,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
     assert.equal(snapshot.governance.audit.anchor_providers.provider_count, 0);
+    assert.equal(snapshot.governance.audit.provider_jwks_pin_policies.rule_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_refreshes.refresh_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_refresh_recoveries.recovery_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_statuses.status_change_count, 0);
@@ -297,6 +300,24 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
   try {
     port = remote.address().port;
     const pinHash = sha256Hex(canonicalJson(publicJwk));
+    const pinPolicy = await runCli([
+      'trust',
+      'pin-policy',
+      '--root',
+      root,
+      '--provider-id',
+      'workbench-provider',
+      '--key-id',
+      'workbench-provider-key',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--public-key-pin-sha256',
+      pinHash,
+      '--reason',
+      'workbench team security baseline',
+      '--actor',
+      'security-admin'
+    ]);
     await runCli([
       'trust',
       'provider-add',
@@ -314,8 +335,6 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
       'workbench-provider-key',
       '--public-key-jwks-url',
       `http://127.0.0.1:${port}/jwks?token=secret-token`,
-      '--public-key-pin-sha256',
-      pinHash,
       '--public-key-jwks-max-age-days',
       '7',
       '--actor',
@@ -347,7 +366,7 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
           '--actor',
           'security-admin'
         ]),
-      /JWKS public key pin hash mismatch/
+      /JWKS pin policy mismatch/
     );
     const statusChange = await runCli([
       'trust',
@@ -382,11 +401,12 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     const providers = snapshot.governance.audit.anchor_providers;
     const provider = providers.providers[0];
     const key = provider.keys[0];
+    const pinPolicies = snapshot.governance.audit.provider_jwks_pin_policies;
     const refreshes = snapshot.governance.audit.provider_key_refreshes;
     const recoveries = snapshot.governance.audit.provider_key_refresh_recoveries;
     const statuses = snapshot.governance.audit.provider_key_statuses;
 
-    assert.equal(jwksRequests, 2);
+    assert.equal(jwksRequests, 1);
     assert.match(statusChange.status_event_hash, /^[a-f0-9]{64}$/);
     assert.equal(providers.provider_count, 1);
     assert.equal(providers.trusted_provider_count, 1);
@@ -401,13 +421,18 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(key.public_key_source.endpoint_path, '/jwks');
     assert.equal(key.public_key_source.selected_kid, 'workbench-provider-key');
     assert.equal(key.public_key_source.pin_hash, pinHash);
+    assert.equal(key.public_key_source.pin_policy_ref.rule_hash, pinPolicy.rule_hash);
     assert.equal(key.status, 'suspended');
     assert.equal(key.status_reason, 'browser governance review');
     assert.equal(refreshes.event_log.status, 'valid');
     assert.equal(refreshes.refresh_count, 2);
     assert.equal(refreshes.refreshed_count, 1);
     assert.equal(refreshes.failed_count, 1);
-    assert.equal(refreshes.failures[0].reason, 'jwks_pin_mismatch');
+    assert.equal(refreshes.failures[0].reason, 'jwks_pin_policy_mismatch');
+    assert.equal(pinPolicies.event_log.status, 'valid');
+    assert.equal(pinPolicies.rule_count, 1);
+    assert.equal(pinPolicies.active_rule_count, 1);
+    assert.equal(pinPolicies.rules[0].rule_hash, pinPolicy.rule_hash);
     assert.equal(recovery.unresolved_failure_count, 1);
     assert.equal(recovery.executable_action_count, 0);
     assert.equal(recovery.actions[0].action, 'security_review_pin_policy');
@@ -423,6 +448,8 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(statuses.changes[0].status, 'suspended');
     assert.equal(statuses.changes[0].reason, 'browser governance review');
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 1);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_jwks_pin_policy_rule_count, 1);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_jwks_pin_policy_change_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_failed_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_recovery_planned_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 1);
@@ -443,6 +470,21 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
       assert.equal(apiResponse.status, 200);
       assert.equal(apiResult.unresolved_failure_count, 1);
       assert.equal(apiResult.actions[0].action, 'security_review_pin_policy');
+      const pinApiResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/trust/jwks-pin-policy`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          provider_id: 'workbench-provider',
+          key_id: 'workbench-provider-key',
+          endpoint_origin: `http://127.0.0.1:${port}`,
+          public_key_pin_hash: pinHash,
+          reason: 'workbench api update',
+          actor: 'workbench'
+        })
+      });
+      const pinApiResult = await pinApiResponse.json();
+      assert.equal(pinApiResponse.status, 200);
+      assert.equal(pinApiResult.rule_id, pinPolicy.rule_id);
     } finally {
       await close(server);
     }

@@ -141,8 +141,7 @@ Workbench browser smoke: title=Harness_Next Workbench, Provider Refresh Recovery
 
 ## 后续
 
-1. pin policy 与团队规则集联动。
-2. X.509 证书链验证。
-3. Receipt 在线重新验证入口与透明日志 inclusion proof。
-4. Trace 图谱加入 `refresh_failure -> recovery_plan -> recovery_action -> refresh_attempt -> audit_report` 链路。
-5. Evolution 从连续 refresh failure 中提取 endpoint reliability 与 pin review 候选。
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口与透明日志 inclusion proof。
+3. Trace 图谱加入 `pin_policy_rule -> refresh_failure -> recovery_plan -> recovery_action -> refresh_attempt -> audit_report` 链路。
+4. Evolution 从连续 refresh failure 中提取 endpoint reliability 与 pin review 候选。

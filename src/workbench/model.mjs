@@ -61,6 +61,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const latestReport = await readLatestGovernanceAuditReport(harnessRoot);
   const reportAnchors = await readGovernanceReportAnchors(harnessRoot);
   const anchorProviders = await readAnchorProviderTrust(harnessRoot);
+  const providerJwksPinPolicies = await readProviderJwksPinPolicies(harnessRoot);
   const providerKeyRefreshes = await readAnchorProviderKeyRefreshes(harnessRoot);
   const providerKeyRefreshRecoveries = await readAnchorProviderKeyRefreshRecoveries(harnessRoot);
   const providerKeyStatuses = await readAnchorProviderKeyStatuses(harnessRoot);
@@ -73,6 +74,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       latest_report_anchor: reportAnchors.latest,
       report_anchor_chain: reportAnchors.chain,
       anchor_providers: anchorProviders,
+      provider_jwks_pin_policies: providerJwksPinPolicies,
       provider_key_refreshes: providerKeyRefreshes,
       provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
       provider_key_statuses: providerKeyStatuses,
@@ -87,6 +89,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
         anchors,
         reportAnchors,
         anchorProviders,
+        providerJwksPinPolicies,
         providerKeyRefreshes,
         providerKeyRefreshRecoveries,
         providerKeyStatuses,
@@ -495,9 +498,23 @@ function summarizePublicKeySource(source) {
     key_count: source.key_count ?? null,
     selected_kid: source.selected_kid ?? null,
     pin_hash: source.pin_hash ?? null,
+    pin_policy_ref: summarizePinPolicyRef(source.pin_policy_ref ?? null),
     max_age_days: source.max_age_days ?? null,
     fetched_at: source.fetched_at ?? null,
     stale_after: source.stale_after ?? null
+  };
+}
+
+function summarizePinPolicyRef(ref) {
+  if (!ref || typeof ref !== 'object') {
+    return null;
+  }
+  return {
+    policy_id: ref.policy_id ?? null,
+    rule_id: ref.rule_id ?? null,
+    rule_hash: ref.rule_hash ?? null,
+    enforcement: ref.enforcement ?? null,
+    status: ref.status ?? null
   };
 }
 
@@ -529,6 +546,66 @@ async function readAnchorProviderKeyRefreshes(harnessRoot) {
     failed_count: failures.length,
     failures,
     refreshes
+  };
+}
+
+async function readProviderJwksPinPolicies(harnessRoot) {
+  const policyPath = join(harnessRoot, 'rules', 'security', 'provider-jwks-pin-policy.json');
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-jwks-pin-policies.jsonl');
+  const policy = await readJsonFile(policyPath, null);
+  const rawRules = Array.isArray(policy?.rules) ? policy.rules : [];
+  const rules = rawRules.map((rule) => ({
+    rule_id: rule.rule_id ?? null,
+    rule_hash: rule.rule_hash ?? null,
+    provider_id: rule.provider_id ?? null,
+    key_id: rule.key_id ?? null,
+    endpoint_origin: rule.endpoint_origin ?? null,
+    pin_hash: rule.pin_hash ?? null,
+    status: rule.status ?? 'unknown',
+    enforcement: rule.enforcement ?? null,
+    reason: rule.reason ?? null,
+    updated_by: rule.updated_by ?? null,
+    updated_at: rule.updated_at ?? null
+  }));
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const changes = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    rule_id: event.rule_id ?? null,
+    provider_id: event.provider_id ?? null,
+    key_id: event.key_id ?? null,
+    endpoint_origin: event.endpoint_origin ?? null,
+    status: event.status ?? null,
+    enforcement: event.enforcement ?? null,
+    pin_hash: event.pin_hash ?? null,
+    rule_hash: event.rule_hash ?? null,
+    previous_rule_hash: event.previous_rule_hash ?? null,
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    policy_id: policy?.policy_id ?? 'provider-jwks-pin-policy',
+    policy_type: policy?.policy_type ?? 'provider_jwks_pin_policy',
+    policy_path: policyPath,
+    rules_markdown_path: join(harnessRoot, 'rules', 'security', 'provider-jwks-pin-policy.md'),
+    updated_at: policy?.updated_at ?? null,
+    updated_by: policy?.updated_by ?? null,
+    rule_count: rules.length,
+    active_rule_count: rules.filter((rule) => rule.status === 'active').length,
+    disabled_rule_count: rules.filter((rule) => rule.status === 'disabled').length,
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    changes,
+    rules
   };
 }
 
@@ -748,6 +825,7 @@ function summarizeGovernanceCoverage({
   anchors,
   reportAnchors = { latest: null, chain: [] },
   anchorProviders = { provider_count: 0, key_count: 0, remote_jwks_key_count: 0, stale_key_count: 0 },
+  providerJwksPinPolicies = { rule_count: 0, active_rule_count: 0, disabled_rule_count: 0, event_log: { event_count: 0 } },
   providerKeyRefreshes = { refresh_count: 0, failed_count: 0 },
   providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
@@ -768,6 +846,10 @@ function summarizeGovernanceCoverage({
     anchor_provider_key_count: anchorProviders.key_count ?? 0,
     anchor_provider_remote_jwks_key_count: anchorProviders.remote_jwks_key_count ?? 0,
     anchor_provider_stale_key_count: anchorProviders.stale_key_count ?? 0,
+    anchor_provider_jwks_pin_policy_rule_count: providerJwksPinPolicies.rule_count ?? 0,
+    anchor_provider_jwks_pin_policy_active_rule_count: providerJwksPinPolicies.active_rule_count ?? 0,
+    anchor_provider_jwks_pin_policy_disabled_rule_count: providerJwksPinPolicies.disabled_rule_count ?? 0,
+    anchor_provider_jwks_pin_policy_change_count: providerJwksPinPolicies.event_log?.event_count ?? 0,
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
     anchor_provider_key_refresh_recovery_count: providerKeyRefreshRecoveries.recovery_count ?? 0,

@@ -32,6 +32,7 @@ import {
   publishPackage,
   publishTemplate,
   planAnchorProviderKeyRefreshRecovery,
+  upsertProviderJwksPinPolicy,
   pullTraceProvider,
   recordAdapterInvocation,
   recordApprovalDecision,
@@ -538,6 +539,28 @@ export function createWorkbenchServer({ root }) {
             keyId: body.key_id ?? null,
             publicKeyJwksUrl: body.public_key_jwks_url ?? null,
             execute: Boolean(body.execute),
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/trust/jwks-pin-policy') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await upsertProviderJwksPinPolicy({
+            root,
+            providerId: body.provider_id,
+            keyId: body.key_id,
+            endpointOrigin: body.endpoint_origin ?? null,
+            publicKeyPinHash: body.public_key_pin_hash,
+            status: body.status ?? 'active',
+            reason: body.reason ?? '',
             actor: body.actor ?? 'workbench'
           })
         );
@@ -2522,6 +2545,7 @@ function renderProviderManagement(audit) {
     return;
   }
   const providers = audit.anchor_providers ?? {};
+  const pinPolicies = audit.provider_jwks_pin_policies ?? {};
   const refreshes = audit.provider_key_refreshes ?? {};
   const recoveries = audit.provider_key_refresh_recoveries ?? {};
   const statuses = audit.provider_key_statuses ?? {};
@@ -2530,6 +2554,8 @@ function renderProviderManagement(audit) {
     const keys = (provider.keys ?? []).map(renderProviderKeyLine).join('');
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(provider.provider_id ?? 'unknown-provider') + '</div><div class="muted">' + escapeHtml(provider.endpoint_origin ?? 'no endpoint') + ' · signer ' + escapeHtml(provider.signer ?? 'unknown') + '</div></div><span class="badge ' + className(provider.status) + '">' + escapeHtml(provider.status ?? 'unknown') + '</span></div><div class="muted">algorithm ' + escapeHtml(algorithms) + ' · active key ' + escapeHtml(provider.key_id ?? 'none') + ' · keys ' + escapeHtml(provider.key_count ?? 0) + ' · remote JWKS ' + escapeHtml(provider.remote_jwks_key_count ?? 0) + ' · stale ' + escapeHtml(provider.stale_key_count ?? 0) + '</div><div class="stage-list">' + (keys || '<div class="empty">暂无 Provider key</div>') + '</div></article>';
   }).join('');
+  const pinRuleItems = (pinPolicies.rules ?? []).slice(-8).map(renderProviderPinPolicyRuleLine).join('');
+  const pinChangeItems = (pinPolicies.changes ?? []).slice(-6).map(renderProviderPinPolicyChangeLine).join('');
   const failureItems = (refreshes.failures ?? []).slice(-5).map(renderProviderRefreshLine).join('');
   const recentRefreshItems = (refreshes.refreshes ?? []).slice(-6).map(renderProviderRefreshLine).join('');
   const recoveryItems = (recoveries.recoveries ?? []).slice(-6).map(renderProviderRefreshRecoveryLine).join('');
@@ -2540,6 +2566,7 @@ function renderProviderManagement(audit) {
   const recentStatusItems = (statuses.changes ?? []).slice(-6).map(renderProviderStatusLine).join('');
   target.innerHTML =
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust Summary</div><div class="muted">' + escapeHtml(providers.path ?? '') + '</div></div><span class="badge published">' + escapeHtml(providers.provider_count ?? 0) + '</span></div><div class="muted">trusted providers ' + escapeHtml(providers.trusted_provider_count ?? 0) + ' · keys ' + escapeHtml(providers.key_count ?? 0) + ' · trusted keys ' + escapeHtml(providers.trusted_key_count ?? 0) + ' · remote JWKS keys ' + escapeHtml(providers.remote_jwks_key_count ?? 0) + ' · stale keys ' + escapeHtml(providers.stale_key_count ?? 0) + '</div><div class="muted">updated ' + escapeHtml(providers.updated_at ?? 'none') + ' · by ' + escapeHtml(providers.updated_by ?? 'unknown') + '</div></article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Pin Policy</div><div class="muted">' + escapeHtml(pinPolicies.policy_path ?? '') + '</div></div><span class="badge ' + className(pinPolicies.event_log?.status) + '">' + escapeHtml(pinPolicies.event_log?.status ?? 'unknown') + '</span></div><div class="muted">rules ' + escapeHtml(pinPolicies.rule_count ?? 0) + ' · active ' + escapeHtml(pinPolicies.active_rule_count ?? 0) + ' · disabled ' + escapeHtml(pinPolicies.disabled_rule_count ?? 0) + ' · changes ' + escapeHtml(pinPolicies.event_log?.event_count ?? 0) + ' · chain failures ' + escapeHtml(pinPolicies.event_log?.failure_count ?? 0) + '</div><div class="stage-list">' + (pinRuleItems || '<div class="empty">暂无 Provider pin policy rule</div>') + '</div>' + (pinChangeItems ? '<div class="muted">最近规则变更</div><div class="stage-list">' + pinChangeItems + '</div>' : '') + '<form id="provider-pin-policy-form" class="form-grid compact"><label>Provider ID<input name="provider_id" autocomplete="off" required></label><label>Key ID<input name="key_id" autocomplete="off" required></label><label>Endpoint Origin<input name="endpoint_origin" autocomplete="off"></label><label>Status<input name="status" value="active" autocomplete="off"></label><label class="full">Pin Hash<input name="public_key_pin_hash" autocomplete="off" required></label><label class="full">Reason<input name="reason" autocomplete="off"></label><button class="secondary-button" type="submit">保存 Pin Policy</button><p id="provider-pin-policy-status" class="muted full" role="status"></p></form></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Refresh</div><div class="muted">' + escapeHtml(refreshes.event_log?.path ?? '') + '</div></div><span class="badge ' + className(refreshes.event_log?.status) + '">' + escapeHtml(refreshes.event_log?.status ?? 'unknown') + '</span></div><div class="muted">refreshes ' + escapeHtml(refreshes.refresh_count ?? 0) + ' · success ' + escapeHtml(refreshes.refreshed_count ?? 0) + ' · failed ' + escapeHtml(refreshes.failed_count ?? 0) + ' · chain failures ' + escapeHtml(refreshes.event_log?.failure_count ?? 0) + '</div>' + (failureItems ? '<div class="muted">失败记录</div><div class="stage-list">' + failureItems + '</div>' : '') + (recentRefreshItems ? '<div class="muted">最近刷新</div><div class="stage-list">' + recentRefreshItems + '</div>' : '<div class="empty">暂无 Provider key refresh</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Refresh Recovery</div><div class="muted">' + escapeHtml(recoveries.event_log?.path ?? '') + '</div></div><span class="badge ' + className(recoveries.event_log?.status) + '">' + escapeHtml(recoveries.event_log?.status ?? 'unknown') + '</span></div><div class="muted">plans ' + escapeHtml(recoveries.recovery_count ?? 0) + ' · planned ' + escapeHtml(recoveries.planned_count ?? 0) + ' · executed ' + escapeHtml(recoveries.executed_count ?? 0) + ' · waiting ' + escapeHtml(recoveries.waiting_for_human_count ?? 0) + ' · partial ' + escapeHtml(recoveries.execution_partial_count ?? 0) + ' · chain failures ' + escapeHtml(recoveries.event_log?.failure_count ?? 0) + '</div>' + latestPlanLine + '<div class="stage-list">' + (recoveryItems || '') + '</div><form id="provider-refresh-recovery-form" class="form-grid compact"><label>Provider ID<input name="provider_id" autocomplete="off"></label><label>Key ID<input name="key_id" autocomplete="off"></label><label class="full">JWKS URL<input name="public_key_jwks_url" autocomplete="off"></label><label class="full checkbox-row"><input name="execute" type="checkbox"> 执行自动恢复动作</label><button class="secondary-button" type="submit">生成恢复计划</button><p id="provider-refresh-recovery-status" class="muted full" role="status"></p></form></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Status</div><div class="muted">' + escapeHtml(statuses.event_log?.path ?? '') + '</div></div><span class="badge ' + className(statuses.event_log?.status) + '">' + escapeHtml(statuses.event_log?.status ?? 'unknown') + '</span></div><div class="muted">changes ' + escapeHtml(statuses.status_change_count ?? 0) + ' · trusted ' + escapeHtml(statuses.trusted_count ?? 0) + ' · revoked ' + escapeHtml(statuses.revoked_count ?? 0) + ' · suspended ' + escapeHtml(statuses.suspended_count ?? 0) + ' · untrusted ' + escapeHtml(statuses.untrusted_count ?? 0) + ' · disabled ' + escapeHtml(statuses.disabled_count ?? 0) + ' · chain failures ' + escapeHtml(statuses.event_log?.failure_count ?? 0) + '</div>' + (recentStatusItems ? '<div class="muted">最近状态变更</div><div class="stage-list">' + recentStatusItems + '</div>' : '<div class="empty">暂无 Provider key status</div>') + '</article>' +
@@ -2548,25 +2575,37 @@ function renderProviderManagement(audit) {
 
 function renderProviderKeyLine(key) {
   const source = key.public_key_source ?? {};
+  const pinPolicy = source.pin_policy_ref ?? {};
   const sourceParts = [
     source.kind,
     source.selected_kid ? 'kid ' + source.selected_kid : null,
     source.endpoint_origin,
     source.endpoint_path,
     source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null,
+    pinPolicy.rule_hash ? 'policy ' + shortHash(pinPolicy.rule_hash) : null,
     source.stale_after ? 'stale after ' + source.stale_after : null
   ].filter(Boolean).join(' · ') || 'no source';
   return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(key.key_id ?? 'default-key') + '</strong><span class="badge ' + className(key.status) + '">' + escapeHtml(key.status ?? 'unknown') + '</span></div><div class="muted">algorithm ' + escapeHtml(key.algorithm ?? 'provider-default') + ' · hash ' + escapeHtml(shortHash(key.public_key_hash)) + '</div><div class="muted">' + escapeHtml(sourceParts) + '</div></div>';
 }
 
+function renderProviderPinPolicyRuleLine(rule) {
+  return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(rule.provider_id ?? 'unknown') + ' · ' + escapeHtml(rule.key_id ?? 'none') + '</strong><span class="badge ' + className(rule.status) + '">' + escapeHtml(rule.status ?? 'unknown') + '</span></div><div class="muted">endpoint ' + escapeHtml(rule.endpoint_origin ?? 'any') + ' · pin ' + escapeHtml(shortHash(rule.pin_hash)) + ' · rule ' + escapeHtml(shortHash(rule.rule_hash)) + '</div><div class="muted">' + escapeHtml(rule.reason ?? '') + '</div></div>';
+}
+
+function renderProviderPinPolicyChangeLine(change) {
+  return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(change.seq ?? 'n/a') + ' · ' + escapeHtml(change.rule_id ?? 'unknown-rule') + '</strong><span class="badge ' + className(change.status) + '">' + escapeHtml(change.status ?? 'unknown') + '</span></div><div class="muted">' + escapeHtml(change.provider_id ?? 'unknown') + ' · key ' + escapeHtml(change.key_id ?? 'none') + ' · pin ' + escapeHtml(shortHash(change.pin_hash)) + ' · rule ' + escapeHtml(shortHash(change.rule_hash)) + '</div></div>';
+}
+
 function renderProviderRefreshLine(refresh) {
   const source = refresh.public_key_source ?? {};
+  const pinPolicy = source.pin_policy_ref ?? {};
   const sourceParts = [
     source.kind,
     source.selected_kid ? 'kid ' + source.selected_kid : null,
     source.endpoint_origin,
     source.endpoint_path,
-    source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null
+    source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null,
+    pinPolicy.rule_hash ? 'policy ' + shortHash(pinPolicy.rule_hash) : null
   ].filter(Boolean).join(' · ') || 'no source';
   const reason = refresh.reason ? ' · ' + refresh.reason : '';
   return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(refresh.seq ?? 'n/a') + ' · ' + escapeHtml(refresh.provider_id ?? 'unknown') + '</strong><span class="badge ' + className(refresh.status) + '">' + escapeHtml(refresh.status ?? 'unknown') + '</span></div><div class="muted">key ' + escapeHtml(refresh.key_id ?? 'none') + reason + ' · hash ' + escapeHtml(shortHash(refresh.public_key_hash)) + '</div><div class="muted">' + escapeHtml(sourceParts) + '</div></div>';
@@ -3696,6 +3735,36 @@ document.addEventListener('submit', async (event) => {
     return;
   }
   status.textContent = 'recovery ' + result.status + ' · actions ' + result.action_count + ' · executed ' + result.executed_action_count;
+  await load();
+});
+document.addEventListener('submit', async (event) => {
+  if (event.target?.id !== 'provider-pin-policy-form') {
+    return;
+  }
+  event.preventDefault();
+  const form = event.target;
+  const status = document.getElementById('provider-pin-policy-status');
+  const data = new FormData(form);
+  status.textContent = '正在保存 Provider pin policy...';
+  const response = await fetch('/api/trust/jwks-pin-policy', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      provider_id: data.get('provider_id'),
+      key_id: data.get('key_id'),
+      endpoint_origin: data.get('endpoint_origin') || null,
+      public_key_pin_hash: data.get('public_key_pin_hash'),
+      status: data.get('status') || 'active',
+      reason: data.get('reason') || '',
+      actor: 'workbench'
+    })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Provider pin policy 保存失败';
+    return;
+  }
+  status.textContent = 'pin policy ' + result.status + ' · rule ' + result.rule_id;
   await load();
 });
 document.getElementById('approval-decision-form').addEventListener('submit', async (event) => {

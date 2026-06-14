@@ -565,6 +565,37 @@ test('parseCliArgs dispatches supported harness commands', () => {
     publicKeyPinHash: 'expected-key-hash',
     publicKeyJwksMaxAgeDays: 7
   });
+  assert.deepEqual(parseCliArgs([
+    'trust',
+    'pin-policy',
+    '--root',
+    'D:/repo',
+    '--provider-id',
+    'jwks-provider',
+    '--key-id',
+    'remote-jwks-key',
+    '--endpoint-origin',
+    'https://keys.example.test',
+    '--public-key-pin-sha256',
+    'expected-key-hash',
+    '--status',
+    'active',
+    '--reason',
+    'team security baseline',
+    '--actor',
+    'security-admin'
+  ]), {
+    command: 'trust',
+    subcommand: 'pin-policy',
+    root: 'D:/repo',
+    providerId: 'jwks-provider',
+    keyId: 'remote-jwks-key',
+    endpointOrigin: 'https://keys.example.test',
+    publicKeyPinHash: 'expected-key-hash',
+    status: 'active',
+    reason: 'team security baseline',
+    actor: 'security-admin'
+  });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',
     subcommand: 'attach',

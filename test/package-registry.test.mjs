@@ -1550,6 +1550,117 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
   }
 });
 
+test('provider JWKS pin policy drives remote trust material and audits policy changes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-jwks-pin-policy-'));
+  const { publicKey } = generateKeyPairSync('ed25519');
+  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'policy-key' };
+  const pinHash = sha256Hex(canonicalJson(publicJwk));
+  let port = null;
+  const remote = createServer((request, response) => {
+    if (request.method === 'GET' && request.url.startsWith('/jwks')) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ keys: [publicJwk] }));
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: 'not found' }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    const policy = await runCli([
+      'trust',
+      'pin-policy',
+      '--root',
+      root,
+      '--provider-id',
+      'policy-provider',
+      '--key-id',
+      'policy-key',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--public-key-pin-sha256',
+      pinHash,
+      '--reason',
+      'team security baseline',
+      '--actor',
+      'security-admin'
+    ]);
+    const trusted = await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'policy-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'policy-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'policy-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--actor',
+      'security-admin'
+    ]);
+    const trustBundleRaw = await readFile(join(root, '.harness', 'governance', 'anchor-providers.json'), 'utf8');
+    const trustBundle = JSON.parse(trustBundleRaw);
+    const key = trustBundle.providers[0].keys[0];
+    await assert.rejects(
+      () =>
+        runCli([
+          'trust',
+          'provider-add',
+          '--root',
+          root,
+          '--provider-id',
+          'policy-provider',
+          '--endpoint-origin',
+          `http://127.0.0.1:${port}`,
+          '--signer',
+          'policy-provider',
+          '--algorithm',
+          'ed25519-remote-receipt',
+          '--key-id',
+          'policy-key',
+          '--public-key-jwks-url',
+          `http://127.0.0.1:${port}/jwks?token=secret-token`,
+          '--public-key-pin-sha256',
+          'wrong-policy-pin',
+          '--actor',
+          'security-admin'
+        ]),
+      /JWKS pin policy mismatch/
+    );
+    const policyRaw = await readFile(join(root, '.harness', 'rules', 'security', 'provider-jwks-pin-policy.json'), 'utf8');
+    const policyLedgerRaw = await readFile(join(root, '.harness', 'governance', 'anchor-provider-jwks-pin-policies.jsonl'), 'utf8');
+    const refreshLedgerRaw = await readFile(join(root, '.harness', 'governance', 'anchor-provider-key-refreshes.jsonl'), 'utf8');
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'pin-policy-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+
+    assert.equal(policy.status, 'provider_jwks_pin_policy_updated');
+    assert.equal(trusted.key_id, 'policy-key');
+    assert.equal(key.public_key_source.pin_hash, pinHash);
+    assert.equal(key.public_key_source.pin_policy_ref.rule_hash, policy.rule_hash);
+    assert.equal(trustBundleRaw.includes('secret-token'), false);
+    assert.equal(policyRaw.includes('secret-token'), false);
+    assert.equal(policyLedgerRaw.includes('secret-token'), false);
+    assert.equal(refreshLedgerRaw.includes('secret-token'), false);
+    assert.equal(auditReport.coverage.anchor_provider_jwks_pin_policy_rule_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_jwks_pin_policy_active_rule_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_jwks_pin_policy_change_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_jwks_pin_policy_protected_key_count, 1);
+    assert.equal(report.anchor_provider_jwks_pin_policies.event_log.status, 'valid');
+    assert.equal(report.anchor_provider_jwks_pin_policies.rules[0].rule_hash, policy.rule_hash);
+    assert.equal(report.findings.some((finding) => finding.reason === 'jwks_pin_policy_mismatch'), true);
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
 test('package registry audit reports remote JWKS missing kid refresh failures', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-remote-jwks-missing-kid-'));
   const { publicKey } = generateKeyPairSync('ed25519');

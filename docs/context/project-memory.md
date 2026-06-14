@@ -1,5 +1,33 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWKS Pin Policy Rules
+
+更新时间：2026-06-15
+
+Provider JWKS pin 已从一次性 CLI 参数提升为团队安全规则：
+
+- Runtime 入口为 `upsertProviderJwksPinPolicy()`。
+- CLI 入口为 `trust pin-policy`。
+- 规则文件为 `.harness/rules/security/provider-jwks-pin-policy.json`。
+- Markdown 摘要为 `.harness/rules/security/provider-jwks-pin-policy.md`。
+- 变更账本为 `.harness/governance/anchor-provider-jwks-pin-policies.jsonl`。
+- provider-add 会先解析团队 pin policy，再决定 effective pin。
+- provider-add 未显式传 pin 时可由团队规则提供 pin。
+- 显式 pin 与团队规则冲突时写入 `jwks_pin_policy_mismatch` 并拒绝。
+- stale JWKS refresh 会重新解析当前团队 pin policy。
+- remote JWKS source 新增 `pin_policy_ref`。
+- Governance Audit Report 暴露 `anchor_provider_jwks_pin_policies`。
+- Workbench Provider 管理视图新增 `Provider Pin Policy`。
+- trust bundle、policy、policy ledger、refresh ledger 和 snapshot 不持久化 JWKS query token。
+
+当前仍待深化：
+
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+- Trace 图谱接入 provider pin policy 与 refresh recovery 链路。
+- Evolution 从连续 pin mismatch 中生成安全规则候选。
+
 ## 最新记忆：Provider JWKS Refresh Failure Recovery Policy
 
 更新时间：2026-06-15
@@ -20,7 +48,6 @@ Provider JWKS refresh failure 已从审计 finding 推进为一等恢复策略�
 
 当前仍待深化：
 
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -45,7 +72,6 @@ remote JWKS stale cache 已从审计发现推进到受控刷新：
 
 当前仍待深化：
 
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -67,7 +93,6 @@ Provider key 生命周期状态变更已经进入独立治理账本：
 
 当前仍待深化：
 
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -89,7 +114,6 @@ Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledg
 
 当前仍待深化：
 
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -110,7 +134,6 @@ Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledg
 
 当前仍待深化：
 
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -133,7 +156,6 @@ Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledg
 
 当前仍待深化：
 
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -155,7 +177,6 @@ Provider Trust Bundle 已支持远程 JWKS public key hash pinning：
 
 - JWKS missing kid finding。
 - JWKS stale cache / refresh failure finding。
-- pin policy 与团队规则集联动。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
@@ -177,7 +198,6 @@ Provider Trust Bundle 已支持远程 JWKS URL 拉取和刷新：
 
 当前仍待深化：
 
-- JWKS pinning 策略。
 - JWKS missing kid finding。
 - JWKS stale cache / refresh failure finding。
 - X.509 证书链。

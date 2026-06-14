@@ -37,11 +37,10 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS"
 - 通过正确 pin 刷新后的 key 能完成 Ed25519 remote receipt 验签。
 - key record 保存 `public_key_source.pin_hash`。
 
-## 后续缺口
+## 后续主线
 
 1. JWKS missing kid finding。
 2. JWKS stale cache / refresh failure finding。
-3. pin policy 与团队规则集联动。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口。
-6. 透明日志 inclusion proof。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口。
+5. 透明日志 inclusion proof。

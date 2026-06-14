@@ -53,11 +53,8 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|JWK|
 - 带 query token 的 JWKS URL 不会原样写入 `.harness/governance/anchor-providers.json`。
 - Audit coverage 中 verified、cryptographic、trusted receipt count 均为 1。
 
-## 后续缺口
+## 后续主线
 
-1. JWKS pinning 策略。
-2. JWKS missing kid finding。
-3. JWKS stale cache / refresh failure finding。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口。
-6. 透明日志 inclusion proof。
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口。
+3. 透明日志 inclusion proof。

@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-provider-jwks-pin-policy-rules.md`
+   Provider JWKS Pin Policy Rules、团队安全规则、pin policy ledger、Governance Audit coverage 和 Workbench Provider Pin Policy 入口。
 2. `docs/trace/2026-06-15-provider-jwks-refresh-recovery-policy.md`
    Provider JWKS Refresh Failure Recovery Policy、恢复计划、自动/人工动作、Governance Audit coverage 和 Workbench 恢复入口。
 2. `docs/trace/2026-06-15-provider-jwks-stale-auto-refresh.md`

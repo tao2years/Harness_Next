@@ -23,6 +23,7 @@ import {
   unpinPackage,
   checkPackageCompatibility,
   upsertAnchorProviderTrust,
+  upsertProviderJwksPinPolicy,
   updateAnchorProviderKeyStatus,
   refreshStaleAnchorProviderJwks,
   planAnchorProviderKeyRefreshRecovery,
@@ -541,6 +542,18 @@ export async function runCli(argv = process.argv.slice(2)) {
       publicKeyJwksMaxAgeDays: args.publicKeyJwksMaxAgeDays ?? 30,
       validFrom: args.validFrom ?? null,
       validUntil: args.validUntil ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'trust' && args.subcommand === 'pin-policy') {
+    return upsertProviderJwksPinPolicy({
+      root: args.root,
+      providerId: args.providerId,
+      keyId: args.keyId,
+      endpointOrigin: args.endpointOrigin ?? null,
+      publicKeyPinHash: args.publicKeyPinHash,
+      status: args.status ?? 'active',
+      reason: args.reason ?? '',
       actor: args.actor ?? 'cli'
     });
   }

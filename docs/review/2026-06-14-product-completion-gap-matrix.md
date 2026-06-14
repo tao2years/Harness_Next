@@ -1,5 +1,32 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider JWKS Pin Policy Rules
+
+更新时间：2026-06-15 02:45:00 +08:00
+
+本轮关闭 remote JWKS pin 只存在于一次性命令参数、未进入团队规则集的缺口：Runtime 现在可维护 provider JWKS pin policy，provider-add 和 stale refresh 会解析当前团队规则，Governance Audit 与 Workbench 能看到规则快照和变更账本。
+
+已完成：
+
+- Runtime 新增 `upsertProviderJwksPinPolicy()`。
+- CLI 新增 `trust pin-policy`。
+- 新增 `.harness/rules/security/provider-jwks-pin-policy.json`。
+- 新增 `.harness/governance/anchor-provider-jwks-pin-policies.jsonl`。
+- provider-add 未显式传 pin 时可由团队规则提供 pin。
+- 显式 pin 与团队规则冲突时写入 `jwks_pin_policy_mismatch` 并拒绝。
+- stale JWKS refresh 会重新解析当前团队 pin policy。
+- remote JWKS source 新增 `pin_policy_ref`。
+- Governance Audit Report 新增 `anchor_provider_jwks_pin_policies`。
+- Workbench Provider 管理视图新增 Provider Pin Policy 卡片和 API 入口。
+- JWKS URL query token 不进入 trust bundle、policy、policy ledger、refresh ledger 或 snapshot。
+
+剩余缺口更新：
+
+- pin policy 与团队规则集联动已落地。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+- Trace 图谱和 Evolution 对 provider pin policy 的进一步联动仍需深化。
+
 ## 最新更新：Provider JWKS Refresh Failure Recovery Policy
 
 更新时间：2026-06-15 02:10:00 +08:00
@@ -22,7 +49,7 @@
 剩余缺口更新：
 
 - refresh failure recovery policy 已落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 - Trace 图谱和 Evolution 对 provider refresh recovery 的进一步联动仍需深化。
@@ -47,7 +74,7 @@
 
 - stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 已落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已在后续增量落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -73,7 +100,7 @@
 - Provider key 状态变更独立账本已落地。
 - stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 已落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已在后续增量落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -100,7 +127,7 @@
 - Provider key 状态变更独立账本已落地。
 - stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 已落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已在后续增量落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -124,7 +151,7 @@
 - stale cache 审计级 finding 已落地。
 - stale cache 自动刷新策略已在后续增量落地。
 - refresh failure recovery policy 已在后续增量落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已在后续增量落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -149,7 +176,7 @@
 
 - JWKS missing kid 和 pin mismatch 的 finding 首批能力已落地。
 - stale cache 自动刷新与 refresh failure recovery policy 已在后续增量落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已在后续增量落地。
 - Workbench Provider 管理视图首批能力已落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
@@ -172,7 +199,7 @@
 
 - 远程 JWKS 拉取、刷新和 pinning 首批能力已落地。
 - JWKS missing kid finding 与 stale cache finding 已在后续增量落地。
-- pin policy 与团队规则集联动仍未完成。
+- pin policy 与团队规则集联动已在后续增量落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -196,7 +223,7 @@
 剩余缺口更新：
 
 - 远程 JWKS 拉取与刷新首批能力已落地。
-- JWKS pinning、missing kid finding、stale cache finding 仍未完成。
+- JWKS pinning、missing kid finding、stale cache finding 已在后续增量落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -217,7 +244,7 @@
 剩余缺口更新：
 
 - JWK / JWKS 本地输入首批能力已经落地。
-- 远程 JWKS URL 拉取、缓存、刷新和 pinning 仍未完成。
+- 远程 JWKS URL 拉取、缓存、刷新和 pinning 已在后续增量落地。
 - JWKS kid 轮换发现与 missing key finding 仍未完成。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
