@@ -1095,6 +1095,77 @@ export async function upsertAnchorProviderTrust({
   };
 }
 
+export async function updateAnchorProviderKeyStatus({
+  root,
+  providerId,
+  keyId,
+  status,
+  reason = '',
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeProviderId = safeIdSegment(providerId, 'anchor provider id');
+  const normalizedKeyId = requireNonEmptyString(keyId, 'anchor provider key id');
+  const normalizedStatus = normalizeAnchorProviderTrustStatus(status);
+  const trustPath = anchorProviderTrustPath(root);
+  const existing = await readJsonFile(trustPath, null);
+  const providers = Array.isArray(existing?.providers) ? existing.providers : [];
+  const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
+  if (!existingProvider) {
+    throw new Error(`Anchor provider trust record not found: ${safeProviderId}`);
+  }
+  if (!existingProvider.keys.some((key) => key.key_id === normalizedKeyId)) {
+    throw new Error(`Anchor provider key not found: ${safeProviderId}/${normalizedKeyId}`);
+  }
+  const now = new Date().toISOString();
+  const nextKeys = existingProvider.keys.map((key) => {
+    if (key.key_id !== normalizedKeyId) {
+      return key;
+    }
+    return {
+      ...key,
+      status: normalizedStatus,
+      status_reason: String(reason ?? '').trim() || null,
+      status_updated_by: actor,
+      status_updated_at: now,
+      updated_by: actor,
+      updated_at: now
+    };
+  });
+  const activeKey = normalizedStatus === 'trusted'
+    ? selectActiveProviderKey(nextKeys, normalizedKeyId)
+    : selectActiveProviderKey(nextKeys, existingProvider.key_id === normalizedKeyId ? null : existingProvider.key_id);
+  const selectedKey = activeKey ?? nextKeys.find((key) => key.key_id === normalizedKeyId) ?? nextKeys.at(-1) ?? null;
+  const providerRecord = {
+    ...existingProvider,
+    key_id: selectedKey?.key_id ?? null,
+    public_key_hash: selectedKey?.public_key_hash ?? null,
+    public_key: selectedKey?.public_key ?? null,
+    keys: nextKeys,
+    updated_by: actor,
+    updated_at: now
+  };
+  const nextProviders = [
+    ...providers.filter((provider) => provider.provider_id !== safeProviderId),
+    providerRecord
+  ].sort((a, b) => String(a.provider_id).localeCompare(String(b.provider_id)));
+  await writeJsonFile(trustPath, {
+    schema_version: existing?.schema_version ?? 1,
+    updated_at: now,
+    updated_by: actor,
+    providers: nextProviders
+  });
+  return {
+    status: 'provider_key_status_updated',
+    provider_id: safeProviderId,
+    key_id: normalizedKeyId,
+    key_status: normalizedStatus,
+    active_key_id: providerRecord.key_id,
+    key_count: providerRecord.keys.length,
+    trust_path: trustPath
+  };
+}
+
 export async function installPackage({
   root,
   packageId,
@@ -5502,7 +5573,7 @@ function normalizeEndpointOrigin(value) {
 
 function normalizeAnchorProviderTrustStatus(value) {
   const status = stringOrDefault(value, 'trusted');
-  if (!['trusted', 'untrusted', 'disabled'].includes(status)) {
+  if (!['trusted', 'untrusted', 'disabled', 'suspended', 'revoked'].includes(status)) {
     throw new Error(`Invalid anchor provider trust status: ${status}`);
   }
   return status;
@@ -6120,9 +6191,11 @@ function summarizeAnchorProviderTrustBundle(bundle) {
         key_id: key.key_id ?? null,
         algorithm: key.algorithm ?? null,
         status: key.status ?? 'trusted',
+        status_reason: key.status_reason ?? null,
         public_key_hash: key.public_key_hash ?? null,
         valid_from: key.valid_from ?? null,
         valid_until: key.valid_until ?? null,
+        status_updated_at: key.status_updated_at ?? null,
         updated_at: key.updated_at ?? null
       })),
       valid_from: provider.valid_from ?? null,
@@ -6153,6 +6226,7 @@ function normalizeAnchorProviderTrustRecord(provider) {
     publicKey: provider.public_key ?? null,
     publicKeyHash: provider.public_key_hash ?? null,
     status: provider.status ?? 'untrusted',
+    statusReason: provider.status_reason ?? null,
     validFrom: provider.valid_from ?? null,
     validUntil: provider.valid_until ?? null,
     updatedAt: provider.updated_at ?? null
@@ -6221,10 +6295,12 @@ function normalizeProviderKeys(provider, fallback = {}) {
         key_id: key.key_id ?? null,
         algorithm: key.algorithm ?? fallback.algorithm ?? null,
         status: normalizeAnchorProviderTrustStatus(key.status ?? fallback.status ?? 'untrusted'),
+        status_reason: key.status_reason ?? fallback.statusReason ?? null,
         public_key_hash: key.public_key_hash ?? (publicKey ? sha256Hex(publicKey) : null),
         public_key: publicKey,
         valid_from: key.valid_from ?? fallback.validFrom ?? null,
         valid_until: key.valid_until ?? fallback.validUntil ?? null,
+        status_updated_at: key.status_updated_at ?? null,
         updated_at: key.updated_at ?? fallback.updatedAt ?? null
       };
     })
@@ -6236,10 +6312,12 @@ function normalizeProviderKeys(provider, fallback = {}) {
       key_id: fallback.keyId ?? (publicKey ? `${fallback.algorithm ?? 'key'}-${sha256Hex(publicKey).slice(0, 12)}` : null),
       algorithm: fallback.algorithm ?? null,
       status: normalizeAnchorProviderTrustStatus(fallback.status ?? 'untrusted'),
+      status_reason: fallback.statusReason ?? null,
       public_key_hash: fallback.publicKeyHash ?? (publicKey ? sha256Hex(publicKey) : null),
       public_key: publicKey,
       valid_from: fallback.validFrom ?? null,
       valid_until: fallback.validUntil ?? null,
+      status_updated_at: null,
       updated_at: fallback.updatedAt ?? null
     });
   }

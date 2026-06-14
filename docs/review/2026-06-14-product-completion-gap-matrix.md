@@ -1,5 +1,27 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider Key Status Governance
+
+更新时间：2026-06-15 00:01:11 +08:00
+
+本轮关闭 provider key lifecycle 的首批治理缺口：同一 provider 在完成 key rotation 后，可以对单把 key 执行 revoked / suspended / untrusted / disabled / trusted 状态变更，并保留状态原因。
+
+已完成：
+
+- Runtime 支持按 `provider_id + key_id` 更新 key 状态。
+- CLI 支持 `trust key-status`。
+- trust bundle key record 持久化状态原因、状态更新人和状态更新时间。
+- active key 自动切换规则落地。
+- revoked 历史 key 的 receipt 仍保留密码学验签结果。
+- revoked 历史 key 的 receipt 会在 provider trust 层降级为 untrusted，并进入 audit finding。
+
+剩余缺口更新：
+
+- Provider key rotation 与 key lifecycle 首批能力已经落地。
+- Provider trust material 仍需补 JWK / JWKS 与 X.509 证书链。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线的下一阶段重点。
+- Provider key 状态变更还需要进入独立治理 ledger，并接入 Workbench Provider 管理视图。
+
 ## 最新更新：Provider Key Rotation
 
 更新时间：2026-06-14 23:50:14 +08:00

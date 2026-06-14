@@ -432,6 +432,31 @@ test('parseCliArgs dispatches supported harness commands', () => {
     algorithm: 'ed25519-remote-receipt',
     publicKey: '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----'
   });
+  assert.deepEqual(parseCliArgs([
+    'trust',
+    'key-status',
+    '--root',
+    'D:/repo',
+    '--provider-id',
+    'ed25519-provider',
+    '--key-id',
+    'rotation-old-key',
+    '--status',
+    'revoked',
+    '--reason',
+    'compromised key retired',
+    '--actor',
+    'security-admin'
+  ]), {
+    command: 'trust',
+    subcommand: 'key-status',
+    root: 'D:/repo',
+    providerId: 'ed25519-provider',
+    keyId: 'rotation-old-key',
+    status: 'revoked',
+    reason: 'compromised key retired',
+    actor: 'security-admin'
+  });
   assert.deepEqual(parseCliArgs(['trace', 'attach', '--root', 'D:/repo', '--uri', 'ccrt://trace/1']), {
     command: 'trace',
     subcommand: 'attach',

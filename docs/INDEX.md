@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-provider-key-status-governance.md`
+   Provider Key Status Governance、单 key revoked / suspended / trusted 状态治理、active key 切换和审计分层记录。
 2. `docs/trace/2026-06-14-provider-key-rotation.md`
    Provider Key Rotation、多 key trust bundle、按 key_id 验签和历史 receipt 复核记录。
 2. `docs/trace/2026-06-14-provider-ed25519-verification.md`

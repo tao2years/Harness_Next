@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider Key Status Governance
+
+更新时间：2026-06-15
+
+Provider Trust Bundle 已支持单把 key 的治理状态变更：
+
+- Runtime 入口为 `updateAnchorProviderKeyStatus()`。
+- CLI 入口为 `trust key-status`。
+- key 状态包含 `trusted`、`untrusted`、`disabled`、`suspended`、`revoked`。
+- key record 持久化 `status_reason`、`status_updated_by`、`status_updated_at`。
+- trust bundle 摘要会展示 key 状态原因。
+- 当前 active key 被标记为非 trusted 时，会自动选择下一把 trusted key。
+- 某把 key 被恢复为 trusted 时，该 key 会成为 active key。
+- revoked 历史 key 仍能用于 Ed25519 签名验签，但 provider trust 判定会降级为 untrusted。
+
+当前仍待深化：
+
+- JWK / JWKS。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+- Provider key 状态变更进入独立治理 ledger 和 Workbench 管理视图。
+
 ## 最新记忆：Provider Key Rotation
 
 更新时间：2026-06-14

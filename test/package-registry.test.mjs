@@ -1376,6 +1376,46 @@ test('package registry audit keeps historical ed25519 keys during provider rotat
     assert.equal(oldReceipt.remote_receipt.provider_trust.key_id, 'rotation-old-key');
     assert.equal(newReceipt.remote_receipt.signature_verification_status, 'verified');
     assert.equal(newReceipt.remote_receipt.provider_trust.key_id, 'rotation-new-key');
+
+    const revoked = await runCli([
+      'trust',
+      'key-status',
+      '--root',
+      root,
+      '--provider-id',
+      'rotation-provider',
+      '--key-id',
+      'rotation-old-key',
+      '--status',
+      'revoked',
+      '--reason',
+      'old signing key retired after rotation',
+      '--actor',
+      'security-admin'
+    ]);
+    const revokedTrustBundle = JSON.parse(await readFile(join(root, '.harness', 'governance', 'anchor-providers.json'), 'utf8'));
+    const revokedOldKey = revokedTrustBundle.providers[0].keys.find((key) => key.key_id === 'rotation-old-key');
+    const revokedAuditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'rotation-audit']);
+    const revokedReport = JSON.parse(await readFile(revokedAuditReport.report_path, 'utf8'));
+    const revokedOldReceipt = revokedReport.registry.anchors.find((anchor) => anchor.remote_receipt?.receipt_id === 'rotation-registry-1');
+    const trustedNewReceipt = revokedReport.registry.anchors.find((anchor) => anchor.remote_receipt?.receipt_id === 'rotation-registry-2');
+
+    assert.equal(revoked.key_status, 'revoked');
+    assert.equal(revoked.active_key_id, 'rotation-new-key');
+    assert.equal(revokedOldKey.status, 'revoked');
+    assert.equal(revokedOldKey.status_reason, 'old signing key retired after rotation');
+    assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_verified_count, 2);
+    assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_cryptographic_count, 2);
+    assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_trusted_count, 1);
+    assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_untrusted_count, 1);
+    assert.equal(revokedOldReceipt.remote_receipt.signature_verification_status, 'verified');
+    assert.equal(revokedOldReceipt.remote_receipt.provider_trust.status, 'untrusted');
+    assert.equal(revokedOldReceipt.remote_receipt.provider_trust.reason, 'key_status_revoked');
+    assert.equal(trustedNewReceipt.remote_receipt.provider_trust.status, 'trusted');
+    assert.equal(
+      revokedReport.findings.some((finding) => finding.reason === 'registry_anchor_provider_untrusted'),
+      true
+    );
   } finally {
     await closeHttp(remote);
   }

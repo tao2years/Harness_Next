@@ -23,6 +23,7 @@ import {
   unpinPackage,
   checkPackageCompatibility,
   upsertAnchorProviderTrust,
+  updateAnchorProviderKeyStatus,
   installPackage,
   anchorRegistryAuditLog,
   anchorGovernanceAuditReport,
@@ -520,6 +521,16 @@ export async function runCli(argv = process.argv.slice(2)) {
       publicKey: args.publicKey ?? null,
       validFrom: args.validFrom ?? null,
       validUntil: args.validUntil ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'trust' && args.subcommand === 'key-status') {
+    return updateAnchorProviderKeyStatus({
+      root: args.root,
+      providerId: args.providerId,
+      keyId: args.keyId,
+      status: args.status,
+      reason: args.reason ?? '',
       actor: args.actor ?? 'cli'
     });
   }

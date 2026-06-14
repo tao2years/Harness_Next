@@ -1,5 +1,47 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider Key Status Governance
+
+更新时间：2026-06-15 00:01:11 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：让 Provider Trust Bundle 支持单把 key 的治理状态变更，完成 key rotation 后的 revoke / suspend / restore 入口，并保持“密码学验签”和“治理信任判定”的事实分层。
+
+已完成：
+
+- Runtime 新增 `updateAnchorProviderKeyStatus()`。
+- CLI 新增 `trust key-status`。
+- key 状态支持 `trusted`、`untrusted`、`disabled`、`suspended`、`revoked`。
+- key record 新增 `status_reason`、`status_updated_by`、`status_updated_at`。
+- trust bundle 摘要输出 key 状态原因和状态更新时间。
+- 将 active key 标记为非 trusted 时，会自动切换到下一把 trusted key。
+- 将某把 key 恢复为 trusted 时，该 key 成为 active key。
+- 被 revoked 的历史 key 仍可完成 Ed25519 验签，但 provider trust 会降级为 untrusted。
+- Governance Audit finding 会记录 key revoked 导致的 provider untrusted。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-key-status-governance.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "rotation"
+```
+
+下一步优先级：
+
+1. JWK / JWKS trust material。
+2. X.509 证书链验证。
+3. Receipt 在线重新验证入口。
+4. 透明日志 inclusion proof。
+5. Provider key 状态变更进入独立治理 ledger 和 Workbench Provider 管理视图。
+
 ## 最新增量：Provider Key Rotation
 
 更新时间：2026-06-14 23:50:14 +08:00
@@ -1215,9 +1257,9 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化真实公钥/证书验签、key rotation 和 provider identity，把 trust bundle 从身份登记推进到密码学验签。
-2. 深化透明日志查询与 receipt inclusion proof。
-3. 深化 report anchor chain drilldown 和 receipt 重新验证入口。
+1. 深化 JWK / JWKS 和 X.509 证书链，把 provider trust material 从 PEM key 扩展到组织级信任材料。
+2. 深化 receipt 在线重新验证入口，让历史 anchor receipt 能被独立复核。
+3. 深化透明日志查询与 receipt inclusion proof。
 
 ## 9. 阅读顺序
 
@@ -1229,6 +1271,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-15-provider-key-status-governance.md`
 7. `docs/trace/2026-06-14-provider-key-rotation.md`
 7. `docs/trace/2026-06-14-provider-ed25519-verification.md`
 7. `docs/trace/2026-06-14-template-registry-governance.md`
