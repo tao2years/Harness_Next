@@ -611,6 +611,20 @@ tests|command_result|npm test</textarea></label>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Trace 图谱</h2></div>
+        <div id="trace-graph-controls" class="trace-graph-toolbar" aria-label="Trace 图谱视图">
+          <div class="trace-filter-group" aria-label="节点类型筛选">
+            <label><input type="checkbox" name="trace_node_type" value="run" checked> Run</label>
+            <label><input type="checkbox" name="trace_node_type" value="event" checked> Event</label>
+            <label><input type="checkbox" name="trace_node_type" value="evidence" checked> Evidence</label>
+            <label><input type="checkbox" name="trace_node_type" value="trace" checked> Trace</label>
+            <label><input type="checkbox" name="trace_node_type" value="trace_record" checked> Record</label>
+            <label><input type="checkbox" name="trace_node_type" value="recovery_execution" checked> Recovery Execution</label>
+            <label><input type="checkbox" name="trace_node_type" value="recovery_action" checked> Recovery Action</label>
+          </div>
+          <label class="switch-control"><input id="trace-graph-show-edges" type="checkbox" checked> 显示边关系</label>
+          <label class="switch-control"><input id="trace-graph-expanded" type="checkbox" checked> 展开节点摘要</label>
+          <label class="range-control">缩放<input id="trace-graph-zoom" type="range" min="80" max="140" step="10" value="100"><span id="trace-graph-zoom-value">100%</span></label>
+        </div>
         <div id="trace-graphs" class="stack"></div>
       </div>
       <div class="panel wide">
@@ -1231,6 +1245,47 @@ h2 { font-size: 15px; letter-spacing: 0; }
 .stage-node.current { border-color: #9bb2dc; background: #eef4ff; }
 .stage-node.completed { border-color: #9fcbbc; background: #edf8f4; }
 .transition-list { display: grid; gap: 4px; }
+.trace-graph-toolbar {
+  display: grid;
+  gap: 10px;
+  padding: 10px 0;
+}
+.trace-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.trace-filter-group label,
+.switch-control,
+.range-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  color: var(--muted);
+}
+.range-control input {
+  width: min(220px, 52vw);
+}
+.trace-graph-view {
+  --trace-zoom: 1;
+  display: grid;
+  gap: 10px;
+}
+.trace-graph-view .stage-node {
+  font-size: calc(0.92rem * var(--trace-zoom));
+}
+.trace-graph-view[data-expanded="false"] .trace-node-extra {
+  display: none;
+}
+.trace-graph-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trace-edge-list[data-visible="false"] {
+  display: none;
+}
 .empty {
   color: var(--muted);
   padding: 14px;
@@ -1246,7 +1301,16 @@ h2 { font-size: 15px; letter-spacing: 0; }
 }
 
 function appJs() {
-  return `const state = { snapshot: null };
+  return `const TRACE_GRAPH_NODE_TYPES = ['run', 'event', 'evidence', 'trace', 'trace_record', 'recovery_execution', 'recovery_action'];
+const state = {
+  snapshot: null,
+  traceGraphFilters: {
+    nodeTypes: new Set(TRACE_GRAPH_NODE_TYPES),
+    showEdges: true,
+    expanded: true,
+    zoom: 1
+  }
+};
 
 async function load() {
   const response = await fetch('/api/snapshot');
@@ -1412,20 +1476,44 @@ function renderTraceGraphs(traceGraphs) {
     target.innerHTML = '<div class="empty">暂无 Trace 图谱</div>';
     return;
   }
+  const filters = state.traceGraphFilters;
   target.innerHTML = graphs.map((graph) => {
-    const nodes = (graph.nodes ?? []).map((node) => {
-      const correlation = node.correlation_id ? '<div class="muted">关联：' + escapeHtml(node.correlation_id) + '</div>' : '';
+    const sourceNodes = graph.nodes ?? [];
+    const visibleNodes = sourceNodes.filter((node) => filters.nodeTypes.has(node.type));
+    const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
+    const visibleEdges = (graph.edges ?? []).filter((edge) => visibleNodeIds.has(edge.from) && visibleNodeIds.has(edge.to));
+    const renderedEdges = filters.showEdges ? visibleEdges : [];
+    const nodes = visibleNodes.map((node) => {
+      const correlation = node.correlation_id ? '<div class="muted trace-node-extra">关联：' + escapeHtml(node.correlation_id) + '</div>' : '';
       const traceId = node.trace_id ?? (node.type === 'trace' ? node.ref : '');
       const evidenceId = node.type === 'evidence' ? node.ref : '';
       const eventHash = node.type === 'event' ? node.ref : '';
-      return '<div class="stage-node detail-link ' + className(node.type) + '" tabindex="0" data-trace-graph-node="' + escapeHtml(node.id) + '" data-run-id="' + escapeHtml(graph.run_id) + '" data-node-type="' + escapeHtml(node.type) + '" data-node-ref="' + escapeHtml(node.ref) + '" data-trace-id="' + escapeHtml(traceId) + '" data-evidence-id="' + escapeHtml(evidenceId) + '" data-event-hash="' + escapeHtml(eventHash) + '" data-execution-id="' + escapeHtml(node.execution_id ?? '') + '" data-recovery-id="' + escapeHtml(node.recovery_id ?? '') + '" data-recovery-action="' + escapeHtml(node.action ?? '') + '" data-node-status="' + escapeHtml(node.status ?? '') + '" data-node-summary="' + escapeHtml(node.summary ?? '') + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
+      return '<div class="stage-node detail-link ' + className(node.type) + '" tabindex="0" data-trace-graph-node="' + escapeHtml(node.id) + '" data-run-id="' + escapeHtml(graph.run_id) + '" data-node-type="' + escapeHtml(node.type) + '" data-node-ref="' + escapeHtml(node.ref) + '" data-trace-id="' + escapeHtml(traceId) + '" data-evidence-id="' + escapeHtml(evidenceId) + '" data-event-hash="' + escapeHtml(eventHash) + '" data-execution-id="' + escapeHtml(node.execution_id ?? '') + '" data-recovery-id="' + escapeHtml(node.recovery_id ?? '') + '" data-recovery-action="' + escapeHtml(node.action ?? '') + '" data-node-status="' + escapeHtml(node.status ?? '') + '" data-node-summary="' + escapeHtml(node.summary ?? '') + '"><div class="item-head"><strong>' + escapeHtml(node.ref) + '</strong><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.label ?? node.ref) + '</div><div class="muted trace-node-extra">' + escapeHtml(node.summary ?? '') + '</div>' + correlation + '</div>';
     }).join('');
-    const edges = (graph.edges ?? []).map((edge) => {
+    const edges = renderedEdges.map((edge) => {
       const correlation = edge.correlation_id ? ' · ' + escapeHtml(edge.correlation_id) : '';
       return '<div class="muted" data-trace-graph-edge="' + escapeHtml(edge.kind) + '">' + escapeHtml(edge.kind) + ': ' + escapeHtml(edge.from) + ' -> ' + escapeHtml(edge.to) + correlation + '</div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(graph.run_id) + '</div><div class="muted">节点 ' + escapeHtml((graph.nodes ?? []).length) + ' · 边 ' + escapeHtml((graph.edges ?? []).length) + '</div></div><span class="badge trace-graph">trace graph</span></div><div class="stage-list">' + nodes + '</div><div class="transition-list">' + edges + '</div></article>';
+    const emptyNodes = visibleNodes.length === 0 ? '<div class="empty">当前筛选下暂无节点</div>' : '';
+    const emptyEdges = filters.showEdges && renderedEdges.length === 0 ? '<div class="muted">当前视图暂无可见边关系</div>' : '';
+    const metrics = '<div class="trace-graph-metrics"><span class="badge trace-graph">节点 ' + escapeHtml(visibleNodes.length) + '/' + escapeHtml(sourceNodes.length) + '</span><span class="badge trace-graph">边 ' + escapeHtml(renderedEdges.length) + '/' + escapeHtml((graph.edges ?? []).length) + '</span><span class="badge trace-graph">缩放 ' + escapeHtml(Math.round(filters.zoom * 100)) + '%</span></div>';
+    return '<article class="item-card trace-graph-view" style="--trace-zoom:' + escapeHtml(filters.zoom) + '" data-expanded="' + escapeHtml(filters.expanded) + '" data-visible-node-count="' + escapeHtml(visibleNodes.length) + '" data-visible-edge-count="' + escapeHtml(renderedEdges.length) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(graph.run_id) + '</div><div class="muted">视图节点 ' + escapeHtml(visibleNodes.length) + ' · 视图边 ' + escapeHtml(renderedEdges.length) + '</div></div><span class="badge trace-graph">trace graph</span></div>' + metrics + '<div class="stage-list">' + nodes + emptyNodes + '</div><div class="transition-list trace-edge-list" data-visible="' + escapeHtml(filters.showEdges) + '">' + edges + emptyEdges + '</div></article>';
   }).join('');
+}
+
+function applyTraceGraphControls() {
+  const controls = document.getElementById('trace-graph-controls');
+  if (!controls) {
+    return;
+  }
+  const checkedTypes = Array.from(controls.querySelectorAll('[name="trace_node_type"]:checked')).map((item) => item.value);
+  state.traceGraphFilters.nodeTypes = new Set(checkedTypes);
+  state.traceGraphFilters.showEdges = document.getElementById('trace-graph-show-edges').checked;
+  state.traceGraphFilters.expanded = document.getElementById('trace-graph-expanded').checked;
+  const zoom = Number(document.getElementById('trace-graph-zoom').value || 100);
+  state.traceGraphFilters.zoom = Math.max(0.8, Math.min(1.4, zoom / 100));
+  document.getElementById('trace-graph-zoom-value').textContent = String(Math.round(state.traceGraphFilters.zoom * 100)) + '%';
+  renderTraceGraphs(state.snapshot?.trace_graphs ?? []);
 }
 
 function loadTraceGraphNodeDetail(item) {
@@ -1657,6 +1745,8 @@ document.getElementById('trace-graphs').addEventListener('keydown', (event) => {
     loadTraceGraphNodeDetail(item);
   }
 });
+document.getElementById('trace-graph-controls').addEventListener('change', applyTraceGraphControls);
+document.getElementById('trace-graph-zoom').addEventListener('input', applyTraceGraphControls);
 document.getElementById('change-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = document.getElementById('change-status');

@@ -432,7 +432,7 @@ function buildTraceGraph({ runId, events = [], evidence = [], traces = [], recov
     });
     for (const record of bundle.records ?? []) {
       const recordRef = record.source_id ?? record.record_id;
-      const recordNodeId = `trace_record:${recordRef}`;
+      const recordNodeId = `trace_record:${bundle.trace_id}:${recordRef}`;
       const correlationId = record.correlation?.correlation_id ?? null;
       addGraphNode(nodes, {
         id: recordNodeId,

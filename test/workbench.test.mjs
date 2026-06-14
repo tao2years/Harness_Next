@@ -1873,6 +1873,168 @@ test('workbench trace graph links event detail and recovery action nodes', async
   }
 });
 
+test('workbench trace graph keeps duplicate record refs from different trace bundles', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-trace-record-collision-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-trace-record-collision',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-trace-record-collision',
+    '--version',
+    'latest',
+    '--request',
+    'install trace collision package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-trace-record-collision',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'trace collision flow'
+  ]);
+  const tracePathA = join(root, 'trace-a.jsonl');
+  const tracePathB = join(root, 'trace-b.jsonl');
+  await writeFile(
+    tracePathA,
+    JSON.stringify({
+      id: 'shared-record',
+      session_id: 'session-a',
+      agent: 'codeagent_cli',
+      timestamp: 1781315055006,
+      response_status: 200,
+      model: 'model-a',
+      tokens_input: 1,
+      tokens_output: 1
+    }) + '\n',
+    'utf8'
+  );
+  await writeFile(
+    tracePathB,
+    JSON.stringify({
+      id: 'shared-record',
+      session_id: 'session-b',
+      agent: 'codeagent_cli',
+      timestamp: 1781315056006,
+      response_status: 200,
+      model: 'model-b',
+      tokens_input: 2,
+      tokens_output: 2
+    }) + '\n',
+    'utf8'
+  );
+  const importedA = await runCli([
+    'trace',
+    'import',
+    '--root',
+    root,
+    '--run-id',
+    'run-trace-record-collision',
+    '--provider',
+    'ccrt',
+    '--path',
+    tracePathA,
+    '--label',
+    'trace collision a'
+  ]);
+  const importedB = await runCli([
+    'trace',
+    'import',
+    '--root',
+    root,
+    '--run-id',
+    'run-trace-record-collision',
+    '--provider',
+    'ccrt',
+    '--path',
+    tracePathB,
+    '--label',
+    'trace collision b'
+  ]);
+  const snapshot = await buildWorkbenchSnapshot({ root });
+  const graph = snapshot.trace_graphs.find((item) => item.run_id === 'run-trace-record-collision');
+  const recordNodes = graph.nodes.filter((node) => node.type === 'trace_record' && node.ref === 'shared-record');
+
+  assert.equal(recordNodes.length, 2);
+  assert.equal(recordNodes.some((node) => node.id === `trace_record:${importedA.trace_id}:shared-record`), true);
+  assert.equal(recordNodes.some((node) => node.id === `trace_record:${importedB.trace_id}:shared-record`), true);
+  assert.equal(graph.edges.some((edge) => edge.kind === 'trace_record' && edge.from === `trace:${importedA.trace_id}` && edge.to === `trace_record:${importedA.trace_id}:shared-record`), true);
+  assert.equal(graph.edges.some((edge) => edge.kind === 'trace_record' && edge.from === `trace:${importedB.trace_id}` && edge.to === `trace_record:${importedB.trace_id}:shared-record`), true);
+});
+
+test('workbench trace graph exposes view controls for filtering collapse and zoom', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-trace-view-controls-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-trace-view-controls',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-trace-view-controls',
+    '--version',
+    'latest',
+    '--request',
+    'install trace graph controls package'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-trace-view-controls',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'trace graph controls flow'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const app = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+
+    assert.match(app, /Trace 图谱视图/);
+    assert.match(app, /name="trace_node_type"/);
+    assert.match(app, /id="trace-graph-show-edges"/);
+    assert.match(app, /id="trace-graph-expanded"/);
+    assert.match(app, /id="trace-graph-zoom"/);
+    assert.match(appScript, /TRACE_GRAPH_NODE_TYPES/);
+    assert.match(appScript, /applyTraceGraphControls/);
+    assert.match(appScript, /data-visible-node-count/);
+    assert.match(appScript, /data-visible-edge-count/);
+    assert.match(appScript, /trace-edge-list/);
+    assert.match(appScript, /trace-node-extra/);
+  } finally {
+    await close(server);
+  }
+});
+
 test('package scripts expose the workbench server command', async () => {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 

@@ -163,7 +163,7 @@ npm run workbench -- --root D:\harness_repos\Harness_Next --host 127.0.0.1 --por
 - Stage Graph：Workbench 从 PackageLock 展示 stage、transition、gate、checkpoint 和 recovery route。
 - Evolution Inbox：提取 lesson candidate、审核 candidate、晋升到 `.harness/evo/patterns` 或 `.harness/evo/pitfalls`。
 - Trace Center：从 ccrt SQLite / REST provider 拉取 trace，并展示 hash-only 摘要。
-- Trace 图谱：展示 event、Evidence、Trace bundle、Trace record、recovery execution、recovery action 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail，event 节点联动 Event Detail。
+- Trace 图谱：展示 event、Evidence、Trace bundle、Trace record、recovery execution、recovery action 和 correlation；evidence 节点联动 Evidence Detail，trace / trace_record 节点联动 Trace Detail，event 节点联动 Event Detail；支持节点类型筛选、边关系折叠、节点摘要展开和缩放；`trace_record` 节点身份包含 `trace_id`，避免同名 record ref 合并。
 
 Design Studio 的首批默认生命周期是：
 
@@ -287,11 +287,11 @@ human_approval:
   record_decision: enforced
 ```
 
-下一步主线：
+当前仍待深化：
 
-- Runtime 统一 Adapter invocation。
-- Adapter invocation 事件账本。
-- Policy / Evidence 与 Adapter result 绑定。
+- 远端 provider adapter。
+- 长期 session lifecycle。
+- provider policy。
 
 ## 13. Runtime Adapter Invocation 当前边界
 
@@ -329,10 +329,11 @@ evidence.created
 - 其他状态为 `invalid`。
 - validation 会校验 `adapter.invocation.completed` 上的 `approval_id` 引用。
 
-下一步主线：
+当前仍待深化：
 
-- CI / MCP / Human Approval 真实执行器。
-- Adapter invocation 与 trace detail 的关联。
+- 远端 Git / CI provider。
+- 长期 MCP session。
+- Provider lifecycle 与 Governance / Audit 联动。
 
 ## 14. Adapter Result 归一化当前边界
 
