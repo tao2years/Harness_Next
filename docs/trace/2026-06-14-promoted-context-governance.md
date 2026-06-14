@@ -136,6 +136,6 @@ workbench context tests pass
 
 ## 后续
 
-- 给 Governance Audit Report 增加 finding drilldown。
+- 将 Governance Audit Report finding drilldown 接入 Contract Editor 发布前治理审查门。
 - 将 governed context 与 Evidence Detail / Trace Graph 建立跳转关系。
 - 将 Contract Editor 发布前审查接入 governed context 资产。

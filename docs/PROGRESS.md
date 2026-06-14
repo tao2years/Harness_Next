@@ -1,5 +1,38 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Governance Audit Report Detail 与 Finding Drilldown
+
+更新时间：2026-06-14 18:20:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Governance Audit Report 从摘要卡片推进为可复核的审计详情层，并为后续 Contract Editor 发布前治理审查门准备可引用的 finding 证据对象。
+
+已完成：
+
+- Runtime audit findings 新增稳定 `finding_id`。
+- Runtime audit findings 新增 typed `refs`，可指向 evidence、context、recovery、event log、anchor、target path、adapter 和 operation。
+- Workbench model 新增 `buildGovernanceAuditReportDetail()`。
+- Workbench API 新增 `/api/audit/report/detail`。
+- Workbench 页面新增 `审计报告详情` 面板。
+- 生成 Governance Audit Report 成功后自动加载报告详情。
+- Governance Audit Report 卡片支持点击加载详情。
+- Finding 列表支持点击和 Enter drilldown。
+- Drilldown 展示 selected finding、refs、关联 Run、Evidence、Context、Recovery、Policy Violation 或 Registry 事实。
+- 测试覆盖 app shell、HTTP detail API、finding id、非法 index、context drift drilldown 和 policy violation related evidence。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-governance-audit-drilldown.md
+```
+
+下一步优先级：
+
+1. Contract Editor 发布前治理审查门：把 PackageLock diff、Policy、governed context、Governance Audit Report 和 finding drilldown 合成发布前检查。
+2. Context 与 Evidence / Trace / Recovery 详情联动。
+3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+4. Report hash 外部锚定：把治理报告 hash 纳入远端 append-only 或组织级锚定。
+
 ## 最新增量：Promoted Context Governance
 
 更新时间：2026-06-14 17:45:00 +08:00
@@ -30,7 +63,7 @@ docs/trace/2026-06-14-promoted-context-governance.md
 下一步优先级：
 
 1. Contract Editor 发布前审查：把 PackageLock diff、policy、context governance 和 audit report 合成发布前检查。
-2. Audit report drilldown：报告详情页、finding drilldown 和 report hash 外部锚定。
+2. Audit report 后续治理：将已完成的 report detail / finding drilldown 接入发布前审查门，并补 report hash 外部锚定。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 4. Context 与 Evidence / Trace / Recovery 详情联动。
 
@@ -65,7 +98,7 @@ docs/trace/2026-06-14-governance-audit-report.md
 1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 2. Context 与 Evidence / Trace / Recovery 详情联动。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
-4. Audit report drilldown：报告详情页、finding drilldown 和 report hash 外部锚定。
+4. Audit report 后续治理：将已完成的 report detail / finding drilldown 接入发布前审查门，并补 report hash 外部锚定。
 
 ## 最新增量：Context Drift Validation
 

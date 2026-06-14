@@ -142,6 +142,39 @@ export async function buildTraceDetail({ root, runId, traceId }) {
   };
 }
 
+export async function buildGovernanceAuditReportDetail({ root, reportId = 'latest', findingIndex = null, findingId = null }) {
+  const harnessRoot = join(root, '.harness');
+  const reportsDir = join(harnessRoot, 'reports', 'governance-audit');
+  const latest = await readJsonFile(join(reportsDir, 'latest.json'), null);
+  const reportPath = reportId === 'latest'
+    ? latest?.report_path
+    : join(reportsDir, `${reportId}.json`);
+  const report = reportPath ? await readJsonFile(reportPath, null) : null;
+  if (!report) {
+    throw new Error(`Governance audit report not found: ${reportId}`);
+  }
+  const findings = (report.findings ?? []).map((finding, index) => summarizeAuditFinding(finding, index));
+  const selectedIndex = Number.isInteger(findingIndex) ? findingIndex : null;
+  const selectedFinding = findingId
+    ? findings.find((finding) => finding.finding_id === findingId)
+    : selectedIndex == null ? null : findings[selectedIndex] ?? null;
+  if ((selectedIndex != null || findingId) && !selectedFinding) {
+    throw new Error(`Governance audit finding not found: ${findingId ?? selectedIndex}`);
+  }
+  const relatedRun = selectedFinding?.run_id
+    ? (report.runs ?? []).find((run) => run.run_id === selectedFinding.run_id) ?? null
+    : null;
+  const related = selectedFinding && relatedRun ? summarizeAuditFindingRelatedFacts(selectedFinding, relatedRun) : null;
+  return {
+    report: summarizeGovernanceAuditReport(report, reportPath),
+    findings,
+    selected_finding: selectedFinding,
+    related_run: relatedRun ? summarizeAuditRunDetail(relatedRun) : null,
+    related,
+    related_registry: selectedFinding && !selectedFinding.run_id ? summarizeAuditRegistryDetail(report.registry) : null
+  };
+}
+
 async function readAdapters() {
   const registry = await loadAdapterRegistry();
   return Object.values(registry.adapters)
@@ -376,6 +409,111 @@ function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots,
     enforced_permission_count: instanceScopes.reduce((sum, scope) => sum + (scope.enforced_permission_count ?? 0), 0),
     run_scope_count: runScopes.length,
     policy_violation_count: policyViolations.length
+  };
+}
+
+function summarizeGovernanceAuditReport(report, reportPath) {
+  return {
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    report_path: reportPath,
+    generated_at: report.generated_at,
+    actor: report.actor ?? null,
+    status: report.coverage?.status ?? null,
+    scope: report.scope ?? null,
+    finding_count: report.findings?.length ?? report.coverage?.finding_count ?? 0,
+    coverage: report.coverage ?? {}
+  };
+}
+
+function summarizeAuditFinding(finding, index) {
+  return {
+    index,
+    finding_id: finding.finding_id ?? null,
+    severity: finding.severity,
+    run_id: finding.run_id ?? null,
+    subject: finding.subject,
+    reason: finding.reason,
+    detail: finding.detail ?? null,
+    refs: finding.refs ?? {}
+  };
+}
+
+function summarizeAuditFindingRelatedFacts(finding, run) {
+  const refs = finding.refs ?? {};
+  const evidence = refs.evidence_id
+    ? (run.evidence?.records ?? []).filter((record) => record.evidence_id === refs.evidence_id)
+    : [];
+  const contextIds = new Set([
+    refs.context_id,
+    ...(Array.isArray(refs.context_ids) ? refs.context_ids : [])
+  ].filter(Boolean));
+  const context = {
+    drift_failures: (run.context?.drift_failures ?? []).filter((failure) => !contextIds.size || contextIds.has(failure.context_id)),
+    governance: (run.context?.governance ?? []).filter((record) => !contextIds.size || contextIds.has(record.context_id)),
+    unreviewed_promoted_contexts: (run.context?.unreviewed_promoted_contexts ?? []).filter((contextId) => !contextIds.size || contextIds.has(contextId))
+  };
+  const recovery = refs.recovery_id && run.recovery?.plan?.recovery_id === refs.recovery_id
+    ? run.recovery.plan
+    : null;
+  const policyViolations = refs.evidence_id
+    ? (run.policy_violations ?? []).filter((violation) => violation.evidence_id === refs.evidence_id)
+    : [];
+  return {
+    evidence,
+    context,
+    recovery,
+    policy_violations: policyViolations
+  };
+}
+
+function summarizeAuditRunDetail(run) {
+  return {
+    run_id: run.run_id,
+    request: run.request ?? null,
+    status: run.status,
+    current_stage: run.current_stage ?? null,
+    blocked_reason: run.blocked_reason ?? null,
+    package_ref: run.package_ref ?? null,
+    package_hash: run.package_hash ?? null,
+    instance_hash: run.instance_hash ?? null,
+    event_log: run.event_log ?? null,
+    event_types: run.event_types ?? {},
+    evidence: {
+      count: run.evidence?.count ?? 0,
+      valid_count: run.evidence?.valid_count ?? 0,
+      invalid_count: run.evidence?.invalid_count ?? 0,
+      policy_violation_count: run.evidence?.policy_violation_count ?? 0,
+      records: run.evidence?.records ?? []
+    },
+    traces: run.traces ?? { count: 0, record_count: 0, bundles: [] },
+    recovery: run.recovery ?? { plan: null, execution_count: 0, executions: [] },
+    approvals: run.approvals ?? { count: 0, pending_count: 0, approved_count: 0, rejected_count: 0 },
+    context: run.context ?? {
+      item_count: 0,
+      drift_status: null,
+      drift_failure_count: 0,
+      drift_failures: [],
+      promoted_count: 0,
+      governance_review_count: 0,
+      governance_approved_count: 0,
+      governance_rejected_count: 0,
+      unreviewed_promoted_contexts: [],
+      governance: []
+    },
+    policy_violations: run.policy_violations ?? []
+  };
+}
+
+function summarizeAuditRegistryDetail(registry) {
+  if (!registry) {
+    return null;
+  }
+  return {
+    event_log: registry.event_log ?? null,
+    latest_anchor: registry.latest_anchor ?? null,
+    package_policy_count: registry.package_policy_snapshots?.length ?? 0,
+    dependency_graph_count: registry.dependency_graphs?.length ?? 0
   };
 }
 

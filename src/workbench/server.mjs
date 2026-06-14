@@ -3,7 +3,13 @@ import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
-import { buildEventDetail, buildEvidenceDetail, buildTraceDetail, buildWorkbenchSnapshot } from './model.mjs';
+import {
+  buildEventDetail,
+  buildEvidenceDetail,
+  buildGovernanceAuditReportDetail,
+  buildTraceDetail,
+  buildWorkbenchSnapshot
+} from './model.mjs';
 import {
   advanceRun,
   compilePackage,
@@ -316,6 +322,28 @@ export function createWorkbenchServer({ root }) {
             runId: body.run_id && body.run_id !== 'all' ? body.run_id : null,
             actor: body.actor ?? 'workbench'
           })
+        );
+        return;
+      }
+      if (url.pathname === '/api/audit/report/detail') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const reportId = safeSegment(url.searchParams.get('report_id') ?? 'latest', 'report id');
+        const rawFindingIndex = url.searchParams.get('finding_index');
+        const findingId = url.searchParams.get('finding_id');
+        const findingIndex = rawFindingIndex == null || rawFindingIndex === ''
+          ? null
+          : Number(rawFindingIndex);
+        if (findingIndex != null && (!Number.isInteger(findingIndex) || findingIndex < 0)) {
+          sendJson(response, 400, { error: 'Invalid finding index' });
+          return;
+        }
+        sendJson(
+          response,
+          200,
+          await buildGovernanceAuditReportDetail({ root, reportId, findingIndex, findingId })
         );
         return;
       }
@@ -694,6 +722,10 @@ tests|command_result|npm test</textarea></label>
           <p id="audit-report-status" class="muted full" role="status"></p>
         </form>
         <div id="governance-audit" class="stack"></div>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>审计报告详情</h2></div>
+        <div id="audit-report-detail" class="stack"></div>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>Context 生命周期</h2></div>
@@ -1708,8 +1740,11 @@ function renderGovernanceAudit(audit) {
     return '<div class="muted">' + escapeHtml(violation.run_id) + ' · ' + escapeHtml(violation.capability ?? 'unknown') + adapter + target + ' · ' + escapeHtml(reasons) + '</div>';
   }).join('');
   const report = audit.latest_report;
+  const reportAttrs = report
+    ? ' data-audit-report-id="' + escapeHtml(report.report_id) + '"'
+    : '';
   const reportCard = report
-    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">' + escapeHtml(report.report_id) + ' · ' + escapeHtml(report.report_hash?.slice(0, 16) ?? '') + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">findings ' + escapeHtml(report.finding_count ?? 0) + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + ' · evidence ' + escapeHtml(report.coverage?.evidence_count ?? 0) + ' · trace ' + escapeHtml(report.coverage?.trace_count ?? 0) + ' · context drift failures ' + escapeHtml(report.coverage?.context_drift_failure_count ?? 0) + '</div><div class="muted">context governance approved ' + escapeHtml(report.coverage?.context_governance_approved_count ?? 0) + ' · rejected ' + escapeHtml(report.coverage?.context_governance_rejected_count ?? 0) + ' · unreviewed ' + escapeHtml(report.coverage?.unreviewed_promoted_context_count ?? 0) + '</div><div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>'
+    ? '<article class="item-card detail-link" tabindex="0"' + reportAttrs + '><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">' + escapeHtml(report.report_id) + ' · ' + escapeHtml(report.report_hash?.slice(0, 16) ?? '') + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">findings ' + escapeHtml(report.finding_count ?? 0) + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + ' · evidence ' + escapeHtml(report.coverage?.evidence_count ?? 0) + ' · trace ' + escapeHtml(report.coverage?.trace_count ?? 0) + ' · context drift failures ' + escapeHtml(report.coverage?.context_drift_failure_count ?? 0) + '</div><div class="muted">context governance approved ' + escapeHtml(report.coverage?.context_governance_approved_count ?? 0) + ' · rejected ' + escapeHtml(report.coverage?.context_governance_rejected_count ?? 0) + ' · unreviewed ' + escapeHtml(report.coverage?.unreviewed_promoted_context_count ?? 0) + '</div><div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>'
     : '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">尚未生成可持久化报告</div></div><span class="badge unknown">none</span></div></article>';
   target.innerHTML =
     reportCard +
@@ -1718,6 +1753,80 @@ function renderGovernanceAudit(audit) {
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance / Run Scope</div><div class="muted">冻结边界与运行事实关联</div></div><span class="badge published">' + escapeHtml(coverage.instance_scope_count ?? 0) + '</span></div>' + (instances || '<div class="empty">暂无 Instance 范围</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance Policy Violations</div><div class="muted">运行时边界拒绝与 violation evidence</div></div><span class="badge blocked">' + escapeHtml(coverage.policy_violation_count ?? 0) + '</span></div>' + (violations || '<div class="empty">暂无 Instance policy violation</div>') + '</article>';
+}
+
+async function loadAuditReportDetail(reportId, findingIndex = null, findingId = null) {
+  const target = document.getElementById('audit-report-detail');
+  target.innerHTML = '<div class="empty">正在加载审计报告详情</div>';
+  const query = new URLSearchParams({ report_id: reportId || 'latest' });
+  if (findingId) {
+    query.set('finding_id', findingId);
+  }
+  if (findingIndex !== null && findingIndex !== undefined && findingIndex !== '') {
+    query.set('finding_index', findingIndex);
+  }
+  const response = await fetch('/api/audit/report/detail?' + query.toString());
+  const detail = await response.json();
+  if (!response.ok) {
+    target.innerHTML = '<div class="empty">' + escapeHtml(detail.error ?? '审计报告详情加载失败') + '</div>';
+    return;
+  }
+  renderAuditReportDetail(detail);
+}
+
+function renderAuditReportDetail(detail) {
+  const target = document.getElementById('audit-report-detail');
+  const report = detail.report ?? {};
+  const coverage = report.coverage ?? {};
+  const findings = (detail.findings ?? []).map((finding) => {
+    const selected = detail.selected_finding?.index === finding.index ? ' current' : '';
+    const run = finding.run_id ? ' · Run ' + escapeHtml(finding.run_id) : ' · Registry';
+    return '<div class="stage-node detail-link' + selected + '" tabindex="0" data-audit-report-id="' + escapeHtml(report.report_id) + '" data-audit-finding-index="' + escapeHtml(finding.index) + '" data-audit-finding-id="' + escapeHtml(finding.finding_id ?? '') + '"><div class="item-head"><strong>' + escapeHtml(finding.reason) + '</strong><span class="badge ' + className(finding.severity) + '">' + escapeHtml(finding.severity) + '</span></div><div class="muted">' + escapeHtml(finding.subject) + run + '</div><div class="muted">' + escapeHtml(finding.detail ?? '') + '</div></div>';
+  }).join('');
+  const selected = detail.selected_finding
+    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Finding #' + escapeHtml(detail.selected_finding.index) + '</div><div class="muted">' + escapeHtml(detail.selected_finding.finding_id ?? '') + ' · ' + escapeHtml(detail.selected_finding.subject) + ' · ' + escapeHtml(detail.selected_finding.reason) + '</div></div><span class="badge ' + className(detail.selected_finding.severity) + '">' + escapeHtml(detail.selected_finding.severity) + '</span></div><div class="muted">' + escapeHtml(detail.selected_finding.detail ?? '') + '</div><div class="muted">refs ' + escapeHtml(JSON.stringify(detail.selected_finding.refs ?? {})) + '</div></article>'
+    : '<article class="item-card"><div class="item-head"><div><div class="item-title">Finding Drilldown</div><div class="muted">选择一条 finding 查看关联事实</div></div><span class="badge unknown">ready</span></div></article>';
+  const run = detail.related_run ? renderAuditRelatedRun(detail.related_run, detail.related) : '';
+  const registry = detail.related_registry
+    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry 关联事实</div><div class="muted">' + escapeHtml(detail.related_registry.event_log?.path ?? '') + '</div></div><span class="badge ' + className(detail.related_registry.event_log?.status) + '">' + escapeHtml(detail.related_registry.event_log?.status ?? 'unknown') + '</span></div><div class="muted">events ' + escapeHtml(detail.related_registry.event_log?.event_count ?? 0) + ' · anchors ' + escapeHtml(detail.related_registry.latest_anchor?.anchor_id ?? 'none') + ' · package policies ' + escapeHtml(detail.related_registry.package_policy_count ?? 0) + '</div></article>'
+    : '';
+  target.innerHTML =
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(report.report_id) + '</div><div class="muted">' + escapeHtml(report.report_hash) + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">生成时间 ' + escapeHtml(report.generated_at ?? '') + ' · actor ' + escapeHtml(report.actor ?? 'unknown') + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + '</div><div class="muted">coverage evidence ' + escapeHtml(coverage.evidence_count ?? 0) + ' · trace ' + escapeHtml(coverage.trace_count ?? 0) + ' · recovery ' + escapeHtml(coverage.recovery_plan_count ?? 0) + ' · findings ' + escapeHtml(report.finding_count ?? 0) + '</div><div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Finding 列表</div><div class="muted">按 finding 进入关联 Run / Registry 事实</div></div><span class="badge event">' + escapeHtml((detail.findings ?? []).length) + '</span></div><div class="stage-list">' + (findings || '<div class="empty">暂无 finding</div>') + '</div></article>' +
+    selected +
+    run +
+    registry;
+}
+
+function renderAuditRelatedRun(run, related = null) {
+  const evidence = (run.evidence?.records ?? []).slice(0, 6).map((record) => {
+    return '<div class="muted">' + escapeHtml(record.evidence_id) + ' · ' + escapeHtml(record.kind) + ' · ' + escapeHtml(record.validation_status) + '</div>';
+  }).join('');
+  const context = run.context
+    ? '<div class="muted">Context drift ' + escapeHtml(run.context.drift_status ?? 'none') + ' / ' + escapeHtml(run.context.drift_failure_count ?? 0) + ' · governed ' + escapeHtml(run.context.governance_review_count ?? 0) + ' · approved ' + escapeHtml(run.context.governance_approved_count ?? 0) + ' · rejected ' + escapeHtml(run.context.governance_rejected_count ?? 0) + ' · unreviewed ' + escapeHtml((run.context.unreviewed_promoted_contexts ?? []).join(', ') || 'none') + '</div>'
+    : '';
+  const recovery = run.recovery?.plan
+    ? '<div class="muted">Recovery ' + escapeHtml(run.recovery.plan.recovery_id) + ' · approval ' + escapeHtml(run.recovery.plan.required_approval ? 'required' : 'not required') + ' · executions ' + escapeHtml(run.recovery.execution_count ?? 0) + '</div>'
+    : '<div class="muted">Recovery none</div>';
+  const violations = (run.policy_violations ?? []).slice(0, 6).map((violation) => {
+    return '<div class="muted">' + escapeHtml(violation.evidence_id) + ' · ' + escapeHtml(violation.reason ?? 'policy_violation') + ' · ' + escapeHtml(violation.target_path ?? violation.subject ?? '') + '</div>';
+  }).join('');
+  const relatedEvidence = (related?.evidence ?? []).map((record) => {
+    return '<div class="muted">' + escapeHtml(record.evidence_id) + ' · ' + escapeHtml(record.kind) + ' · ' + escapeHtml(record.validation_status) + '</div>';
+  }).join('');
+  const relatedContext = related?.context
+    ? '<div class="muted">关联 Context drift ' + escapeHtml((related.context.drift_failures ?? []).length) + ' · governance ' + escapeHtml((related.context.governance ?? []).length) + ' · unreviewed ' + escapeHtml((related.context.unreviewed_promoted_contexts ?? []).join(', ') || 'none') + '</div>'
+    : '';
+  const relatedRecovery = related?.recovery
+    ? '<div class="muted">关联 Recovery ' + escapeHtml(related.recovery.recovery_id) + ' · ' + escapeHtml(related.recovery.failure_code ?? '') + '</div>'
+    : '';
+  const relatedViolations = (related?.policy_violations ?? []).map((violation) => {
+    return '<div class="muted">' + escapeHtml(violation.evidence_id) + ' · ' + escapeHtml(violation.reason ?? 'policy_violation') + '</div>';
+  }).join('');
+  const drilldown = related
+    ? '<div class="muted">定向关联事实</div>' + relatedContext + relatedRecovery + (relatedEvidence || '') + (relatedViolations || '')
+    : '';
+  return '<article class="item-card"><div class="item-head"><div><div class="item-title">Run 关联事实：' + escapeHtml(run.run_id) + '</div><div class="muted">' + escapeHtml(run.status) + ' · stage ' + escapeHtml(run.current_stage ?? 'none') + '</div></div><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span></div><div class="muted">events ' + escapeHtml(run.event_log?.event_count ?? 0) + ' · evidence ' + escapeHtml(run.evidence?.count ?? 0) + ' · trace ' + escapeHtml(run.traces?.count ?? 0) + ' · approvals ' + escapeHtml(run.approvals?.count ?? 0) + '</div>' + drilldown + context + recovery + '<div>' + (evidence || '<div class="empty">暂无 evidence 摘要</div>') + '</div><div>' + (violations || '<div class="empty">暂无 policy violation</div>') + '</div></article>';
 }
 
 function renderContextLifecycle(contexts) {
@@ -2042,6 +2151,36 @@ function escapeHtml(value) {
 }
 
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('governance-audit').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-audit-report-id]');
+  if (item) {
+    loadAuditReportDetail(item.dataset.auditReportId);
+  }
+});
+document.getElementById('governance-audit').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-audit-report-id]');
+  if (item) {
+    loadAuditReportDetail(item.dataset.auditReportId);
+  }
+});
+document.getElementById('audit-report-detail').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-audit-report-id][data-audit-finding-index]');
+  if (item) {
+    loadAuditReportDetail(item.dataset.auditReportId, item.dataset.auditFindingIndex, item.dataset.auditFindingId);
+  }
+});
+document.getElementById('audit-report-detail').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-audit-report-id][data-audit-finding-index]');
+  if (item) {
+    loadAuditReportDetail(item.dataset.auditReportId, item.dataset.auditFindingIndex, item.dataset.auditFindingId);
+  }
+});
 document.getElementById('evidence').addEventListener('click', (event) => {
   const item = event.target.closest('[data-evidence-id]');
   if (item) {
@@ -2293,6 +2432,7 @@ document.getElementById('audit-report-form').addEventListener('submit', async (e
   }
   status.textContent = '已生成 ' + result.report_id + ' · ' + result.status;
   await load();
+  await loadAuditReportDetail(result.report_id);
 });
 document.getElementById('approval-decision-form').addEventListener('submit', async (event) => {
   event.preventDefault();

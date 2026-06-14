@@ -92,12 +92,19 @@ Workbench “治理审计”面板新增：
 
 - 生成审计报告表单。
 - 最新 Governance Audit Report 卡片。
+- 审计报告详情入口。
 - 报告状态。
 - report id。
 - report hash 摘要。
 - finding 数。
 - run、evidence、trace、context drift failure 等覆盖摘要。
 - report path。
+
+报告详情、`finding_id`、typed `refs` 和 finding drilldown 已在后续追踪文档中接入：
+
+```text
+docs/trace/2026-06-14-governance-audit-drilldown.md
+```
 
 ## Findings 规则
 
@@ -155,6 +162,5 @@ fail 0
 ## 后续
 
 - 把报告文件接入 remote append-only audit provider。
-- 增加报告详情页面和 finding drilldown。
 - 将 report hash 与 registry audit anchor 建立外部锚定关系。
 - 将 Contract Editor 发布前审查接入 Governance Audit Report。

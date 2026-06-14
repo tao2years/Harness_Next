@@ -1,5 +1,26 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Governance Audit Report Detail 与 Finding Drilldown
+
+更新时间：2026-06-14 18:20:00 +08:00
+
+本轮已把 Governance Audit Report 从摘要卡片推进到可复核详情层：
+
+- Runtime findings 已包含 `finding_id`。
+- Runtime findings 已包含 typed `refs`，可指向 evidence、context、recovery、event log、anchor、target path、adapter 和 operation。
+- Workbench 已支持 `/api/audit/report/detail`。
+- Workbench 已新增 `审计报告详情` 面板。
+- Governance Audit Report 卡片可点击进入详情。
+- Finding 可点击进入 drilldown。
+- Drilldown 已展示 selected finding、refs、关联 Run、Evidence、Context、Recovery、Policy Violation 或 Registry 事实。
+
+剩余缺口更新：
+
+- Contract Editor 发布前治理审查门仍需接入 PackageLock diff、Policy、governed context、Governance Audit Report 和 finding drilldown。
+- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
+- Report hash 仍需外部锚定或 remote append-only provider。
+- Remote provider 仍需补齐。
+
 ## 最新更新：Promoted Context Governance
 
 更新时间：2026-06-14 17:45:00 +08:00
@@ -18,7 +39,7 @@
 剩余缺口更新：
 
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
-- Governance Audit Report 仍需 report detail 页面和 finding drilldown。
+- Governance Audit Report detail 和 finding drilldown 已完成；后续需接入发布前治理审查门和外部锚定。
 - Contract Editor 发布前审查仍需接入 governed context 和 audit report。
 - Remote provider 仍需补齐。
 
@@ -38,7 +59,7 @@
 
 剩余缺口更新：
 
-- Governance / Audit 仍需 report detail 页面和 finding drilldown。
+- Governance / Audit 已具备 report detail 页面和 finding drilldown；后续需接入发布前治理审查门和 report hash 外部锚定。
 - Audit report 仍需 remote append-only provider 或外部锚定能力。
 - Contract Editor 发布前审查仍需接入 Governance Audit Report。
 - Promoted context 已接入规则库和团队偏好库的结构化审批晋升流程，后续需要与发布前审查和详情跳转联动。

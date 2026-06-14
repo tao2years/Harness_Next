@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { compilePackage, startRun } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
-import { buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
+import { buildGovernanceAuditReportDetail, buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
 import { createWorkbenchServer } from '../src/workbench/server.mjs';
 
 test('workbench snapshot summarizes registry packages instances and runs from harness facts', async () => {
@@ -181,6 +181,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
     assert.match(app, /id="audit-report-form"/);
+    assert.match(app, /id="audit-report-detail"/);
     assert.match(app, /生成审计报告/);
     assert.match(app, /id="context-lifecycle"/);
     assert.match(app, /id="context-action-form"/);
@@ -190,6 +191,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/contexts\/validate-drift/);
     assert.match(appScript, /api\/contexts\/govern/);
     assert.match(appScript, /api\/audit\/report/);
+    assert.match(appScript, /api\/audit\/report\/detail/);
+    assert.match(appScript, /loadAuditReportDetail/);
+    assert.match(appScript, /data-audit-finding-id/);
     assert.match(appScript, /Governance Audit Report/);
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderContextLifecycle/);
@@ -349,6 +353,18 @@ test('workbench context lifecycle actions distill unload and promote run context
       })
     });
     const auditReport = await auditReportResponse.json();
+    const auditDetailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/audit/report/detail?report_id=${encodeURIComponent(auditReport.report_id)}`
+    );
+    const auditDetail = await auditDetailResponse.json();
+    const driftFinding = auditDetail.findings.find((finding) => finding.reason === 'context_drift_failed');
+    const selectedAuditDetailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/audit/report/detail?report_id=${encodeURIComponent(auditReport.report_id)}&finding_id=${encodeURIComponent(driftFinding.finding_id)}`
+    );
+    const selectedAuditDetail = await selectedAuditDetailResponse.json();
+    const invalidAuditDetailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/audit/report/detail?report_id=${encodeURIComponent(auditReport.report_id)}&finding_index=-1`
+    );
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-context.md'), 'utf8');
     const governedMarkdown = await readFile(join(root, '.harness', 'rules', 'preference', 'design-context.md'), 'utf8');
@@ -362,6 +378,9 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(governResponse.status, 200);
     assert.equal(failDriftResponse.status, 200);
     assert.equal(auditReportResponse.status, 200);
+    assert.equal(auditDetailResponse.status, 200);
+    assert.equal(selectedAuditDetailResponse.status, 200);
+    assert.equal(invalidAuditDetailResponse.status, 400);
     assert.equal(distilled.status, 'distilled');
     assert.equal(unloaded.status, 'unloaded');
     assert.equal(promoted.status, 'promoted');
@@ -373,6 +392,12 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(auditReport.status, 'fail');
     assert.equal(auditReport.coverage.context_drift_failure_count, 4);
     assert.equal(auditReport.coverage.context_governance_approved_count, 1);
+    assert.equal(auditDetail.report.report_id, auditReport.report_id);
+    assert.match(driftFinding.finding_id, /^gaf-[a-f0-9]{16}$/);
+    assert.equal(driftFinding.refs.drift_failure_count, 4);
+    assert.equal(selectedAuditDetail.selected_finding.finding_id, driftFinding.finding_id);
+    assert.equal(selectedAuditDetail.related_run.run_id, 'run-workbench-context-actions');
+    assert.equal(selectedAuditDetail.related.context.drift_failures.length, 4);
     assert.equal(snapshot.governance.audit.latest_report.status, 'fail');
     assert.equal(snapshot.governance.audit.latest_report.coverage.context_drift_failure_count, 4);
     assert.equal(failDrift.failures.some((failure) => failure.surface === 'promoted_target'), true);
@@ -479,10 +504,21 @@ test('workbench governance audit surfaces instance policy violation evidence', a
   const snapshot = await buildWorkbenchSnapshot({ root });
   const violation = snapshot.governance.audit.policy_violations[0];
   const reportJson = JSON.parse(await readFile(report.report_path, 'utf8'));
+  const policyFinding = reportJson.findings.find((finding) => finding.subject === 'policy_violation');
+  const reportDetail = await buildGovernanceAuditReportDetail({
+    root,
+    reportId: report.report_id,
+    findingId: policyFinding.finding_id
+  });
 
   assert.equal(report.status, 'fail');
   assert.equal(report.coverage.policy_violation_count, 1);
-  assert.equal(reportJson.findings.some((finding) => finding.subject === 'policy_violation'), true);
+  assert.equal(Boolean(policyFinding), true);
+  assert.match(policyFinding.finding_id, /^gaf-[a-f0-9]{16}$/);
+  assert.equal(policyFinding.refs.evidence_id, violation.evidence_id);
+  assert.equal(reportDetail.selected_finding.finding_id, policyFinding.finding_id);
+  assert.equal(reportDetail.related.evidence[0].evidence_id, violation.evidence_id);
+  assert.equal(reportDetail.related.policy_violations[0].target_path, 'docs/readme.md');
   assert.equal(snapshot.governance.audit.coverage.policy_violation_count, 1);
   assert.equal(snapshot.governance.audit.latest_report.status, 'fail');
   assert.equal(violation.run_id, 'run-policy-violation');

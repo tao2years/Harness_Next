@@ -1,5 +1,23 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Governance Audit Report Detail 与 Finding Drilldown
+
+更新时间：2026-06-14
+
+Governance Audit Report 已从摘要卡片推进到可复核详情层：
+
+- Runtime findings 现在包含 `finding_id`。
+- Runtime findings 现在包含 typed `refs`，可指向 evidence、context、recovery、event log、anchor、target path、adapter 和 operation。
+- Workbench model 提供 `buildGovernanceAuditReportDetail()`。
+- Workbench API 提供 `/api/audit/report/detail`。
+- Workbench 新增 `审计报告详情` 面板。
+- 生成报告后自动加载详情。
+- 报告卡片可点击加载详情。
+- finding 可点击或按 Enter 进入 drilldown。
+- drilldown 展示 selected finding、refs、关联 Run、Evidence、Context、Recovery、Policy Violation 或 Registry 事实。
+
+当前仍待深化：Contract Editor 发布前治理审查门、Context 与 Evidence / Trace / Recovery 详情联动、report hash 外部锚定、remote append-only audit provider。
+
 ## 最新记忆：Promoted Context Governance
 
 更新时间：2026-06-14
@@ -17,7 +35,7 @@ Promoted context 已接入结构化治理评审：
 - Workbench snapshot 暴露 context governance 状态、reviewer、target kind、target path 和事件。
 - Governance Audit Report 覆盖 context governance approved / rejected / unreviewed。
 
-当前仍待深化：Governance Audit Report finding drilldown、governed context 与 Evidence / Trace / Recovery 详情联动、Contract Editor 发布前审查接入 governed context。
+当前仍待深化：Contract Editor 发布前审查接入 governed context 和 Governance Audit Report drilldown、governed context 与 Evidence / Trace / Recovery 详情联动。
 
 ## 最新记忆：Governance Audit Report
 
@@ -34,7 +52,7 @@ Governance / Audit 已从 Workbench 快照摘要推进到 Runtime 可持久化�
 - 报告覆盖 registry event ledger、audit anchor、package policy snapshot、Instance scope、Run event ledger、Evidence、Trace、Recovery、Approval、Context drift 和 policy violation。
 - 报告输出 `findings[]`、`coverage` 和 `pass / warn / fail` 状态。
 
-当前仍待深化：report detail 页面、finding drilldown、report hash 外部锚定、remote append-only audit provider、Contract Editor 发布前审查联动。
+当前仍待深化：report hash 外部锚定、remote append-only audit provider、Contract Editor 发布前审查联动。
 
 ## 最新记忆：Context Drift Validation
 

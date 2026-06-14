@@ -612,7 +612,7 @@ export async function generateGovernanceAuditReport({
   for (const id of runIds) {
     runs.push(await collectRunAuditReport({ root, runId: id }));
   }
-  const findings = summarizeAuditFindings({ registry, runs });
+  const findings = assignAuditFindingIds(summarizeAuditFindings({ registry, runs }));
   const generatedAt = new Date().toISOString();
   const body = {
     schema_version: 1,
@@ -4669,7 +4669,11 @@ function summarizeAuditFindings({ registry, runs }) {
       severity: 'critical',
       subject: 'registry.event_log',
       reason: 'registry_event_log_invalid',
-      detail: registry.event_log.failures[0]?.message ?? 'Registry event log validation failed'
+      detail: registry.event_log.failures[0]?.message ?? 'Registry event log validation failed',
+      refs: {
+        event_log_path: registry.event_log.path ?? null,
+        head_event_hash: registry.event_log.head_event_hash ?? null
+      }
     });
   }
   if (registry.event_log.event_count > 0 && (registry.latest_anchor?.event_count ?? 0) < registry.event_log.event_count) {
@@ -4677,7 +4681,12 @@ function summarizeAuditFindings({ registry, runs }) {
       severity: 'warning',
       subject: 'registry.audit_anchor',
       reason: 'registry_anchor_lag',
-      detail: `anchored ${registry.latest_anchor?.event_count ?? 0} of ${registry.event_log.event_count} registry events`
+      detail: `anchored ${registry.latest_anchor?.event_count ?? 0} of ${registry.event_log.event_count} registry events`,
+      refs: {
+        anchor_id: registry.latest_anchor?.anchor_id ?? null,
+        anchored_event_count: registry.latest_anchor?.event_count ?? 0,
+        registry_event_count: registry.event_log.event_count
+      }
     });
   }
   for (const run of runs) {
@@ -4687,7 +4696,11 @@ function summarizeAuditFindings({ registry, runs }) {
         run_id: run.run_id,
         subject: 'run.event_log',
         reason: 'run_event_log_invalid',
-        detail: run.event_log.failures[0]?.message ?? 'Run event log validation failed'
+        detail: run.event_log.failures[0]?.message ?? 'Run event log validation failed',
+        refs: {
+          event_log_path: run.event_log.path,
+          head_event_hash: run.event_log.head_event_hash ?? null
+        }
       });
     }
     if (run.status === 'blocked') {
@@ -4696,7 +4709,10 @@ function summarizeAuditFindings({ registry, runs }) {
         run_id: run.run_id,
         subject: 'run.state',
         reason: 'run_blocked',
-        detail: run.blocked_reason ?? 'Run is blocked'
+        detail: run.blocked_reason ?? 'Run is blocked',
+        refs: {
+          run_id: run.run_id
+        }
       });
     }
     for (const violation of run.policy_violations) {
@@ -4705,7 +4721,14 @@ function summarizeAuditFindings({ registry, runs }) {
         run_id: run.run_id,
         subject: 'policy_violation',
         reason: violation.reason ?? violation.violations[0]?.reason ?? 'policy_violation',
-        detail: violation.target_path ?? violation.subject ?? violation.evidence_id
+        detail: violation.target_path ?? violation.subject ?? violation.evidence_id,
+        refs: {
+          evidence_id: violation.evidence_id,
+          target_path: violation.target_path ?? null,
+          capability: violation.capability ?? null,
+          adapter_id: violation.adapter_id ?? null,
+          operation: violation.operation ?? null
+        }
       });
     }
     if (run.context.drift_status === 'fail') {
@@ -4714,7 +4737,11 @@ function summarizeAuditFindings({ registry, runs }) {
         run_id: run.run_id,
         subject: 'context.drift',
         reason: 'context_drift_failed',
-        detail: `${run.context.drift_failure_count} context drift failures`
+        detail: `${run.context.drift_failure_count} context drift failures`,
+        refs: {
+          context_ids: [...new Set((run.context.drift_failures ?? []).map((failure) => failure.context_id).filter(Boolean))],
+          drift_failure_count: run.context.drift_failure_count
+        }
       });
     }
     for (const contextId of run.context.unreviewed_promoted_contexts ?? []) {
@@ -4723,7 +4750,10 @@ function summarizeAuditFindings({ registry, runs }) {
         run_id: run.run_id,
         subject: 'context.governance',
         reason: 'promoted_context_unreviewed',
-        detail: contextId
+        detail: contextId,
+        refs: {
+          context_id: contextId
+        }
       });
     }
     for (const governance of run.context.governance ?? []) {
@@ -4733,7 +4763,12 @@ function summarizeAuditFindings({ registry, runs }) {
           run_id: run.run_id,
           subject: 'context.governance',
           reason: 'promoted_context_rejected',
-          detail: governance.context_id
+          detail: governance.context_id,
+          refs: {
+            review_id: governance.review_id ?? null,
+            context_id: governance.context_id,
+            target_kind: governance.target_kind ?? null
+          }
         });
       }
     }
@@ -4743,11 +4778,21 @@ function summarizeAuditFindings({ registry, runs }) {
         run_id: run.run_id,
         subject: 'recovery.approval',
         reason: 'recovery_approval_pending',
-        detail: run.recovery.plan.recovery_id
+        detail: run.recovery.plan.recovery_id,
+        refs: {
+          recovery_id: run.recovery.plan.recovery_id
+        }
       });
     }
   }
   return findings;
+}
+
+function assignAuditFindingIds(findings) {
+  return findings.map((finding, index) => ({
+    finding_id: `gaf-${sha256Hex({ ...finding, index }).slice(0, 16)}`,
+    ...finding
+  }));
 }
 
 function summarizeAuditReportCoverage({ registry, instances, runs, findings }) {
