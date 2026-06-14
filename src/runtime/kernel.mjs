@@ -428,11 +428,25 @@ const BUILTIN_TEMPLATES = [
   {
     schema_version: 1,
     template_id: 'frontend-feature-delivery',
+    template_version: '1.0.0',
     name: 'Frontend Feature Delivery',
     description: '需求、设计、实现、验证和评审提交的前端功能交付流程模板。',
     category: 'software-delivery',
     tags: ['frontend', 'feature', 'sdlc'],
     source: 'builtin',
+    parameter_schema: {
+      schema_version: 1,
+      fields: [
+        { name: 'test_command', type: 'string', required: false, default: 'npm test', description: 'Command evidence subject for implementation validation.' },
+        { name: 'trace_provider', type: 'string', required: false, default: 'ccrt', description: 'Trace provider recorded on the compiled package.' },
+        { name: 'trace_required', type: 'boolean', required: false, default: false, description: 'Whether runtime trace evidence is mandatory.' }
+      ]
+    },
+    parameter_defaults: {
+      test_command: 'npm test',
+      trace_provider: 'ccrt',
+      trace_required: false
+    },
     spec: {
       schema_version: 1,
       package_id: 'frontend-feature-delivery',
@@ -452,7 +466,7 @@ const BUILTIN_TEMPLATES = [
       gates: [
         { gate_id: 'requirement-spec', required_evidence: [{ kind: 'file_artifact', subject: 'spec.md' }] },
         { gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
-        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] },
+        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: '{{test_command}}' }] },
         { gate_id: 'review-result', required_evidence: [{ kind: 'file_artifact', subject: 'review.md' }] }
       ],
       capability_bindings: [
@@ -463,7 +477,7 @@ const BUILTIN_TEMPLATES = [
           { capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }
         ]
       },
-      trace: { provider: 'ccrt', required: false },
+      trace: { provider: '{{trace_provider}}', required: '{{trace_required}}' },
       context: { items: [] },
       evolution: { candidate_types: ['pattern', 'pitfall', 'template_improvement'] },
       dependencies: []
@@ -472,11 +486,17 @@ const BUILTIN_TEMPLATES = [
   {
     schema_version: 1,
     template_id: 'refactor-standard',
+    template_version: '1.0.0',
     name: 'Refactor Standard',
     description: '面向重构任务的设计、实现、测试和审计交付模板。',
     category: 'refactor',
     tags: ['refactor', 'test', 'governance'],
     source: 'builtin',
+    parameter_schema: {
+      schema_version: 1,
+      fields: []
+    },
+    parameter_defaults: {},
     spec: defaultSpec()
   }
 ];
@@ -509,6 +529,9 @@ export async function createTemplate({
   description = '',
   category = 'custom',
   tags = [],
+  templateVersion = '1.0.0',
+  parameterSchema = null,
+  parameterDefaults = {},
   spec,
   actor = 'cli'
 }) {
@@ -525,6 +548,9 @@ export async function createTemplate({
     description: description ?? '',
     category: stringOrDefault(category, 'custom'),
     tags: normalizeStringList(tags),
+    template_version: stringOrDefault(templateVersion, '1.0.0'),
+    parameter_schema: normalizeTemplateParameterSchema(parameterSchema),
+    parameter_defaults: normalizeTemplateParameterDefaults(parameterDefaults),
     source: 'workspace',
     spec: compiled.spec_snapshot,
     validation: {
@@ -562,6 +588,7 @@ export async function instantiateTemplate({
   version = '1.0.0',
   title = null,
   intent = null,
+  parameters = {},
   actor = 'cli'
 }) {
   await initWorkspace({ root });
@@ -576,15 +603,19 @@ export async function instantiateTemplate({
   if (await fileExists(changeDir)) {
     throw new Error(`Change workspace already exists: ${safeChangeId}`);
   }
+  const resolvedParameters = resolveTemplateParameters(template, parameters);
+  const parameterizedSpec = applyTemplateParameters(structuredClone(template.spec), resolvedParameters.values);
   const spec = {
-    ...structuredClone(template.spec),
+    ...parameterizedSpec,
     package_id: safePackageId,
     version: safeVersion,
     metadata: {
-      ...(template.spec.metadata ?? {}),
+      ...(parameterizedSpec.metadata ?? {}),
       generated_by: 'template-instantiation',
       template_id: template.template_id,
-      template_hash: template.template_hash ?? sha256Hex(template)
+      template_version: template.template_version ?? '1.0.0',
+      template_hash: template.template_hash ?? sha256Hex(template),
+      template_parameters_hash: resolvedParameters.parameter_hash
     }
   };
   const compiled = await compilePackage({ root, spec });
@@ -602,18 +633,20 @@ export async function instantiateTemplate({
     version: safeVersion,
     template_ref: {
       template_id: template.template_id,
+      template_version: template.template_version ?? '1.0.0',
       template_hash: template.template_hash ?? null,
-      source: template.source ?? 'workspace'
+      source: template.source ?? 'workspace',
+      parameter_hash: resolvedParameters.parameter_hash
     },
     status: 'draft',
     created_by: actor,
     created_at: now,
     updated_at: now
   });
-  await writeTextFile(join(changeDir, 'spec.md'), templateMarkdown({ title: changeTitle, heading: '需求规格', intent: changeIntent, template }));
-  await writeTextFile(join(changeDir, 'design.md'), templateMarkdown({ title: `${changeTitle} 设计`, heading: '设计方案', intent: changeIntent, template }));
-  await writeTextFile(join(changeDir, 'test.md'), templateMarkdown({ title: `${changeTitle} 测试`, heading: '测试方案', intent: '按模板 evidence gate 验收每个阶段产物。', template }));
-  await writeTextFile(join(changeDir, 'proposal.md'), templateMarkdown({ title: `${changeTitle} 变更提案`, heading: '变更提案', intent: `Package: ${safePackageId}@${safeVersion}`, template }));
+  await writeTextFile(join(changeDir, 'spec.md'), templateMarkdown({ title: changeTitle, heading: '需求规格', intent: changeIntent, template, resolvedParameters }));
+  await writeTextFile(join(changeDir, 'design.md'), templateMarkdown({ title: `${changeTitle} 设计`, heading: '设计方案', intent: changeIntent, template, resolvedParameters }));
+  await writeTextFile(join(changeDir, 'test.md'), templateMarkdown({ title: `${changeTitle} 测试`, heading: '测试方案', intent: '按模板 evidence gate 验收每个阶段产物。', template, resolvedParameters }));
+  await writeTextFile(join(changeDir, 'proposal.md'), templateMarkdown({ title: `${changeTitle} 变更提案`, heading: '变更提案', intent: `Package: ${safePackageId}@${safeVersion}`, template, resolvedParameters }));
   await writeTextFile(join(changeDir, 'tasks.md'), templateTasksMarkdown(compiled.lock));
   await writeJsonFile(join(changeDir, 'package.spec.json'), spec);
   await writeJsonFile(join(changeDir, 'contract.preview.json'), preview);
@@ -626,9 +659,12 @@ export async function instantiateTemplate({
     template_hash: template.template_hash ?? null,
     template_ref: {
       template_id: template.template_id,
+      template_version: template.template_version ?? '1.0.0',
       template_hash: template.template_hash ?? null,
-      source: template.source ?? 'workspace'
+      source: template.source ?? 'workspace',
+      parameter_hash: resolvedParameters.parameter_hash
     },
+    parameters: resolvedParameters,
     package_id: safePackageId,
     version: safeVersion,
     package_ref: {
@@ -647,6 +683,8 @@ export async function instantiateTemplate({
     status: 'template_instantiated',
     change_id: safeChangeId,
     template_id: template.template_id,
+    template_version: template.template_version ?? '1.0.0',
+    parameter_hash: resolvedParameters.parameter_hash,
     package_id: safePackageId,
     version: safeVersion,
     package_hash: compiled.packageHash,
@@ -4650,15 +4688,29 @@ function materializeTemplateRecord(template) {
 
 function summarizeTemplateRecord(template, source = template.source ?? 'workspace') {
   const record = materializeTemplateRecord({ ...template, source });
+  const parameterSchema = normalizeTemplateParameterSchema(record.parameter_schema);
+  const parameters = parameterSchema.fields.map((field) => ({
+    name: field.name,
+    type: field.type,
+    required: field.required,
+    default: Object.prototype.hasOwnProperty.call(field, 'default') ? field.default : record.parameter_defaults?.[field.name] ?? null,
+    description: field.description ?? ''
+  }));
   return {
     schema_version: record.schema_version ?? 1,
     template_id: record.template_id,
+    template_version: record.template_version ?? '1.0.0',
     template_hash: record.template_hash,
     name: record.name,
     description: record.description ?? '',
     category: record.category ?? 'custom',
     tags: record.tags ?? [],
     source,
+    parameter_schema: parameterSchema,
+    parameter_defaults: normalizeTemplateParameterDefaults(record.parameter_defaults),
+    parameter_count: parameters.length,
+    required_parameter_count: parameters.filter((field) => field.required).length,
+    parameters,
     validation: record.validation,
     spec: {
       package_id: record.spec?.package_id ?? null,
@@ -4670,6 +4722,182 @@ function summarizeTemplateRecord(template, source = template.source ?? 'workspac
     },
     updated_at: record.updated_at ?? record.created_at ?? null
   };
+}
+
+function normalizeTemplateParameterSchema(value) {
+  if (value == null) {
+    return { schema_version: 1, fields: [] };
+  }
+  if (Array.isArray(value)) {
+    return normalizeTemplateParameterSchema({ schema_version: 1, fields: value });
+  }
+  if (!isPlainObject(value)) {
+    throw new Error('Template parameter schema must be an object or field array');
+  }
+  const fields = Array.isArray(value.fields) ? value.fields : [];
+  const names = new Set();
+  return {
+    schema_version: value.schema_version ?? 1,
+    fields: fields.map((field) => {
+      if (!isPlainObject(field)) {
+        throw new Error('Template parameter field must be an object');
+      }
+      const name = normalizeTemplateParameterName(field.name);
+      if (names.has(name)) {
+        throw new Error(`Duplicate template parameter: ${name}`);
+      }
+      names.add(name);
+      const type = normalizeTemplateParameterType(field.type);
+      return {
+        name,
+        type,
+        required: Boolean(field.required),
+        ...(Object.prototype.hasOwnProperty.call(field, 'default') ? { default: validateTemplateParameterValue(name, type, field.default) } : {}),
+        ...(field.description ? { description: String(field.description) } : {}),
+        ...(Array.isArray(field.enum) ? { enum: field.enum.map((item) => validateTemplateParameterValue(name, type, item)) } : {})
+      };
+    })
+  };
+}
+
+function normalizeTemplateParameterDefaults(value) {
+  if (value == null) {
+    return {};
+  }
+  if (!isPlainObject(value)) {
+    throw new Error('Template parameter defaults must be an object');
+  }
+  const normalized = {};
+  for (const [key, rawValue] of Object.entries(value)) {
+    normalized[normalizeTemplateParameterName(key)] = rawValue;
+  }
+  return normalized;
+}
+
+function resolveTemplateParameters(template, providedParameters = {}) {
+  const schema = normalizeTemplateParameterSchema(template.parameter_schema);
+  const defaults = normalizeTemplateParameterDefaults(template.parameter_defaults);
+  const provided = normalizeTemplateParameterDefaults(providedParameters);
+  const values = {};
+  for (const field of schema.fields) {
+    if (Object.prototype.hasOwnProperty.call(field, 'default')) {
+      values[field.name] = field.default;
+    }
+  }
+  Object.assign(values, defaults, provided);
+  for (const field of schema.fields) {
+    if (field.required && !Object.prototype.hasOwnProperty.call(values, field.name)) {
+      throw new Error(`Missing required template parameter: ${field.name}`);
+    }
+    if (Object.prototype.hasOwnProperty.call(values, field.name)) {
+      values[field.name] = validateTemplateParameterValue(field.name, field.type, values[field.name]);
+      if (field.enum && !field.enum.some((item) => JSON.stringify(item) === JSON.stringify(values[field.name]))) {
+        throw new Error(`Invalid enum value for template parameter ${field.name}`);
+      }
+    }
+  }
+  for (const [name, value] of Object.entries(values)) {
+    normalizeTemplateParameterName(name);
+    if (!schema.fields.some((field) => field.name === name)) {
+      values[name] = value;
+    }
+  }
+  const parameterHash = sha256Hex({
+    template_id: template.template_id,
+    template_version: template.template_version ?? '1.0.0',
+    values
+  });
+  return {
+    schema_version: 1,
+    parameter_schema: schema,
+    defaults,
+    provided,
+    values,
+    parameter_hash: parameterHash
+  };
+}
+
+function applyTemplateParameters(value, parameters) {
+  if (typeof value === 'string') {
+    const exact = value.match(/^\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/);
+    if (exact && Object.prototype.hasOwnProperty.call(parameters, exact[1])) {
+      return parameters[exact[1]];
+    }
+    return value.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (match, name) => {
+      if (!Object.prototype.hasOwnProperty.call(parameters, name)) {
+        return match;
+      }
+      const parameterValue = parameters[name];
+      return typeof parameterValue === 'string' ? parameterValue : JSON.stringify(parameterValue);
+    });
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => applyTemplateParameters(item, parameters));
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, applyTemplateParameters(item, parameters)])
+    );
+  }
+  return value;
+}
+
+function normalizeTemplateParameterName(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+    throw new Error(`Invalid template parameter name: ${value}`);
+  }
+  return value;
+}
+
+function normalizeTemplateParameterType(value) {
+  const type = stringOrDefault(value, 'string');
+  if (!['string', 'number', 'integer', 'boolean', 'array', 'object', 'json'].includes(type)) {
+    throw new Error(`Invalid template parameter type: ${type}`);
+  }
+  return type;
+}
+
+function validateTemplateParameterValue(name, type, value) {
+  if (value == null) {
+    return value;
+  }
+  if (type === 'string') {
+    if (typeof value !== 'string') {
+      throw new Error(`Template parameter ${name} must be a string`);
+    }
+    return value;
+  }
+  if (type === 'number') {
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      throw new Error(`Template parameter ${name} must be a number`);
+    }
+    return value;
+  }
+  if (type === 'integer') {
+    if (!Number.isInteger(value)) {
+      throw new Error(`Template parameter ${name} must be an integer`);
+    }
+    return value;
+  }
+  if (type === 'boolean') {
+    if (typeof value !== 'boolean') {
+      throw new Error(`Template parameter ${name} must be a boolean`);
+    }
+    return value;
+  }
+  if (type === 'array') {
+    if (!Array.isArray(value)) {
+      throw new Error(`Template parameter ${name} must be an array`);
+    }
+    return value;
+  }
+  if (type === 'object') {
+    if (!isPlainObject(value)) {
+      throw new Error(`Template parameter ${name} must be an object`);
+    }
+    return value;
+  }
+  return value;
 }
 
 function summarizeTemplateSpecValidation(spec) {
@@ -4717,7 +4945,11 @@ function buildTemplateContractPreview(packageLock, generatedAt) {
   };
 }
 
-function templateMarkdown({ title, heading, intent, template }) {
+function templateMarkdown({ title, heading, intent, template, resolvedParameters = null }) {
+  const parameterLines = Object.entries(resolvedParameters?.values ?? {}).map(([name, value]) => {
+    const rendered = typeof value === 'string' ? value : JSON.stringify(value);
+    return `- ${name}: ${rendered}`;
+  });
   return [
     `# ${title}`,
     '',
@@ -4726,13 +4958,22 @@ function templateMarkdown({ title, heading, intent, template }) {
     '',
     '## 模板来源',
     `- Template: ${template.template_id}`,
+    `- Template Version: ${template.template_version ?? '1.0.0'}`,
     `- Name: ${template.name}`,
     `- Category: ${template.category ?? 'custom'}`,
+    `- Parameter Hash: ${resolvedParameters?.parameter_hash ?? 'none'}`,
+    '',
+    '## 模板参数',
+    ...(parameterLines.length > 0 ? parameterLines : ['- none']),
     '',
     '## 控制链路',
     'Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution',
     ''
   ].join('\n');
+}
+
+function isPlainObject(value) {
+  return value && typeof value === 'object' && value.constructor === Object;
 }
 
 function templateTasksMarkdown(packageLock) {

@@ -221,6 +221,8 @@ test('parseCliArgs dispatches supported harness commands', () => {
     'D:/repo',
     '--template-id',
     'frontend-feature-delivery',
+    '--template-version',
+    '1.0.0',
     '--change-id',
     'us-001-template-flow',
     '--package-id',
@@ -230,17 +232,21 @@ test('parseCliArgs dispatches supported harness commands', () => {
     '--title',
     'Template flow',
     '--intent',
-    'instantiate template'
+    'instantiate template',
+    '--parameter-json',
+    '{"test_command":"pnpm test"}'
   ]), {
     command: 'template',
     subcommand: 'instantiate',
     root: 'D:/repo',
     templateId: 'frontend-feature-delivery',
+    templateVersion: '1.0.0',
     changeId: 'us-001-template-flow',
     packageId: 'template-feature-flow',
     version: '1.0.0',
     title: 'Template flow',
-    intent: 'instantiate template'
+    intent: 'instantiate template',
+    parameterJson: '{"test_command":"pnpm test"}'
   });
   assert.deepEqual(parseCliArgs([
     'instance',

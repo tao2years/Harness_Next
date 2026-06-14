@@ -1,5 +1,29 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Template Parameters 与模板版本化
+
+更新时间：2026-06-14 21:35:56 +08:00
+
+本轮已经关闭模板中心的首个关键产品缺口：模板不再只是固定 Package Spec，而是可以携带版本、参数 schema、默认值和实例化参数。
+
+已完成：
+
+- Runtime 已支持模板版本。
+- Runtime 已支持参数 schema/defaults。
+- Runtime 已支持实例化参数校验和占位符替换。
+- Runtime 已把参数 hash 写入 Package Spec metadata、change template_ref 和 template.instantiation 记录。
+- CLI 已支持模板参数文件、参数 JSON、参数 schema 文件和模板版本。
+- Workbench 已支持参数化模板创建和参数化实例化。
+- Workbench snapshot 已暴露模板参数摘要、change 参数 hash 和实例化参数值。
+
+剩余缺口更新：
+
+- 模板中心仍缺模板发布通道、模板 channel、模板回滚和组织级治理。
+- 参数 UI 仍缺 schema 驱动的自动控件与强校验提示。
+- 模板质量评分、复用统计和 Evolution 回灌仍未完成。
+- Template -> Change -> Package -> Instance 之间仍需更高层的统一编排，避免用户理解底层文件边界。
+- Secret 类型参数需要脱敏和 Secret Provider 引用式传参，不能沿用普通参数持久化方式。
+
 ## 最新更新：Instance Wizard
 
 更新时间：2026-06-14 21:18:42 +08:00

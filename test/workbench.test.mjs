@@ -173,8 +173,14 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="templates"/);
     assert.match(app, /id="instance-wizard-form"/);
+    assert.match(app, /name="parameters_json"/);
+    assert.match(app, /name="parameter_schema_json"/);
+    assert.match(app, /name="parameter_defaults_json"/);
+    assert.match(app, /name="template_version"/);
     assert.match(appScript, /api\/templates\/create/);
     assert.match(appScript, /api\/templates\/instantiate/);
+    assert.match(appScript, /parseJsonObjectTextarea/);
+    assert.match(appScript, /Template v/);
     assert.match(appScript, /api\/instances\/wizard/);
     assert.match(appScript, /renderTemplates/);
     assert.match(app, /发布 Package/);
@@ -826,7 +832,7 @@ test('workbench template center creates templates and instantiates change worksp
       transitions: [{ from: 'design', to: 'implementation', condition: 'design-doc.pass' }],
       gates: [
         { gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
-        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }
+        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: '{{test_command}}' }] }
       ],
       capability_bindings: [
         { capability_id: 'bash_command', adapter_id: 'codeagentcli', operation: 'execute', enforceability: 'enforced' }
@@ -841,6 +847,16 @@ test('workbench template center creates templates and instantiates change worksp
         description: 'team template',
         category: 'delivery',
         tags: ['custom', 'governance'],
+        template_version: '1.2.0',
+        parameter_schema: {
+          schema_version: 1,
+          fields: [
+            { name: 'test_command', type: 'string', required: false, default: 'npm test' }
+          ]
+        },
+        parameter_defaults: {
+          test_command: 'npm test'
+        },
         spec: customSpec
       })
     });
@@ -857,6 +873,11 @@ test('workbench template center creates templates and instantiates change worksp
         change_id: 'us-007-template-flow',
         package_id: 'template-feature-flow',
         version: '1.0.0',
+        parameters: {
+          test_command: 'pnpm test',
+          trace_provider: 'ccrt',
+          trace_required: true
+        },
         title: '模板驱动交付',
         intent: '从模板生成完整 Harness Package 变更'
       })
@@ -900,13 +921,20 @@ test('workbench template center creates templates and instantiates change worksp
     const wizardRecord = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'instance.wizard.json'), 'utf8'));
 
     assert.equal(customTemplate.source, 'workspace');
+    assert.equal(customTemplate.template_version, '1.2.0');
+    assert.equal(customTemplate.parameter_count, 1);
     assert.equal(customTemplate.spec.stage_count, 2);
     assert.equal(change.template_ref.template_id, 'frontend-feature-delivery');
+    assert.match(change.template_ref.parameter_hash, /^[a-f0-9]{64}$/);
     assert.equal(change.template_instantiation.status, 'template_instantiated');
     assert.equal(change.contract.stage_count, 4);
     assert.equal(spec.metadata.template_id, 'frontend-feature-delivery');
+    assert.equal(spec.gates.find((gate) => gate.gate_id === 'tests').required_evidence[0].subject, 'pnpm test');
+    assert.equal(spec.trace.provider, 'ccrt');
+    assert.equal(spec.trace.required, true);
     assert.equal(preview.runtime_plan.stages.length, 4);
     assert.equal(instantiation.template_ref.source, 'builtin');
+    assert.equal(instantiation.parameters.values.test_command, 'pnpm test');
     assert.equal(instantiation.package_ref.package_id, 'template-feature-flow');
     assert.equal(instance.wizard.status, 'instance_wizard_completed');
     assert.equal(instance.source_ref.change_id, 'us-007-template-flow');

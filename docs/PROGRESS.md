@@ -1,5 +1,52 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Template Parameters 与模板版本化
+
+更新时间：2026-06-14 21:35:56 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把模板中心从固定蓝图推进为可配置产品模板，使模板能够携带版本、参数 schema、默认值和实例化参数，并把参数解析结果进入 Package Spec、change workspace 和 snapshot 追溯链路。
+
+已完成：
+
+- Runtime 内置模板新增 `template_version`。
+- Runtime 模板记录新增 `parameter_schema` 和 `parameter_defaults`。
+- Runtime `createTemplate()` 支持模板版本、参数 schema 和参数默认值。
+- Runtime `instantiateTemplate()` 支持 `parameters`。
+- Runtime 会校验参数名、类型、必填项和 enum。
+- Runtime 会递归替换 Package Spec 中的 `{{parameter_name}}` 占位符。
+- 完整占位符替换会保留 JSON 原始类型，例如 boolean。
+- 实例化后的 `package.spec.json` 写入 `metadata.template_version` 和 `metadata.template_parameters_hash`。
+- `change.json` 的 `template_ref` 写入 `template_version` 和 `parameter_hash`。
+- `template.instantiation.json` 写入 schema、defaults、provided、values 和 `parameter_hash`。
+- `listTemplates()` 摘要新增 `template_version`、参数数量和参数字段摘要。
+- CLI 新增 `--template-version`、`--parameter-json`、`--parameter-file`、`--parameter-schema-file` 和 `--parameter-defaults-json`。
+- Workbench 模板中心新增模板版本、参数 schema、参数默认值和实例化参数输入区。
+- Workbench snapshot 保留模板参数 hash 和实例化参数记录。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-template-parameters-versioning.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs scripts\harness-next.mjs src\workbench\server.mjs src\workbench\model.mjs
+node --test test\codeagentcli.test.mjs
+node --test test\kernel.test.mjs
+node --test test\workbench.test.mjs
+```
+
+下一步优先级：
+
+1. 模板发布通道：workspace template -> governed template registry/channel。
+2. 参数 schema 驱动的 Workbench 自动表单，而不是手写 JSON。
+3. Package publish / install / wizard 的统一编排。
+4. 模板质量评分、复用统计和 Evolution 回灌。
+5. Contract Editor 图形化编排和策略模板。
+
 ## 最新增量：Instance Wizard
 
 更新时间：2026-06-14 21:18:42 +08:00

@@ -11,6 +11,7 @@ import {
   compilePackage,
   createInstance,
   createInstanceWizard,
+  createTemplate,
   instantiateTemplate,
   startRun,
   statusRun,
@@ -224,6 +225,85 @@ test('instance wizard creates a runnable instance from a template change workspa
   assert.equal(wizardRecord.instance_id, wizard.instanceId);
   assert.equal(changeWizard.instance_id, wizard.instanceId);
   assert.equal(run.runId, 'run-instance-wizard');
+});
+
+test('template instantiation resolves versioned parameters into package specs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-template-parameters-'));
+  const customSpec = {
+    package_id: 'parameterized-flow',
+    version: '0.1.0',
+    entry_stage: 'implementation',
+    stages: [
+      {
+        stage_id: 'implementation',
+        title: 'Implementation',
+        gates: ['tests'],
+        capabilities: ['bash_command']
+      }
+    ],
+    gates: [
+      {
+        gate_id: 'tests',
+        required_evidence: [{ kind: 'command_result', subject: '{{test_command}}' }]
+      }
+    ],
+    capability_bindings: [
+      { capability_id: 'bash_command', adapter_id: 'codeagentcli', operation: 'execute', enforceability: 'enforced' }
+    ],
+    policy: {
+      rules: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }]
+    },
+    trace: { provider: '{{trace_provider}}', required: '{{trace_required}}' }
+  };
+  await createTemplate({
+    root,
+    templateId: 'parameterized-template',
+    templateVersion: '2.1.0',
+    name: 'Parameterized Template',
+    description: 'parameterized delivery template',
+    category: 'delivery',
+    tags: ['parameters'],
+    parameterSchema: {
+      schema_version: 1,
+      fields: [
+        { name: 'test_command', type: 'string', required: true, default: 'npm test' },
+        { name: 'trace_provider', type: 'string', required: false, default: 'manual' },
+        { name: 'trace_required', type: 'boolean', required: false, default: false }
+      ]
+    },
+    parameterDefaults: {
+      test_command: 'npm test',
+      trace_provider: 'manual',
+      trace_required: false
+    },
+    spec: customSpec
+  });
+
+  const instantiated = await instantiateTemplate({
+    root,
+    templateId: 'parameterized-template',
+    changeId: 'us-011-template-parameters',
+    packageId: 'parameterized-package',
+    version: '1.0.0',
+    parameters: {
+      test_command: 'pnpm test',
+      trace_provider: 'ccrt',
+      trace_required: true
+    }
+  });
+  const spec = JSON.parse(await readFile(join(root, '.harness', 'changes', instantiated.change_id, 'package.spec.json'), 'utf8'));
+  const instantiation = JSON.parse(await readFile(join(root, '.harness', 'changes', instantiated.change_id, 'template.instantiation.json'), 'utf8'));
+
+  assert.equal(spec.package_id, 'parameterized-package');
+  assert.equal(spec.gates[0].required_evidence[0].subject, 'pnpm test');
+  assert.equal(spec.trace.provider, 'ccrt');
+  assert.equal(spec.trace.required, true);
+  assert.equal(spec.metadata.template_version, '2.1.0');
+  assert.match(spec.metadata.template_parameters_hash, /^[a-f0-9]{64}$/);
+  assert.equal(instantiation.template_ref.template_version, '2.1.0');
+  assert.equal(instantiation.parameters.values.test_command, 'pnpm test');
+  assert.equal(instantiation.parameters.values.trace_required, true);
+  assert.equal(instantiated.parameter_hash, instantiation.parameters.parameter_hash);
 });
 
 test('startRun writes events, checkpoint and readable status projection', async () => {

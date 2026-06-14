@@ -117,6 +117,9 @@ export function createWorkbenchServer({ root }) {
           description: body.description ?? '',
           category: body.category ?? 'custom',
           tags: normalizeTags(body.tags),
+          templateVersion: body.template_version ?? '1.0.0',
+          parameterSchema: parseOptionalJsonField(body.parameter_schema, body.parameter_schema_json, null),
+          parameterDefaults: parseOptionalJsonField(body.parameter_defaults, body.parameter_defaults_json, {}),
           spec: parsePackageSpec(body),
           actor: body.actor ?? 'workbench'
         }));
@@ -136,6 +139,7 @@ export function createWorkbenchServer({ root }) {
           version: body.version ?? '1.0.0',
           title: body.title ?? null,
           intent: body.intent ?? null,
+          parameters: parseOptionalJsonField(body.parameters, body.parameters_json, {}),
           actor: body.actor ?? 'workbench'
         }));
         return;
@@ -655,15 +659,30 @@ function appHtml() {
           <label>版本<input name="version" value="1.0.0" autocomplete="off"></label>
           <label class="full">标题<input name="title" value="模板驱动交付流程" autocomplete="off" required></label>
           <label class="full">意图<textarea name="intent" rows="3" spellcheck="false">从模板实例化变更工作区，生成可编译、可发布、可治理的 Harness Package。</textarea></label>
+          <label class="full">参数 JSON<textarea name="parameters_json" rows="5" spellcheck="false">{
+  "test_command": "npm test",
+  "trace_provider": "ccrt",
+  "trace_required": false
+}</textarea></label>
           <button class="primary-button" type="submit">实例化模板</button>
           <p id="template-instantiate-status" class="muted full" role="status"></p>
         </form>
         <form id="template-create-form" class="form-grid compact">
           <label>Template ID<input name="template_id" value="custom-delivery-template" autocomplete="off" required></label>
           <label>名称<input name="name" value="Custom Delivery Template" autocomplete="off" required></label>
+          <label>Template Version<input name="template_version" value="1.0.0" autocomplete="off"></label>
           <label>分类<input name="category" value="custom" autocomplete="off"></label>
           <label>标签<input name="tags" value="delivery,governance" autocomplete="off"></label>
           <label class="full">描述<input name="description" value="面向团队实践沉淀的可复用 Harness Package 模板" autocomplete="off"></label>
+          <label class="full">参数 Schema JSON<textarea name="parameter_schema_json" rows="6" spellcheck="false">{
+  "schema_version": 1,
+  "fields": [
+    { "name": "test_command", "type": "string", "required": false, "default": "npm test" }
+  ]
+}</textarea></label>
+          <label class="full">参数默认值 JSON<textarea name="parameter_defaults_json" rows="4" spellcheck="false">{
+  "test_command": "npm test"
+}</textarea></label>
           <label class="full">Spec JSON<textarea name="spec_json" rows="8" spellcheck="false" required>{
   "package_id": "custom-delivery-flow",
   "version": "1.0.0",
@@ -2162,7 +2181,11 @@ function renderTemplates(templates) {
     const spec = template.spec ?? {};
     const validation = template.validation ?? {};
     const tags = (template.tags ?? []).map((tag) => '<span class="badge event">' + escapeHtml(tag) + '</span>').join(' ');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(template.template_id) + '</div><div class="muted">' + escapeHtml(template.name ?? '') + '</div></div><span class="badge ' + className(template.source) + '">' + escapeHtml(template.source ?? 'workspace') + '</span></div><div class="muted">' + escapeHtml(template.description ?? '') + '</div><div class="muted">Package ' + escapeHtml(spec.package_id ?? 'none') + '@' + escapeHtml(spec.version ?? 'none') + ' / Entry ' + escapeHtml(spec.entry_stage ?? 'none') + '</div><div class="muted">Stage ' + escapeHtml(spec.stage_count ?? validation.stage_count ?? 0) + ' / Gate ' + escapeHtml(spec.gate_count ?? validation.gate_count ?? 0) + ' / Capability ' + escapeHtml(spec.capability_count ?? validation.capability_count ?? 0) + ' / Hash ' + escapeHtml(shortHash(template.template_hash)) + '</div><div>' + tags + '</div></article>';
+    const parameters = (template.parameters ?? []).slice(0, 6).map((field) => {
+      const required = field.required ? ' required' : '';
+      return '<span class="badge event">' + escapeHtml(field.name) + ':' + escapeHtml(field.type) + required + '</span>';
+    }).join(' ');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(template.template_id) + '</div><div class="muted">' + escapeHtml(template.name ?? '') + '</div></div><span class="badge ' + className(template.source) + '">' + escapeHtml(template.source ?? 'workspace') + '</span></div><div class="muted">' + escapeHtml(template.description ?? '') + '</div><div class="muted">Template v' + escapeHtml(template.template_version ?? '1.0.0') + ' / Parameters ' + escapeHtml(template.parameter_count ?? 0) + ' / Required ' + escapeHtml(template.required_parameter_count ?? 0) + '</div><div class="muted">Package ' + escapeHtml(spec.package_id ?? 'none') + '@' + escapeHtml(spec.version ?? 'none') + ' / Entry ' + escapeHtml(spec.entry_stage ?? 'none') + '</div><div class="muted">Stage ' + escapeHtml(spec.stage_count ?? validation.stage_count ?? 0) + ' / Gate ' + escapeHtml(spec.gate_count ?? validation.gate_count ?? 0) + ' / Capability ' + escapeHtml(spec.capability_count ?? validation.capability_count ?? 0) + ' / Hash ' + escapeHtml(shortHash(template.template_hash)) + '</div><div>' + tags + (tags && parameters ? ' ' : '') + parameters + '</div></article>';
   }).join('');
 }
 
@@ -2823,6 +2846,18 @@ function parseCsv(value) {
   return String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
 }
 
+function parseJsonObjectTextarea(value, fallback = {}) {
+  const text = String(value ?? '').trim();
+  if (!text) {
+    return fallback;
+  }
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('JSON must be an object');
+  }
+  return parsed;
+}
+
 function parseRepoSetRows(value) {
   return String(value ?? '').split(/\\r?\\n/).map((row, index) => {
     const [repo_id, root, branch, role] = row.split('|').map((part) => part.trim());
@@ -3026,6 +3061,12 @@ document.getElementById('template-instantiate-form').addEventListener('submit', 
     title: data.get('title') || undefined,
     intent: data.get('intent') || undefined
   };
+  try {
+    payload.parameters = parseJsonObjectTextarea(data.get('parameters_json'), {});
+  } catch (error) {
+    status.textContent = '参数 JSON 无效: ' + error.message;
+    return;
+  }
   status.textContent = '实例化中';
   const response = await fetch('/api/templates/instantiate', {
     method: 'POST',
@@ -3047,8 +3088,12 @@ document.getElementById('template-create-form').addEventListener('submit', async
   const status = document.getElementById('template-create-status');
   const data = new FormData(event.currentTarget);
   let spec;
+  let parameterSchema;
+  let parameterDefaults;
   try {
     spec = JSON.parse(data.get('spec_json'));
+    parameterSchema = parseJsonObjectTextarea(data.get('parameter_schema_json'), null);
+    parameterDefaults = parseJsonObjectTextarea(data.get('parameter_defaults_json'), {});
   } catch (error) {
     status.textContent = 'JSON 无效: ' + error.message;
     return;
@@ -3056,9 +3101,12 @@ document.getElementById('template-create-form').addEventListener('submit', async
   const payload = {
     template_id: data.get('template_id'),
     name: data.get('name'),
+    template_version: data.get('template_version') || '1.0.0',
     description: data.get('description') || '',
     category: data.get('category') || 'custom',
     tags: (data.get('tags') || '').split(',').map((item) => item.trim()).filter(Boolean),
+    parameter_schema: parameterSchema,
+    parameter_defaults: parameterDefaults,
     spec
   };
   status.textContent = '保存模板中';
@@ -3636,6 +3684,16 @@ function parsePackageSpec(body) {
     return JSON.parse(body.spec_json);
   }
   throw new Error('Package spec is required');
+}
+
+function parseOptionalJsonField(objectValue, stringValue, fallback) {
+  if (objectValue && typeof objectValue === 'object' && !Array.isArray(objectValue)) {
+    return objectValue;
+  }
+  if (typeof stringValue === 'string' && stringValue.trim() !== '') {
+    return JSON.parse(stringValue);
+  }
+  return fallback;
 }
 
 function normalizeTags(value) {

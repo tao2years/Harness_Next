@@ -137,6 +137,9 @@ export function parseCliArgs(argv) {
     } else if (token === '--template-id') {
       parsed.templateId = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--template-version') {
+      parsed.templateVersion = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--change-id') {
       parsed.changeId = requireOptionValue(args, index, token);
       index += 1;
@@ -193,6 +196,18 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--instance-config-file') {
       parsed.instanceConfigFile = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--parameter-json') {
+      parsed.parameterJson = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--parameter-file') {
+      parsed.parameterFile = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--parameter-schema-file') {
+      parsed.parameterSchemaFile = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--parameter-defaults-json') {
+      parsed.parameterDefaultsJson = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--spec-file') {
       parsed.specFile = requireOptionValue(args, index, token);
@@ -358,6 +373,9 @@ export async function runCli(argv = process.argv.slice(2)) {
       description: args.description ?? '',
       category: args.category ?? 'custom',
       tags: args.tags ?? [],
+      templateVersion: args.templateVersion ?? '1.0.0',
+      parameterSchema: await readOptionalJsonFile(args.parameterSchemaFile),
+      parameterDefaults: args.parameterDefaultsJson ? JSON.parse(args.parameterDefaultsJson) : {},
       spec: args.specFile ? JSON.parse(stripByteOrderMark(await readFile(args.specFile, 'utf8'))) : undefined,
       actor: args.actor ?? 'cli'
     });
@@ -371,6 +389,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       version: args.version ?? '1.0.0',
       title: args.title ?? null,
       intent: args.intent ?? null,
+      parameters: await readTemplateParameters(args),
       actor: args.actor ?? 'cli'
     });
   }
@@ -681,6 +700,26 @@ async function readInstanceConfig(args) {
     return JSON.parse(stripByteOrderMark(await readFile(args.instanceConfigFile, 'utf8')));
   }
   return null;
+}
+
+async function readTemplateParameters(args) {
+  if (args.parameterJson && args.parameterFile) {
+    throw new Error('Use only one of --parameter-json or --parameter-file');
+  }
+  if (args.parameterJson) {
+    return JSON.parse(args.parameterJson);
+  }
+  if (args.parameterFile) {
+    return JSON.parse(stripByteOrderMark(await readFile(args.parameterFile, 'utf8')));
+  }
+  return {};
+}
+
+async function readOptionalJsonFile(path) {
+  if (!path) {
+    return null;
+  }
+  return JSON.parse(stripByteOrderMark(await readFile(path, 'utf8')));
 }
 
 function stripByteOrderMark(text) {

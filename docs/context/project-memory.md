@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Template Parameters 与模板版本化
+
+更新时间：2026-06-14
+
+模板中心已经从固定蓝图推进为可配置产品模板：
+
+- 模板记录包含 `template_version`。
+- 模板记录包含 `parameter_schema` 和 `parameter_defaults`。
+- 内置 `frontend-feature-delivery` 支持 `test_command`、`trace_provider` 和 `trace_required`。
+- Runtime `createTemplate()` 支持创建带参数契约的工作区模板。
+- Runtime `instantiateTemplate()` 支持传入 `parameters`。
+- Runtime 会校验参数名、类型、必填项和 enum。
+- Runtime 会递归替换 Package Spec 里的 `{{parameter_name}}`。
+- 完整占位符会保留原始 JSON 类型，因此 `trace.required` 这类 boolean 可以正确落盘。
+- `package.spec.json` 写入 `metadata.template_version` 和 `metadata.template_parameters_hash`。
+- `change.json` 的 `template_ref` 写入 `template_version` 和 `parameter_hash`。
+- `template.instantiation.json` 保存 schema、defaults、provided、values 和参数 hash。
+- CLI 支持 `--template-version`、`--parameter-json`、`--parameter-file`、`--parameter-schema-file` 和 `--parameter-defaults-json`。
+- Workbench 模板中心支持模板版本、参数 schema、参数默认值和实例化参数输入。
+- Workbench snapshot 暴露模板参数摘要、change 的参数 hash 和实例化参数记录。
+
+当前仍待深化：模板发布通道、参数 schema 自动表单、模板质量评分、模板复用统计、Evolution 对模板改进的回灌、Package publish/install/wizard 统一编排。
+
 ## 最新记忆：Instance Wizard
 
 更新时间：2026-06-14

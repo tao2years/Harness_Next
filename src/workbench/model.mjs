@@ -796,8 +796,10 @@ function summarizeChangeTemplateRef(templateRef, instantiation) {
   }
   return {
     template_id: ref.template_id,
+    template_version: ref.template_version ?? null,
     template_hash: ref.template_hash ?? null,
-    source: ref.source ?? null
+    source: ref.source ?? null,
+    parameter_hash: ref.parameter_hash ?? null
   };
 }
 
@@ -817,6 +819,7 @@ function summarizeTemplateInstantiation(instantiation) {
       version: instantiation.version ?? null,
       package_hash: instantiation.package_hash ?? null
     },
+    parameters: instantiation.parameters ?? null,
     package_lock_path: instantiation.package_lock_path ?? null,
     created_by: instantiation.created_by ?? instantiation.instantiated_by ?? null,
     created_at: instantiation.created_at ?? instantiation.instantiated_at ?? null
