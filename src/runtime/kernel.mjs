@@ -1229,6 +1229,68 @@ function renderPromotedContextMarkdown(promotion) {
   ].join('\n');
 }
 
+function resolveGovernedContextTarget(root, targetKind, target, contextId) {
+  if (typeof target === 'string' && target.trim() !== '') {
+    const base = resolve(root);
+    const resolvedTarget = resolve(base, target);
+    const relativePath = relative(base, resolvedTarget);
+    if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+      throw new Error('Governed context target must stay within the harness root');
+    }
+    return resolvedTarget;
+  }
+  const kind = normalizeGovernedContextTargetKind(targetKind);
+  const targets = {
+    preference: join(harnessPath(root), 'rules', 'preference', `${contextId}.md`),
+    design: join(harnessPath(root), 'rules', 'design', `${contextId}.md`),
+    code: join(harnessPath(root), 'rules', 'code', `${contextId}.md`),
+    spec_reference: join(harnessPath(root), 'specs', 'references', `${contextId}.approved.md`)
+  };
+  return targets[kind];
+}
+
+function normalizeGovernedContextTargetKind(targetKind) {
+  const kind = typeof targetKind === 'string' && targetKind.trim() !== '' ? targetKind.trim() : 'preference';
+  if (!['preference', 'design', 'code', 'spec_reference'].includes(kind)) {
+    throw new Error(`Unsupported governed context target kind: ${kind}`);
+  }
+  return kind;
+}
+
+function normalizeGovernedContextDecision(decision) {
+  const normalized = String(decision ?? 'approve').trim().toLowerCase();
+  if (['approve', 'approved', 'accept', 'accepted'].includes(normalized)) {
+    return 'approved';
+  }
+  if (['reject', 'rejected', 'deny', 'denied'].includes(normalized)) {
+    return 'rejected';
+  }
+  throw new Error(`Unsupported governed context decision: ${decision}`);
+}
+
+function renderGovernedContextMarkdown({ review, promotion }) {
+  return [
+    `# Governed Context: ${review.context_id}`,
+    '',
+    `Run: ${review.run_id}`,
+    `Decision: ${review.decision}`,
+    `Reviewer: ${review.reviewer}`,
+    `Reviewed At: ${review.reviewed_at}`,
+    `Source Hash: ${review.source_hash}`,
+    `Promotion Target Hash: ${promotion.target_hash ?? 'unknown'}`,
+    `Governance Target Kind: ${review.target_kind}`,
+    '',
+    '## Reason',
+    '',
+    review.reason || 'Approved for governed reuse.',
+    '',
+    '## Summary',
+    '',
+    promotion.summary,
+    ''
+  ].join('\n');
+}
+
 async function validateContextItemDrift({ root, runDir, item }) {
   const current = await readCurrentContextSource({ root, item });
   const frozen = await readJsonFile(join(runDir, 'context', 'frozen', `${item.context_id}.json`), null);
@@ -1593,6 +1655,95 @@ export async function validateContextDrift({ root, runId, contextId = null, acto
   return {
     ...report,
     report_path: reportPath,
+    event_hash: event.event_hash
+  };
+}
+
+export async function governPromotedContext({
+  root,
+  runId,
+  contextId,
+  decision = 'approve',
+  reviewer = 'reviewer',
+  reason = '',
+  targetKind = 'preference',
+  target = null,
+  actor = 'runtime'
+}) {
+  await initWorkspace({ root });
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const safeContextId = safeIdSegment(contextId, 'context id');
+  await readContextPlanItem(runDir, safeContextId);
+  const promoted = await readJsonFile(join(runDir, 'context', 'promoted', `${safeContextId}.json`), null);
+  if (!promoted) {
+    throw new Error(`Promoted context not found: ${safeContextId}`);
+  }
+  const normalizedDecision = normalizeGovernedContextDecision(decision);
+  const normalizedTargetKind = normalizeGovernedContextTargetKind(targetKind);
+  const latestDrift = await readJsonFile(join(runDir, 'context', 'drift', 'latest.json'), null);
+  const contextDrift = latestDrift?.items?.find((item) => item.context_id === safeContextId) ?? null;
+  const driftStatus = contextDrift?.status ?? latestDrift?.status ?? null;
+  const driftFailureCount = contextDrift?.failures?.length ?? 0;
+  if (normalizedDecision === 'approved' && driftStatus === 'fail') {
+    throw new Error(`Cannot approve drifted promoted context: ${safeContextId}`);
+  }
+  const reviewedAt = new Date().toISOString();
+  const targetPath = normalizedDecision === 'approved'
+    ? resolveGovernedContextTarget(root, normalizedTargetKind, target, safeContextId)
+    : null;
+  const review = {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    context_id: safeContextId,
+    status: normalizedDecision,
+    decision: normalizedDecision,
+    reviewer: String(reviewer ?? 'reviewer'),
+    reason: String(reason ?? ''),
+    target_kind: normalizedTargetKind,
+    target_path: targetPath,
+    promoted_target_path: promoted.target_path,
+    promotion_path: promoted.promotion_path ?? join(runDir, 'context', 'promoted', `${safeContextId}.json`),
+    source_hash: promoted.source_hash ?? null,
+    promoted_target_hash: promoted.target_hash ?? null,
+    drift_status: driftStatus,
+    drift_failure_count: driftFailureCount,
+    reviewed_at: reviewedAt
+  };
+  if (normalizedDecision === 'approved') {
+    const governedMarkdown = renderGovernedContextMarkdown({ review, promotion: promoted });
+    await writeTextFile(targetPath, governedMarkdown);
+    review.target_hash = sha256BytesHex(Buffer.from(governedMarkdown, 'utf8'));
+  }
+  const reviewId = `cgr-${sha256Hex(review).slice(0, 16)}`;
+  const reviewRecord = {
+    ...review,
+    review_id: reviewId
+  };
+  const reviewPath = join(runDir, 'context', 'governance', `${safeContextId}.json`);
+  await writeJsonFile(reviewPath, reviewRecord);
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const event = await appendEvent(join(runDir, 'events.jsonl'), {
+    run_id: resolvedRunId,
+    type: 'context.governed',
+    stage_id: currentStage,
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: normalizedDecision,
+      context_id: safeContextId,
+      review_id: reviewId,
+      review_path: reviewPath,
+      target_kind: normalizedTargetKind,
+      target_path: targetPath,
+      reviewer: reviewRecord.reviewer,
+      drift_status: driftStatus,
+      drift_failure_count: driftFailureCount
+    }
+  });
+  await writeState(runDir);
+  return {
+    ...reviewRecord,
+    review_path: reviewPath,
     event_hash: event.event_hash
   };
 }
@@ -4388,7 +4539,13 @@ async function collectRunAuditReport({ root, runId }) {
   const approvals = await readJsonFilesInDir(join(runDir, 'approvals'));
   const contextPlan = await readJsonFile(join(runDir, 'context', 'plan.json'), null);
   const contextDrift = await readJsonFile(join(runDir, 'context', 'drift', 'latest.json'), null);
+  const contextGovernance = await readJsonFilesInDir(join(runDir, 'context', 'governance'));
   const policyViolations = evidence.filter((record) => record.kind === 'policy_violation');
+  const promotedContextIds = events
+    .filter((event) => event.type === 'context.promoted')
+    .map((event) => event.result?.context_id)
+    .filter(Boolean);
+  const governedContextIds = new Set(contextGovernance.map((record) => record.context_id).filter(Boolean));
   return {
     run_id: runId,
     request: run?.request ?? null,
@@ -4454,7 +4611,24 @@ async function collectRunAuditReport({ root, runId }) {
       item_count: contextPlan?.items?.length ?? 0,
       drift_status: contextDrift?.status ?? null,
       drift_failure_count: contextDrift?.failures?.length ?? 0,
-      drift_failures: contextDrift?.failures ?? []
+      drift_failures: contextDrift?.failures ?? [],
+      promoted_count: promotedContextIds.length,
+      governance_review_count: contextGovernance.length,
+      governance_approved_count: contextGovernance.filter((record) => record.decision === 'approved').length,
+      governance_rejected_count: contextGovernance.filter((record) => record.decision === 'rejected').length,
+      unreviewed_promoted_contexts: [...new Set(promotedContextIds)].filter((id) => !governedContextIds.has(id)),
+      governance: contextGovernance.map((record) => ({
+        review_id: record.review_id,
+        context_id: record.context_id,
+        decision: record.decision,
+        reviewer: record.reviewer,
+        target_kind: record.target_kind,
+        target_path: record.target_path ?? null,
+        target_hash: record.target_hash ?? null,
+        drift_status: record.drift_status ?? null,
+        drift_failure_count: record.drift_failure_count ?? 0,
+        reviewed_at: record.reviewed_at
+      }))
     },
     policy_violations: policyViolations.map((record) => ({
       evidence_id: record.evidence_id,
@@ -4543,6 +4717,26 @@ function summarizeAuditFindings({ registry, runs }) {
         detail: `${run.context.drift_failure_count} context drift failures`
       });
     }
+    for (const contextId of run.context.unreviewed_promoted_contexts ?? []) {
+      findings.push({
+        severity: 'warning',
+        run_id: run.run_id,
+        subject: 'context.governance',
+        reason: 'promoted_context_unreviewed',
+        detail: contextId
+      });
+    }
+    for (const governance of run.context.governance ?? []) {
+      if (governance.decision === 'rejected') {
+        findings.push({
+          severity: 'warning',
+          run_id: run.run_id,
+          subject: 'context.governance',
+          reason: 'promoted_context_rejected',
+          detail: governance.context_id
+        });
+      }
+    }
     if (run.recovery.plan?.required_approval && run.approvals.approved_count === 0) {
       findings.push({
         severity: 'warning',
@@ -4575,6 +4769,10 @@ function summarizeAuditReportCoverage({ registry, instances, runs, findings }) {
     trace_record_count: runs.reduce((sum, run) => sum + run.traces.record_count, 0),
     recovery_plan_count: runs.filter((run) => run.recovery.plan).length,
     context_drift_failure_count: runs.reduce((sum, run) => sum + run.context.drift_failure_count, 0),
+    context_governance_review_count: runs.reduce((sum, run) => sum + run.context.governance_review_count, 0),
+    context_governance_approved_count: runs.reduce((sum, run) => sum + run.context.governance_approved_count, 0),
+    context_governance_rejected_count: runs.reduce((sum, run) => sum + run.context.governance_rejected_count, 0),
+    unreviewed_promoted_context_count: runs.reduce((sum, run) => sum + (run.context.unreviewed_promoted_contexts?.length ?? 0), 0),
     policy_violation_count: runs.reduce((sum, run) => sum + run.policy_violations.length, 0),
     finding_count: findings.length,
     severity_counts: severityCounts

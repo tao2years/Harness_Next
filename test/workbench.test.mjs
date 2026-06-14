@@ -188,6 +188,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/contexts\/unload/);
     assert.match(appScript, /api\/contexts\/promote/);
     assert.match(appScript, /api\/contexts\/validate-drift/);
+    assert.match(appScript, /api\/contexts\/govern/);
     assert.match(appScript, /api\/audit\/report/);
     assert.match(appScript, /Governance Audit Report/);
     assert.match(appScript, /renderGovernanceAudit/);
@@ -316,6 +317,19 @@ test('workbench context lifecycle actions distill unload and promote run context
       })
     });
     const passDrift = await passDriftResponse.json();
+    const governResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/govern`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions',
+        context_id: 'design-context',
+        decision: 'approve',
+        reviewer: 'architect',
+        reason: 'approved for team preference',
+        target_kind: 'preference'
+      })
+    });
+    const governed = await governResponse.json();
     await writeFile(join(root, 'docs', 'design.md'), '# Design\n\nWorkbench context drifted.\n', 'utf8');
     await writeFile(promoted.target_path, '# Drifted promoted context\n', 'utf8');
     const failDriftResponse = await fetch(`http://127.0.0.1:${port}/api/contexts/validate-drift`, {
@@ -337,6 +351,7 @@ test('workbench context lifecycle actions distill unload and promote run context
     const auditReport = await auditReportResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-context.md'), 'utf8');
+    const governedMarkdown = await readFile(join(root, '.harness', 'rules', 'preference', 'design-context.md'), 'utf8');
     const context = snapshot.contexts[0];
     const item = context.items[0];
 
@@ -344,33 +359,44 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(unloadResponse.status, 200);
     assert.equal(promoteResponse.status, 200);
     assert.equal(passDriftResponse.status, 200);
+    assert.equal(governResponse.status, 200);
     assert.equal(failDriftResponse.status, 200);
     assert.equal(auditReportResponse.status, 200);
     assert.equal(distilled.status, 'distilled');
     assert.equal(unloaded.status, 'unloaded');
     assert.equal(promoted.status, 'promoted');
     assert.equal(passDrift.status, 'pass');
+    assert.equal(governed.decision, 'approved');
+    assert.equal(governed.target_kind, 'preference');
+    assert.match(governed.target_hash, /^[a-f0-9]{64}$/);
     assert.equal(failDrift.status, 'fail');
     assert.equal(auditReport.status, 'fail');
     assert.equal(auditReport.coverage.context_drift_failure_count, 4);
+    assert.equal(auditReport.coverage.context_governance_approved_count, 1);
     assert.equal(snapshot.governance.audit.latest_report.status, 'fail');
     assert.equal(snapshot.governance.audit.latest_report.coverage.context_drift_failure_count, 4);
     assert.equal(failDrift.failures.some((failure) => failure.surface === 'promoted_target'), true);
     assert.match(promotedMarkdown, /Drifted promoted context/);
+    assert.match(governedMarkdown, /Governed Context: design-context/);
     assert.equal(context.distilled_count, 1);
     assert.equal(context.unloaded_count, 1);
     assert.equal(context.promoted_count, 1);
+    assert.equal(context.governed_count, 1);
+    assert.equal(context.governance_approved_count, 1);
     assert.equal(context.drift_validation_count, 2);
     assert.equal(context.drift_status, 'fail');
     assert.equal(context.drift_failure_count >= 1, true);
-    assert.equal(item.status, 'promoted');
+    assert.equal(item.status, 'approved');
     assert.equal(item.summary, 'Workbench promoted context summary.');
     assert.equal(item.reason, 'context action verified');
+    assert.equal(item.governance.decision, 'approved');
+    assert.equal(item.governance.reviewer, 'architect');
     assert.equal(item.drift.status, 'fail');
     assert.equal(item.drift.failure_count >= 1, true);
     assert.equal(item.events.distilled.type, 'context.distilled');
     assert.equal(item.events.unloaded.type, 'context.unloaded');
     assert.equal(item.events.promoted.type, 'context.promoted');
+    assert.equal(item.events.governed.type, 'context.governed');
   } finally {
     await close(server);
   }

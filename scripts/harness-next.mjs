@@ -24,6 +24,7 @@ import {
   recoverRun,
   executeRecovery,
   distillContext,
+  governPromotedContext,
   unloadContext,
   promoteContext,
   validateContextDrift,
@@ -189,6 +190,9 @@ export function parseCliArgs(argv) {
     } else if (token === '--decision') {
       parsed.decision = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--reviewer') {
+      parsed.reviewer = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--approver') {
       parsed.approver = requireOptionValue(args, index, token);
       index += 1;
@@ -209,6 +213,9 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--target') {
       parsed.target = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--target-kind') {
+      parsed.targetKind = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--execute') {
       parsed.execute = true;
@@ -396,6 +403,19 @@ export async function runCli(argv = process.argv.slice(2)) {
       root: args.root,
       runId: args.runId ?? 'latest',
       contextId: args.contextId ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'context' && args.subcommand === 'govern') {
+    return governPromotedContext({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      contextId: args.contextId,
+      decision: args.decision ?? 'approve',
+      reviewer: args.reviewer ?? args.approver ?? 'reviewer',
+      reason: args.reason ?? '',
+      targetKind: args.targetKind ?? 'preference',
+      target: args.target ?? null,
       actor: args.actor ?? 'cli'
     });
   }

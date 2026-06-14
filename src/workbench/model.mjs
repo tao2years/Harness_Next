@@ -638,8 +638,9 @@ async function readContexts(harnessRoot) {
     const unloadedFiles = await readJsonFiles(join(runDir, 'context', 'unloaded'));
     const promotedFiles = await readJsonFiles(join(runDir, 'context', 'promoted'));
     const driftReports = await readJsonFiles(join(runDir, 'context', 'drift'));
-    const items = summarizeContextItems(plan, contextEvents, { frozenFiles, distilledFiles, unloadedFiles, promotedFiles, driftReports });
-    if (!plan && contextEvents.length === 0 && frozenFiles.length === 0 && distilledFiles.length === 0 && unloadedFiles.length === 0 && promotedFiles.length === 0 && driftReports.length === 0) {
+    const governanceFiles = await readJsonFiles(join(runDir, 'context', 'governance'));
+    const items = summarizeContextItems(plan, contextEvents, { frozenFiles, distilledFiles, unloadedFiles, promotedFiles, driftReports, governanceFiles });
+    if (!plan && contextEvents.length === 0 && frozenFiles.length === 0 && distilledFiles.length === 0 && unloadedFiles.length === 0 && promotedFiles.length === 0 && driftReports.length === 0 && governanceFiles.length === 0) {
       continue;
     }
     const latestDrift = driftReports.find((report) => Array.isArray(report.items)) ?? null;
@@ -653,6 +654,9 @@ async function readContexts(harnessRoot) {
       distilled_count: contextEvents.filter((event) => event.type === 'context.distilled').length,
       unloaded_count: contextEvents.filter((event) => event.type === 'context.unloaded').length,
       promoted_count: contextEvents.filter((event) => event.type === 'context.promoted').length,
+      governed_count: contextEvents.filter((event) => event.type === 'context.governed').length,
+      governance_approved_count: governanceFiles.filter((record) => record.decision === 'approved').length,
+      governance_rejected_count: governanceFiles.filter((record) => record.decision === 'rejected').length,
       drift_validation_count: contextEvents.filter((event) => event.type === 'context.drift_validated').length,
       drift_status: latestDrift?.status ?? null,
       drift_failure_count: latestDrift?.failures?.length ?? 0,
@@ -663,7 +667,7 @@ async function readContexts(harnessRoot) {
   return contexts.sort((a, b) => a.run_id.localeCompare(b.run_id));
 }
 
-function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], distilledFiles = [], unloadedFiles = [], promotedFiles = [], driftReports = [] } = {}) {
+function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], distilledFiles = [], unloadedFiles = [], promotedFiles = [], driftReports = [], governanceFiles = [] } = {}) {
   const byId = new Map();
   for (const item of plan?.items ?? []) {
     byId.set(item.context_id, {
@@ -686,6 +690,7 @@ function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], dis
       promoted_path: null,
       promoted_at: null,
       target_path: null,
+      governance: null,
       drift: null,
       reason: null,
       events: emptyContextEvents()
@@ -717,6 +722,7 @@ function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], dis
         promoted_path: null,
         promoted_at: null,
         target_path: null,
+        governance: null,
         drift: null,
         reason: null,
         events: emptyContextEvents()
@@ -765,6 +771,10 @@ function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], dis
     if (event.type === 'context.drift_validated') {
       summary.events.drift_validated = summarizeContextEvent(event);
     }
+    if (event.type === 'context.governed') {
+      summary.status = event.result?.status ?? summary.status;
+      summary.events.governed = summarizeContextEvent(event);
+    }
   }
   for (const frozen of frozenFiles) {
     if (!frozen.context_id) {
@@ -790,6 +800,7 @@ function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], dis
       promoted_path: null,
       promoted_at: null,
       target_path: null,
+      governance: null,
       drift: null,
       reason: null,
       events: emptyContextEvents()
@@ -835,6 +846,25 @@ function summarizeContextItems(plan, contextEvents = [], { frozenFiles = [], dis
     summary.target_path = promoted.target_path ?? summary.target_path;
     summary.summary = promoted.summary ?? summary.summary;
   }
+  for (const governance of governanceFiles) {
+    if (!governance.context_id) {
+      continue;
+    }
+    const summary = ensureContextSummary(byId, governance.context_id);
+    summary.status = governance.decision ?? summary.status;
+    summary.governance = {
+      review_id: governance.review_id,
+      decision: governance.decision,
+      reviewer: governance.reviewer,
+      reason: governance.reason ?? null,
+      target_kind: governance.target_kind,
+      target_path: governance.target_path ?? null,
+      target_hash: governance.target_hash ?? null,
+      drift_status: governance.drift_status ?? null,
+      drift_failure_count: governance.drift_failure_count ?? 0,
+      reviewed_at: governance.reviewed_at ?? null
+    };
+  }
   for (const drift of driftReports) {
     for (const itemDrift of drift.items ?? [drift]) {
       if (!itemDrift.context_id) {
@@ -875,6 +905,7 @@ function ensureContextSummary(byId, contextId) {
       promoted_path: null,
       promoted_at: null,
       target_path: null,
+      governance: null,
       drift: null,
       reason: null,
       events: emptyContextEvents()
@@ -891,7 +922,8 @@ function emptyContextEvents() {
     distilled: null,
     unloaded: null,
     promoted: null,
-    drift_validated: null
+    drift_validated: null,
+    governed: null
   };
 }
 

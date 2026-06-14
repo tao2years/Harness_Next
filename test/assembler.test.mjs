@@ -354,6 +354,24 @@ test('context lifecycle actions distill unload and promote context facts', async
     '--context-id',
     'design-doc'
   ]);
+  const governed = await runCli([
+    'context',
+    'govern',
+    '--root',
+    root,
+    '--run-id',
+    'run-context-actions',
+    '--context-id',
+    'design-doc',
+    '--decision',
+    'approve',
+    '--reviewer',
+    'architect',
+    '--reason',
+    'approved as reusable preference',
+    '--target-kind',
+    'preference'
+  ]);
   await writeFile(join(root, 'docs', 'design.md'), '# Design\n\nContext facts drifted.\n', 'utf8');
   await writeFile(promoted.target_path, '# Drifted promoted context\n', 'utf8');
   const failReport = await runCli([
@@ -366,24 +384,46 @@ test('context lifecycle actions distill unload and promote context facts', async
     '--context-id',
     'design-doc'
   ]);
+  await assert.rejects(
+    runCli([
+      'context',
+      'govern',
+      '--root',
+      root,
+      '--run-id',
+      'run-context-actions',
+      '--context-id',
+      'design-doc',
+      '--decision',
+      'approve'
+    ]),
+    /Cannot approve drifted promoted context/
+  );
   const events = await readEvents(join(run.runDir, 'events.jsonl'));
   const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-doc.md'), 'utf8');
+  const governedMarkdown = await readFile(join(root, '.harness', 'rules', 'preference', 'design-doc.md'), 'utf8');
 
   assert.equal(distilled.status, 'distilled');
   assert.match(distilled.source_hash, /^[a-f0-9]{64}$/);
   assert.equal(unloaded.status, 'unloaded');
   assert.equal(promoted.status, 'promoted');
   assert.equal(passReport.status, 'pass');
+  assert.equal(governed.decision, 'approved');
+  assert.equal(governed.target_kind, 'preference');
+  assert.match(governed.target_hash, /^[a-f0-9]{64}$/);
   assert.equal(failReport.status, 'fail');
   assert.equal(failReport.failures.some((failure) => failure.surface === 'frozen'), true);
   assert.equal(failReport.failures.some((failure) => failure.surface === 'distilled'), true);
   assert.equal(failReport.failures.some((failure) => failure.surface === 'promoted_source'), true);
   assert.equal(failReport.failures.some((failure) => failure.surface === 'promoted_target'), true);
   assert.match(promotedMarkdown, /Drifted promoted context/);
+  assert.match(governedMarkdown, /Governed Context: design-doc/);
+  assert.match(governedMarkdown, /Reviewer: architect/);
   assert.equal(events.some((event) => event.type === 'context.distilled' && event.result.context_id === 'design-doc'), true);
   assert.equal(events.some((event) => event.type === 'context.unloaded' && event.result.reason === 'stage context budget closed'), true);
   assert.equal(events.some((event) => event.type === 'context.promoted' && event.result.target_path.endsWith('design-doc.md')), true);
   assert.equal(events.some((event) => event.type === 'context.drift_validated' && event.result.status === 'fail'), true);
+  assert.equal(events.some((event) => event.type === 'context.governed' && event.result.status === 'approved'), true);
 });
 
 test('validateRunById uses evidence_contract gates when top-level gates are absent', async () => {

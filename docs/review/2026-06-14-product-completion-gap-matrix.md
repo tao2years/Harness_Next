@@ -1,5 +1,27 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Promoted Context Governance
+
+更新时间：2026-06-14 17:45:00 +08:00
+
+本轮已把 promoted context 接入结构化治理评审和规则库晋升：
+
+- Runtime 已支持 `governPromotedContext()`。
+- CLI 已支持 `context govern`。
+- Workbench API 已支持 `/api/contexts/govern`。
+- Workbench Context 面板已支持 govern 动作。
+- approved 会写入 `.harness/rules/preference|design|code/` 或 `.harness/specs/references/`。
+- rejected 只写入治理评审记录。
+- drift fail 会阻断 approve。
+- Governance Audit Report 已覆盖 approved、rejected、unreviewed promoted context。
+
+剩余缺口更新：
+
+- Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
+- Governance Audit Report 仍需 report detail 页面和 finding drilldown。
+- Contract Editor 发布前审查仍需接入 governed context 和 audit report。
+- Remote provider 仍需补齐。
+
 ## 最新更新：Governance Audit Report
 
 更新时间：2026-06-14 17:20:00 +08:00
@@ -19,7 +41,7 @@
 - Governance / Audit 仍需 report detail 页面和 finding drilldown。
 - Audit report 仍需 remote append-only provider 或外部锚定能力。
 - Contract Editor 发布前审查仍需接入 Governance Audit Report。
-- Promoted context 进入规则库、团队偏好库和组织策略的审批晋升流程仍需深化。
+- Promoted context 已接入规则库和团队偏好库的结构化审批晋升流程，后续需要与发布前审查和详情跳转联动。
 
 ## 最新更新：Context Drift Validation
 
@@ -36,7 +58,6 @@
 
 剩余缺口更新：
 
-- Promoted context 进入规则库、团队偏好库和组织策略的审批晋升流程仍需深化。
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
 
 ## 最新更新：Context 生命周期动作产品化
@@ -54,7 +75,6 @@
 
 剩余缺口更新：
 
-- Promoted context 进入规则库、团队偏好库和 Governance / Audit report 的流程仍需深化。
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
 
 ## 最新更新：Contract Editor 契约治理与 PackageLock 差异预览
@@ -189,7 +209,7 @@ Evolution 是经审查的经验提升机制
 | Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览和 section-level PackageLock diff preview 已完成；图形化编排、策略模板、字段级 diff 和发布前审查仍需增强 | 增加流程图编辑、策略模板、字段级 diff 展开和发布前审查 |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
-| Context Lifecycle 仍需后续动作产品化 | context plan、load、inject、freeze、distill、unload、promote、drift validation 和 Workbench 操作面已完成；规则库提升治理和审计联动仍需补齐 | 增加 promoted context governance 和 audit report 联动 |
+| Context Lifecycle 仍需详情联动 | context plan、load、inject、freeze、distill、unload、promote、drift validation、governance review 和 Workbench 操作面已完成；与 Evidence / Trace / Recovery 的详情跳转仍需补齐 | 增加 Context 与 Evidence / Trace / Recovery 详情联动 |
 | Human Approval Adapter 仍需审批生命周期深化 | request / decision 已有，expiry 和责任链还需加强 | 增加 decision source、expiry、scope validation |
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
@@ -201,7 +221,7 @@ Evolution 是经审查的经验提升机制
 优先级按“推动完整控制平面”排序：
 
 1. Governance / Audit：展示 registry audit anchor、package promote/install、Instance 冻结边界、策略快照和审计报告。
-2. Context Lifecycle：补齐 promoted context governance 和 audit report 联动。
+2. Context Lifecycle：补齐 Context 与 Evidence / Trace / Recovery 详情联动。
 3. Policy 与 Instance 边界联动：把 permission、target path、adapter binding 和 secret profile 纳入运行时校验。
 4. Workbench Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 5. 远端 provider：remote audit anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。

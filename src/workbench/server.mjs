@@ -11,6 +11,7 @@ import {
   executeRecovery,
   extractEvolutionCandidates,
   generateGovernanceAuditReport,
+  governPromotedContext,
   installPackage,
   initWorkspace,
   promoteEvolutionCandidate,
@@ -273,6 +274,29 @@ export function createWorkbenchServer({ root }) {
             root,
             runId: body.run_id ?? 'latest',
             contextId: body.context_id ?? null,
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/contexts/govern') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await governPromotedContext({
+            root,
+            runId: body.run_id ?? 'latest',
+            contextId: body.context_id,
+            decision: body.decision ?? 'approve',
+            reviewer: body.reviewer ?? 'reviewer',
+            reason: body.reason ?? '',
+            targetKind: body.target_kind ?? 'preference',
+            target: body.target ?? null,
             actor: body.actor ?? 'workbench'
           })
         );
@@ -677,7 +701,10 @@ tests|command_result|npm test</textarea></label>
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
           <label>Context ID<input name="context_id" autocomplete="off" required></label>
           <label>动作<input name="action" value="validate-drift" autocomplete="off" required></label>
-          <label>目标<input name="target" value=".harness/specs/references/context.md" autocomplete="off"></label>
+          <label>决策<input name="decision" value="approve" autocomplete="off"></label>
+          <label>Reviewer<input name="reviewer" value="architect" autocomplete="off"></label>
+          <label>目标类型<input name="target_kind" value="preference" autocomplete="off"></label>
+          <label>目标<input name="target" autocomplete="off" placeholder="按目标类型自动生成"></label>
           <label class="full">摘要<textarea name="summary" rows="3" spellcheck="false"></textarea></label>
           <label class="full">原因<input name="reason" value="context lifecycle action" autocomplete="off"></label>
           <button class="primary-button" type="submit">执行 Context 动作</button>
@@ -1682,7 +1709,7 @@ function renderGovernanceAudit(audit) {
   }).join('');
   const report = audit.latest_report;
   const reportCard = report
-    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">' + escapeHtml(report.report_id) + ' · ' + escapeHtml(report.report_hash?.slice(0, 16) ?? '') + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">findings ' + escapeHtml(report.finding_count ?? 0) + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + ' · evidence ' + escapeHtml(report.coverage?.evidence_count ?? 0) + ' · trace ' + escapeHtml(report.coverage?.trace_count ?? 0) + ' · context drift failures ' + escapeHtml(report.coverage?.context_drift_failure_count ?? 0) + '</div><div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>'
+    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">' + escapeHtml(report.report_id) + ' · ' + escapeHtml(report.report_hash?.slice(0, 16) ?? '') + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">findings ' + escapeHtml(report.finding_count ?? 0) + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + ' · evidence ' + escapeHtml(report.coverage?.evidence_count ?? 0) + ' · trace ' + escapeHtml(report.coverage?.trace_count ?? 0) + ' · context drift failures ' + escapeHtml(report.coverage?.context_drift_failure_count ?? 0) + '</div><div class="muted">context governance approved ' + escapeHtml(report.coverage?.context_governance_approved_count ?? 0) + ' · rejected ' + escapeHtml(report.coverage?.context_governance_rejected_count ?? 0) + ' · unreviewed ' + escapeHtml(report.coverage?.unreviewed_promoted_context_count ?? 0) + '</div><div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>'
     : '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">尚未生成可持久化报告</div></div><span class="badge unknown">none</span></div></article>';
   target.innerHTML =
     reportCard +
@@ -1703,7 +1730,7 @@ function renderContextLifecycle(contexts) {
     const items = (group.items ?? []).map((item) => {
       const lifecycle = (item.lifecycle ?? []).join(', ') || 'none';
       const stages = (item.stage_refs ?? []).join(', ') || 'all';
-      const events = ['loaded', 'injected', 'frozen', 'distilled', 'unloaded', 'promoted'].map((name) => {
+      const events = ['loaded', 'injected', 'frozen', 'distilled', 'unloaded', 'promoted', 'governed'].map((name) => {
         const event = item.events?.[name];
         return '<span class="badge ' + className(event ? 'published' : 'unknown') + '">' + name + (event ? ' #' + escapeHtml(event.seq) : '') + '</span>';
       }).join(' ');
@@ -1713,9 +1740,10 @@ function renderContextLifecycle(contexts) {
       const targetLine = item.target_path ? '<div class="muted">promoted target ' + escapeHtml(item.target_path) + '</div>' : '';
       const summaryLine = item.summary ? '<div class="muted">summary ' + escapeHtml(item.summary.slice(0, 160)) + '</div>' : '';
       const driftLine = item.drift ? '<div class="muted">drift ' + escapeHtml(item.drift.status) + ' 路 failures ' + escapeHtml(item.drift.failure_count ?? 0) + '</div>' : '';
-      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div>' + summaryLine + targetLine + driftLine + '<div>' + events + '</div></div>';
+      const governanceLine = item.governance ? '<div class="muted">governance ' + escapeHtml(item.governance.decision) + ' 路 ' + escapeHtml(item.governance.target_kind ?? 'none') + ' 路 reviewer ' + escapeHtml(item.governance.reviewer ?? 'unknown') + '</div><div class="muted">governed target ' + escapeHtml(item.governance.target_path ?? 'none') + '</div>' : '';
+      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div>' + summaryLine + targetLine + driftLine + governanceLine + '<div>' + events + '</div></div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + ' 路 distilled ' + escapeHtml(group.distilled_count ?? 0) + ' 路 unloaded ' + escapeHtml(group.unloaded_count ?? 0) + ' 路 promoted ' + escapeHtml(group.promoted_count ?? 0) + ' 路 drift ' + escapeHtml(group.drift_status ?? 'none') + ' / ' + escapeHtml(group.drift_failure_count ?? 0) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + ' 路 distilled ' + escapeHtml(group.distilled_count ?? 0) + ' 路 unloaded ' + escapeHtml(group.unloaded_count ?? 0) + ' 路 promoted ' + escapeHtml(group.promoted_count ?? 0) + ' 路 governed ' + escapeHtml(group.governed_count ?? 0) + ' / approved ' + escapeHtml(group.governance_approved_count ?? 0) + ' / rejected ' + escapeHtml(group.governance_rejected_count ?? 0) + ' 路 drift ' + escapeHtml(group.drift_status ?? 'none') + ' / ' + escapeHtml(group.drift_failure_count ?? 0) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
   }).join('');
 }
 
@@ -2387,7 +2415,8 @@ document.getElementById('context-action-form').addEventListener('submit', async 
     distill: '/api/contexts/distill',
     unload: '/api/contexts/unload',
     promote: '/api/contexts/promote',
-    'validate-drift': '/api/contexts/validate-drift'
+    'validate-drift': '/api/contexts/validate-drift',
+    govern: '/api/contexts/govern'
   };
   const endpoint = endpoints[action];
   if (!endpoint) {
@@ -2397,6 +2426,9 @@ document.getElementById('context-action-form').addEventListener('submit', async 
   const payload = {
     run_id: data.get('run_id') || 'latest',
     context_id: data.get('context_id'),
+    decision: data.get('decision') || 'approve',
+    reviewer: data.get('reviewer') || 'reviewer',
+    target_kind: data.get('target_kind') || 'preference',
     summary: data.get('summary') || undefined,
     reason: data.get('reason') || '',
     target: data.get('target') || undefined

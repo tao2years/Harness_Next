@@ -1,5 +1,39 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Promoted Context Governance
+
+更新时间：2026-06-14 17:45:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 promoted context 从“写入参考文档”推进为“经过结构化评审后进入规则库、团队偏好库或长期规格库”的治理闭环。
+
+已完成：
+
+- Runtime 新增 `governPromotedContext()`。
+- CLI 新增 `context govern`。
+- Workbench API 新增 `/api/contexts/govern`。
+- Workbench Context 动作表单支持 `govern`。
+- approved 时写入 `.harness/rules/preference|design|code/` 或 `.harness/specs/references/`。
+- rejected 时写入治理评审记录但不写入长期资产。
+- drift 状态为 `fail` 时禁止 approve。
+- Runtime 写入 `context.governed` 事件。
+- Workbench snapshot 暴露 `governed_count`、`governance_approved_count`、`governance_rejected_count` 和 item governance 信息。
+- Governance Audit Report 新增 context governance coverage 和 unreviewed / rejected findings。
+- 测试覆盖 CLI、Workbench API、规则库写入、drift 门禁、snapshot 和 audit report coverage。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-promoted-context-governance.md
+```
+
+下一步优先级：
+
+1. Contract Editor 发布前审查：把 PackageLock diff、policy、context governance 和 audit report 合成发布前检查。
+2. Audit report drilldown：报告详情页、finding drilldown 和 report hash 外部锚定。
+3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+4. Context 与 Evidence / Trace / Recovery 详情联动。
+
 ## 最新增量：Governance Audit Report
 
 更新时间：2026-06-14 17:20:00 +08:00
@@ -28,8 +62,8 @@ docs/trace/2026-06-14-governance-audit-report.md
 
 下一步优先级：
 
-1. Promoted context governance：把 promoted context 接入规则库、团队偏好库和审批晋升流程。
-2. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
+1. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
+2. Context 与 Evidence / Trace / Recovery 详情联动。
 3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 4. Audit report drilldown：报告详情页、finding drilldown 和 report hash 外部锚定。
 
@@ -61,7 +95,7 @@ docs/trace/2026-06-14-context-drift-validation.md
 下一步优先级：
 
 1. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery / Context / Drift。
-2. Promoted context governance：把 promoted context 接入规则库和团队偏好库的审批晋升流程。
+2. Context 与 Evidence / Trace / Recovery 详情联动。
 3. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 
@@ -93,7 +127,7 @@ docs/trace/2026-06-14-context-lifecycle-actions.md
 下一步优先级：
 
 1. Audit report：导出 governance audit report 并联动 Evidence / Trace / Recovery / Context。
-2. Promoted context governance：把 promoted context 接入规则库和团队偏好库的审批晋升流程。
+2. Context 与 Evidence / Trace / Recovery 详情联动。
 3. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
 4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
 

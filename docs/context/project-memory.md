@@ -1,5 +1,24 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Promoted Context Governance
+
+更新时间：2026-06-14
+
+Promoted context 已接入结构化治理评审：
+
+- Runtime 提供 `governPromotedContext()`。
+- CLI 提供 `context govern`。
+- Workbench 提供 `/api/contexts/govern`。
+- Workbench Context 动作表单支持 `govern`。
+- approved 时写入 `.harness/rules/preference|design|code/` 或 `.harness/specs/references/`。
+- rejected 时只写入治理评审记录，不写入长期资产。
+- latest drift 状态为 `fail` 时禁止 approve。
+- Runtime 写入 `context.governed` 事件。
+- Workbench snapshot 暴露 context governance 状态、reviewer、target kind、target path 和事件。
+- Governance Audit Report 覆盖 context governance approved / rejected / unreviewed。
+
+当前仍待深化：Governance Audit Report finding drilldown、governed context 与 Evidence / Trace / Recovery 详情联动、Contract Editor 发布前审查接入 governed context。
+
 ## 最新记忆：Governance Audit Report
 
 更新时间：2026-06-14
@@ -32,7 +51,7 @@ Context Lifecycle 已接入 drift validation：
 - Runtime 写入 `context.drift_validated` 事件。
 - Workbench snapshot 暴露 drift status、failure count、surfaces 和 failures。
 
-当前仍待深化：promoted context 进入规则库和团队偏好库的审批晋升流程、Context 与 Evidence / Trace / Recovery 详情联动。
+当前仍待深化：Context 与 Evidence / Trace / Recovery 详情联动。
 
 ## 最新记忆：Context 生命周期动作
 
@@ -48,7 +67,7 @@ Context Lifecycle 已从观察面板推进到运行控制动作：
 - Runtime 持久化 `context/distilled`、`context/unloaded`、`context/promoted` JSON。
 - promote 将摘要写入 `.harness/specs/references/{context_id}.md`。
 
-当前仍待深化：Context 与 Governance / Audit report 联动、promoted context 进入规则库和团队偏好库的治理流程。
+当前仍待深化：Context 与 Evidence / Trace / Recovery 详情联动。
 
 ## 最新记忆：Contract Editor 契约治理与差异预览
 
