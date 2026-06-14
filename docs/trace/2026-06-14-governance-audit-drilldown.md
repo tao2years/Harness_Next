@@ -4,7 +4,7 @@
 
 本轮把 Governance Audit Report 从摘要卡片推进为可复核的审计详情层。
 
-这不是单独的展示页，而是后续 Contract Editor 发布前治理审查门的证据展开能力：发布前审查需要引用具体 finding、定位关联 Run、Evidence、Context、Recovery、Policy Violation 或 Registry 事实，而不是只读取一个 `pass / warn / fail` 状态。
+这不是单独的展示页，而是 Contract Editor 发布前治理审查门的证据展开能力：发布前审查需要引用具体 finding、定位关联 Run、Evidence、Context、Recovery、Policy Violation 或 Registry 事实，而不是只读取一个 `pass / warn / fail` 状态。
 
 ## 位置
 
@@ -122,12 +122,12 @@ fail 0
 
 ## 后续
 
-下一步应把这层 detail 能力接入 Contract Editor 发布前治理审查门：
+这层 detail 能力已经接入 Contract Editor 发布前治理审查门：
 
 - PackageLock diff
 - Policy JSON / policy bundle
-- governed context
+- Context plan
 - Governance Audit Report
-- finding drilldown
+- report findings
 
-发布前审查门应能阻断风险发布，并保留审查记录。
+发布前审查门现在可以阻断风险发布，并保留 `publish.review.json` 审查记录。后续仍需补齐字段级 diff 展开、finding 页面跳转和 report hash 外部锁定。

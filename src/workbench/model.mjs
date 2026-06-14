@@ -544,6 +544,7 @@ async function readChanges(harnessRoot) {
     const spec = await readJsonFile(join(changeDir, 'package.spec.json'), null);
     const contractDiff = await readJsonFile(join(changeDir, 'contract.diff.json'), null);
     const publication = await readJsonFile(join(changeDir, 'publish.json'), null);
+    const publishReview = await readJsonFile(join(changeDir, 'publish.review.json'), null);
     const files = await listFileNames(changeDir);
     changes.push({
       change_id: changeId,
@@ -553,14 +554,42 @@ async function readChanges(harnessRoot) {
       version: spec?.version ?? metadata?.version ?? null,
       entry_stage: spec?.entry_stage ?? null,
       contract: summarizeChangeContract(spec, contractDiff),
+      publish_review: summarizeChangePublishReview(publishReview),
       spec_status: spec ? 'ready' : 'missing',
       package_status: publication?.status ?? 'draft',
+      publication_review_status: publication?.review_status ?? null,
       published_package_hash: publication?.package_hash ?? null,
       published_package_lock_path: publication?.package_lock_path ?? null,
       files
     });
   }
   return changes.sort((a, b) => a.change_id.localeCompare(b.change_id));
+}
+
+function summarizeChangePublishReview(review) {
+  if (!review) {
+    return null;
+  }
+  return {
+    review_id: review.review_id,
+    status: review.status,
+    publish_allowed: Boolean(review.publish_allowed),
+    package_hash: review.package_hash ?? null,
+    review_hash: review.review_hash ?? null,
+    finding_count: review.findings?.length ?? 0,
+    blocking_count: (review.findings ?? []).filter((finding) => finding.severity === 'critical' || finding.severity === 'error').length,
+    warning_count: (review.findings ?? []).filter((finding) => finding.severity === 'warning').length,
+    changed_sections: review.checks?.package_lock_diff?.changed_sections ?? [],
+    policy_rule_count: review.checks?.policy?.rule_count ?? 0,
+    audit_report: review.checks?.audit_report ?? null,
+    findings: (review.findings ?? []).map((finding) => ({
+      severity: finding.severity,
+      subject: finding.subject,
+      reason: finding.reason,
+      detail: finding.detail ?? null,
+      refs: finding.refs ?? {}
+    }))
+  };
 }
 
 function summarizeChangeContract(spec, contractDiff = null) {

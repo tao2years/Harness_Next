@@ -1,5 +1,40 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Contract Publication Governance Review
+
+更新时间：2026-06-14 18:53:13 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Contract Editor 的发布链路接入发布前治理审查门，让 Change Workspace 在写入 Registry 前必须先形成可持久化、可复核、可阻断的 `publish.review.json`。
+
+已完成：
+
+- Workbench API 新增 `POST /api/changes/review`。
+- `POST /api/changes/publish` 现在先执行同一套治理审查，再决定是否发布。
+- 每个 change workspace 可持久化 `.harness/changes/{change_id}/publish.review.json`。
+- 发布成功后的 `publish.json` 记录 `review_id`、`review_status` 和 `review_path`。
+- 审查覆盖 PackageLock diff、Policy bundle、Context plan、最新 Governance Audit Report 和 report findings。
+- 最新 Governance Audit Report 为 `fail` 时，发布被阻断，Registry 不写入新版本。
+- Contract preview hash 与重新编译结果不一致时，发布被阻断。
+- 无审计报告、无显式 policy、context 未审计等情况标记为 `warn`，不阻断但保留 finding。
+- Workbench Design Studio 新增“发布前审查”按钮。
+- Workbench change 列表展示审查状态、allowed、finding 数、blocking 数、warning 数、review id 和 audit report id。
+- Workbench snapshot 新增 `changes[].publish_review` 摘要。
+- 测试覆盖 warn 允许发布、fail 阻断发布、阻断响应携带 review、阻断后目标 Package 不写入。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-contract-publication-governance-review.md
+```
+
+下一步优先级：
+
+1. 字段级 PackageLock diff 展开与审查 finding 页面跳转。
+2. Context 与 Evidence / Trace / Recovery 详情联动。
+3. Report hash 外部 append-only 锁定。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新增量：Governance Audit Report Detail 与 Finding Drilldown
 
 更新时间：2026-06-14 18:20:00 +08:00

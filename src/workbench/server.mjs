@@ -117,6 +117,15 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 201, await publishChangeWorkspace({ root, body }));
         return;
       }
+      if (url.pathname === '/api/changes/review') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await reviewChangeWorkspacePublication({ root, body }));
+        return;
+      }
       if (url.pathname === '/api/changes/contract') {
         if (request.method !== 'POST') {
           sendJson(response, 405, { error: 'Method not allowed' });
@@ -512,6 +521,7 @@ export function createWorkbenchServer({ root }) {
     } catch (error) {
       sendJson(response, 400, {
         error: error.message,
+        review: error.review,
         stack: process.env.NODE_ENV === 'test' ? error.stack : undefined
       });
     }
@@ -560,6 +570,7 @@ function appHtml() {
         <form id="change-publish-form" class="form-grid compact">
           <label>变更 ID<input name="change_id" value="us-001-harness-change" autocomplete="off" required></label>
           <label>发布通道<input name="channel" value="latest" autocomplete="off"></label>
+          <button class="secondary-button" name="action" value="review" type="submit">发布前审查</button>
           <button class="secondary-button" type="submit">发布变更 Package</button>
           <p id="change-publish-status" class="muted full" role="status"></p>
         </form>
@@ -952,10 +963,15 @@ async function publishChangeWorkspace({ root, body }) {
   if (!spec) {
     throw new Error(`Change package spec is missing: ${changeId}`);
   }
-  const compiled = await compilePackage({ root, spec });
+  const review = await reviewChangeWorkspacePublication({ root, body: { ...body, actor: body.actor ?? 'workbench' }, spec });
+  if (!review.publish_allowed) {
+    const error = new Error(`Change publication blocked by governance review: ${review.review_id}`);
+    error.review = review;
+    throw error;
+  }
   const published = await publishPackage({
     root,
-    packageLockPath: compiled.packageLockPath,
+    packageLockPath: review.package_lock_path,
     channel: body.channel ?? 'latest',
     source: `change:${changeId}`
   });
@@ -969,13 +985,229 @@ async function publishChangeWorkspace({ root, body }) {
     channel: published.channel,
     package_lock_path: published.package_lock_path,
     source_package_lock_path: published.source_package_lock_path,
+    review_id: review.review_id,
+    review_status: review.status,
+    review_path: review.review_path,
     published_at: new Date().toISOString()
   };
   await writeJsonFile(join(changeDir, 'publish.json'), publication);
   return {
     ...published,
     change_id: changeId,
+    packageLockPath: review.package_lock_path,
+    publish_review: review
+  };
+}
+
+async function reviewChangeWorkspacePublication({ root, body, spec: providedSpec = null }) {
+  await initWorkspace({ root });
+  const changeId = safeSegment(body.change_id, 'change id');
+  const changeDir = join(root, '.harness', 'changes', changeId);
+  const specPath = join(changeDir, 'package.spec.json');
+  const spec = providedSpec ?? await readJsonFile(specPath, null);
+  if (!spec) {
+    throw new Error(`Change package spec is missing: ${changeId}`);
+  }
+  const compiled = await compilePackage({ root, spec });
+  const preview = await readJsonFile(join(changeDir, 'contract.preview.json'), null);
+  const diff = await readJsonFile(join(changeDir, 'contract.diff.json'), null);
+  const latestAudit = await readLatestAuditReportForReview(root);
+  const review = buildChangePublishReview({
+    changeId,
+    changeDir,
+    specPath,
+    compiled,
+    preview,
+    diff,
+    latestAudit,
+    actor: body.actor ?? 'workbench'
+  });
+  await writeJsonFile(join(changeDir, 'publish.review.json'), review);
+  return {
+    ...review,
     packageLockPath: compiled.packageLockPath
+  };
+}
+
+async function readLatestAuditReportForReview(root) {
+  const latest = await readJsonFile(join(root, '.harness', 'reports', 'governance-audit', 'latest.json'), null);
+  if (!latest?.report_path) {
+    return { summary: latest, report: null };
+  }
+  return {
+    summary: latest,
+    report: await readJsonFile(latest.report_path, null)
+  };
+}
+
+function buildChangePublishReview({ changeId, changeDir, specPath, compiled, preview, diff, latestAudit, actor }) {
+  const findings = [];
+  const policyRules = compiled.lock.policy_bundle?.rules ?? [];
+  const contextItems = compiled.lock.context_plan?.items ?? [];
+  const changedSections = diff?.changed_sections ?? preview?.diff?.changed_sections ?? [];
+  const auditSummary = latestAudit?.summary ?? null;
+  const auditReport = latestAudit?.report ?? null;
+
+  if (!preview) {
+    findings.push({
+      severity: 'warning',
+      subject: 'contract.preview',
+      reason: 'contract_preview_missing',
+      detail: 'Change has not been saved through Contract Editor before publication.',
+      refs: { spec_path: specPath }
+    });
+  } else if (preview.package_hash !== compiled.lock.package_hash) {
+    findings.push({
+      severity: 'error',
+      subject: 'contract.preview',
+      reason: 'contract_preview_drift',
+      detail: 'Package spec no longer matches the latest Contract Editor preview.',
+      refs: {
+        preview_package_hash: preview.package_hash,
+        compiled_package_hash: compiled.lock.package_hash,
+        preview_path: join(changeDir, 'contract.preview.json')
+      }
+    });
+  }
+
+  if (policyRules.length === 0) {
+    findings.push({
+      severity: 'warning',
+      subject: 'policy_bundle',
+      reason: 'policy_rules_missing',
+      detail: 'Package has no explicit policy rules.',
+      refs: { package_hash: compiled.lock.package_hash }
+    });
+  }
+
+  if (contextItems.length > 0 && !auditSummary) {
+    findings.push({
+      severity: 'warning',
+      subject: 'context.governance',
+      reason: 'context_audit_report_missing',
+      detail: 'Package declares context items but no Governance Audit Report is available for review.',
+      refs: { context_count: contextItems.length }
+    });
+  }
+
+  if (!auditSummary) {
+    findings.push({
+      severity: 'warning',
+      subject: 'governance.audit_report',
+      reason: 'audit_report_missing',
+      detail: 'No latest Governance Audit Report is available before publication.',
+      refs: {}
+    });
+  } else {
+    const auditStatus = auditSummary.status ?? auditSummary.coverage?.status ?? 'unknown';
+    if (auditStatus === 'fail') {
+      findings.push({
+        severity: 'error',
+        subject: 'governance.audit_report',
+        reason: 'audit_report_failed',
+        detail: `Latest Governance Audit Report is ${auditStatus}.`,
+        refs: {
+          report_id: auditSummary.report_id,
+          report_hash: auditSummary.report_hash,
+          report_path: auditSummary.report_path
+        }
+      });
+    } else if (auditStatus === 'warn') {
+      findings.push({
+        severity: 'warning',
+        subject: 'governance.audit_report',
+        reason: 'audit_report_warned',
+        detail: 'Latest Governance Audit Report contains warnings.',
+        refs: {
+          report_id: auditSummary.report_id,
+          report_hash: auditSummary.report_hash,
+          report_path: auditSummary.report_path
+        }
+      });
+    }
+    const coverage = auditSummary.coverage ?? {};
+    if ((coverage.unreviewed_promoted_context_count ?? 0) > 0 || (coverage.context_governance_rejected_count ?? 0) > 0) {
+      findings.push({
+        severity: 'warning',
+        subject: 'context.governance',
+        reason: 'context_governance_not_clean',
+        detail: 'Latest Governance Audit Report contains unreviewed or rejected promoted context.',
+        refs: {
+          report_id: auditSummary.report_id,
+          unreviewed_promoted_context_count: coverage.unreviewed_promoted_context_count ?? 0,
+          context_governance_rejected_count: coverage.context_governance_rejected_count ?? 0
+        }
+      });
+    }
+  }
+
+  const status = findings.some((finding) => finding.severity === 'critical' || finding.severity === 'error')
+    ? 'fail'
+    : findings.some((finding) => finding.severity === 'warning')
+      ? 'warn'
+      : 'pass';
+  const generatedAt = new Date().toISOString();
+  const body = {
+    schema_version: 1,
+    review_type: 'change_publication',
+    change_id: changeId,
+    generated_at: generatedAt,
+    actor,
+    status,
+    publish_allowed: status !== 'fail',
+    package_id: compiled.lock.package_id,
+    version: compiled.lock.version,
+    package_hash: compiled.lock.package_hash,
+    package_lock_path: compiled.packageLockPath,
+    spec_path: specPath,
+    checks: {
+      package_lock_diff: {
+        status: diff?.status ?? preview?.diff?.status ?? (preview ? 'unknown' : 'missing'),
+        changed_sections: changedSections,
+        previous_package_hash: diff?.previous_package_hash ?? preview?.diff?.previous_package_hash ?? null,
+        next_package_hash: diff?.next_package_hash ?? preview?.diff?.next_package_hash ?? compiled.lock.package_hash
+      },
+      policy: {
+        rule_count: policyRules.length,
+        effects: policyRules.map((rule) => rule.effect ?? 'unknown')
+      },
+      context: {
+        item_count: contextItems.length,
+        promoted_lifecycle_count: contextItems.filter((item) => (item.lifecycle ?? []).includes('promote')).length,
+        latest_audit_context_governance: auditSummary?.coverage
+          ? {
+              approved: auditSummary.coverage.context_governance_approved_count ?? 0,
+              rejected: auditSummary.coverage.context_governance_rejected_count ?? 0,
+              unreviewed: auditSummary.coverage.unreviewed_promoted_context_count ?? 0
+            }
+          : null
+      },
+      audit_report: auditSummary
+        ? {
+            report_id: auditSummary.report_id,
+            report_hash: auditSummary.report_hash,
+            status: auditSummary.status ?? auditSummary.coverage?.status ?? null,
+            finding_count: auditSummary.finding_count ?? auditSummary.coverage?.finding_count ?? 0,
+            report_path: auditSummary.report_path
+          }
+        : null,
+      audit_findings: (auditReport?.findings ?? []).slice(0, 20).map((finding) => ({
+        finding_id: finding.finding_id ?? null,
+        severity: finding.severity,
+        subject: finding.subject,
+        reason: finding.reason,
+        run_id: finding.run_id ?? null,
+        refs: finding.refs ?? {}
+      }))
+    },
+    findings
+  };
+  const reviewId = `cpr-${sha256Hex(body).slice(0, 16)}`;
+  return {
+    ...body,
+    review_id: reviewId,
+    review_hash: sha256Hex({ ...body, review_id: reviewId }),
+    review_path: join(changeDir, 'publish.review.json')
   };
 }
 
@@ -1637,10 +1869,14 @@ function renderChanges(changes) {
   target.innerHTML = changes.map((change) => {
     const pkg = change.package_id ? change.package_id + '@' + change.version : '暂无 Package Spec';
     const contract = change.contract ?? {};
+    const review = change.publish_review;
     const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0) + ' · Policy ' + escapeHtml(contract.policy_rule_count ?? 0) + ' · Diff ' + escapeHtml(contract.diff_status ?? 'none');
     const diffSections = (contract.diff_changed_sections ?? []).map((section) => '<span class="badge ' + className(section) + '">' + escapeHtml(section) + '</span>').join(' ');
     const diffLine = diffSections ? '<div>' + diffSections + '</div>' : '';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div>' + diffLine + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+    const reviewLine = review
+      ? '<div class="muted">发布前审查 ' + escapeHtml(review.status) + ' · allowed ' + escapeHtml(review.publish_allowed) + ' · findings ' + escapeHtml(review.finding_count) + ' · blocking ' + escapeHtml(review.blocking_count) + ' · warnings ' + escapeHtml(review.warning_count) + '</div><div class="muted">review ' + escapeHtml(review.review_id) + ' · audit ' + escapeHtml(review.audit_report?.report_id ?? 'none') + '</div>'
+      : '<div class="muted">发布前审查 none</div>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div>' + diffLine + reviewLine + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
   }).join('');
 }
 
@@ -2256,24 +2492,27 @@ document.getElementById('change-form').addEventListener('submit', async (event) 
 });
 document.getElementById('change-publish-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const action = event.submitter?.value === 'review' ? 'review' : 'publish';
   const status = document.getElementById('change-publish-status');
   const data = new FormData(event.currentTarget);
   const payload = {
     change_id: data.get('change_id'),
     channel: data.get('channel') || 'latest'
   };
-  status.textContent = '发布中';
-  const response = await fetch('/api/changes/publish', {
+  status.textContent = action === 'review' ? '审查中' : '发布中';
+  const response = await fetch(action === 'review' ? '/api/changes/review' : '/api/changes/publish', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload)
   });
   const result = await response.json();
   if (!response.ok) {
-    status.textContent = result.error || '发布变更失败';
+    status.textContent = result.error || (action === 'review' ? '发布前审查失败' : '发布变更失败');
     return;
   }
-  status.textContent = '已发布 ' + result.package_id + '@' + result.version;
+  status.textContent = action === 'review'
+    ? '审查 ' + result.status + ' · allowed ' + result.publish_allowed
+    : '已发布 ' + result.package_id + '@' + result.version + ' · review ' + (result.publish_review?.status ?? 'unknown');
   await load();
 });
 document.getElementById('contract-form').addEventListener('submit', async (event) => {

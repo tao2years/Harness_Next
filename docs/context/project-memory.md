@@ -1,5 +1,23 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Contract Publication Governance Review
+
+更新时间：2026-06-14
+
+Contract Editor 发布链路已经接入发布前治理审查门：
+
+- Workbench API 提供 `POST /api/changes/review`。
+- `POST /api/changes/publish` 会先生成同一份 review，再决定是否发布。
+- review 持久化到 `.harness/changes/{change_id}/publish.review.json`。
+- 发布成功后 `publish.json` 记录 `review_id`、`review_status` 和 `review_path`。
+- review 覆盖 PackageLock diff、Policy bundle、Context plan、最新 Governance Audit Report 和 report findings。
+- `contract_preview_drift` 与 `audit_report_failed` 会将 review 标记为 `fail` 并阻断发布。
+- 无审计报告、无显式 policy、context 未审计等情况标记为 `warn`，不阻断但保留 finding。
+- Workbench Design Studio 新增“发布前审查”按钮。
+- Workbench snapshot 暴露 `changes[].publish_review`。
+
+当前仍待深化：字段级 PackageLock diff 展开、审查 finding 与 Audit Report Detail 的页面跳转、report hash 外部锁定、remote provider 治理输入。
+
 ## 最新记忆：Governance Audit Report Detail 与 Finding Drilldown
 
 更新时间：2026-06-14

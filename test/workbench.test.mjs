@@ -207,6 +207,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /设计工作台/);
     assert.match(app, /name="change_id"/);
     assert.match(app, /发布变更 Package/);
+    assert.match(app, /发布前审查/);
     assert.match(app, /Evolution 收件箱/);
     assert.match(app, /Trace 中心/);
     assert.match(app, /Adapter 注册表/);
@@ -713,12 +714,20 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const spec = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-003-contract-flow', 'package.spec.json'), 'utf8'));
     const preview = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-003-contract-flow', 'contract.preview.json'), 'utf8'));
+    const reviewResponse = await fetch(`http://127.0.0.1:${port}/api/changes/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ change_id: 'us-003-contract-flow', channel: 'latest' })
+    });
+    const review = await reviewResponse.json();
     const publishResponse = await fetch(`http://127.0.0.1:${port}/api/changes/publish`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ change_id: 'us-003-contract-flow', channel: 'latest' })
     });
     const published = await publishResponse.json();
+    const persistedReview = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-003-contract-flow', 'publish.review.json'), 'utf8'));
+    const postPublishSnapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
 
     assert.equal(contractResponse.status, 200);
     assert.equal(firstContractResponse.status, 200);
@@ -727,6 +736,7 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     assert.match(app, /name="stages"/);
     assert.match(app, /name="policy_json"/);
     assert.match(appScript, /api\/changes\/contract/);
+    assert.match(appScript, /api\/changes\/review/);
     assert.match(appScript, /PackageLock Diff/);
     assert.equal(contract.status, 'contract_saved');
     assert.equal(contract.preview.package_id, 'contract-editor-flow');
@@ -761,9 +771,170 @@ test('workbench contract editor saves structured lifecycle contracts and preview
     assert.equal(snapshot.changes[0].contract.policy_rule_count, 1);
     assert.equal(snapshot.changes[0].contract.diff_status, 'changed');
     assert.equal(snapshot.changes[0].contract.diff_changed_sections.includes('recovery_plan'), true);
+    assert.equal(reviewResponse.status, 200);
+    assert.equal(review.status, 'warn');
+    assert.equal(review.publish_allowed, true);
+    assert.equal(review.checks.package_lock_diff.status, 'changed');
+    assert.equal(review.checks.package_lock_diff.changed_sections.includes('recovery_plan'), true);
+    assert.equal(review.checks.policy.rule_count, 1);
+    assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_missing'), true);
     assert.equal(publishResponse.status, 201);
     assert.equal(published.package_id, 'contract-editor-flow');
     assert.equal(published.version, '1.1.0');
+    assert.equal(published.publish_review.status, 'warn');
+    assert.match(published.publish_review.review_id, /^cpr-[a-f0-9]{16}$/);
+    assert.equal(persistedReview.review_id, published.publish_review.review_id);
+    assert.equal(persistedReview.status, 'warn');
+    assert.equal(postPublishSnapshot.changes[0].publish_review.status, 'warn');
+    assert.equal(postPublishSnapshot.changes[0].publish_review.publish_allowed, true);
+    assert.equal(postPublishSnapshot.changes[0].publication_review_status, 'warn');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench contract publication governance review blocks failed audit state', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-contract-review-block-'));
+  await mkdir(join(root, 'docs'), { recursive: true });
+  await writeFile(join(root, 'docs', 'readme.md'), '# Review Block\n\nOut-of-scope evidence target.\n', 'utf8');
+  const auditCompiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'review-audit-source',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }],
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', auditCompiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'review-audit-source',
+    '--version',
+    'latest',
+    '--request',
+    'install audit source',
+    '--instance-config-json',
+    JSON.stringify({
+      target_paths: ['src'],
+      permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }]
+    })
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-review-audit-fail',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'audit fail'
+  ]);
+  await runCli([
+    'evidence',
+    'command-result',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--subject',
+    'npm test',
+    '--exit-code',
+    '0',
+    '--target-path',
+    'docs/readme.md'
+  ]);
+  const auditReport = await runCli([
+    'audit',
+    'report',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--actor',
+    'workbench-test'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    await fetch(`http://127.0.0.1:${port}/api/changes/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-005-review-block',
+        title: '鍙戝竷瀹℃煡闃绘柇',
+        intent: '澶辫触瀹℃煡鎶ュ憡搴旈樆鏂彂甯?',
+        package_id: 'review-block-flow',
+        version: '1.0.0'
+      })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/changes/contract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-005-review-block',
+        package_id: 'review-block-flow',
+        version: '1.0.0',
+        entry_stage: 'design',
+        stages: 'design|璁捐|design-doc|bash_command',
+        gates: 'design-doc|file_artifact|design.md',
+        capability_bindings: 'bash_command|codeagentcli|execute|enforced',
+        policy_json: JSON.stringify({
+          rules: [
+            {
+              capability: 'bash_command',
+              resource_scope: 'repo',
+              effect: 'allow',
+              enforceability: 'enforced'
+            }
+          ]
+        })
+      })
+    });
+
+    const reviewResponse = await fetch(`http://127.0.0.1:${port}/api/changes/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ change_id: 'us-005-review-block', channel: 'latest' })
+    });
+    const review = await reviewResponse.json();
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/changes/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ change_id: 'us-005-review-block', channel: 'latest' })
+    });
+    const blocked = await publishResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(auditReport.status, 'fail');
+    assert.equal(reviewResponse.status, 200);
+    assert.equal(review.status, 'fail');
+    assert.equal(review.publish_allowed, false);
+    assert.equal(review.checks.audit_report.report_id, auditReport.report_id);
+    assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_failed'), true);
+    assert.equal(publishResponse.status, 400);
+    assert.match(blocked.error, /blocked by governance review/);
+    assert.equal(blocked.review.status, 'fail');
+    assert.equal(blocked.review.publish_allowed, false);
+    assert.equal(snapshot.changes[0].publish_review.status, 'fail');
+    assert.equal(snapshot.changes[0].publish_review.publish_allowed, false);
+    assert.equal(snapshot.packages.some((pkg) => pkg.package_id === 'review-block-flow'), false);
   } finally {
     await close(server);
   }

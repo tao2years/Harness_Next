@@ -163,4 +163,4 @@ fail 0
 
 - 把报告文件接入 remote append-only audit provider。
 - 将 report hash 与 registry audit anchor 建立外部锚定关系。
-- 将 Contract Editor 发布前审查接入 Governance Audit Report。
+- Contract Editor 发布前审查已接入 Governance Audit Report；后续补齐 report hash 外部锁定和远程 provider 输入。
