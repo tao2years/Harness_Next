@@ -257,6 +257,9 @@ export function parseCliArgs(argv) {
     } else if (token === '--public-key-pin-sha256') {
       parsed.publicKeyPinHash = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--public-key-jwks-max-age-days') {
+      parsed.publicKeyJwksMaxAgeDays = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
     } else if (token === '--valid-from') {
       parsed.validFrom = requireOptionValue(args, index, token);
       index += 1;
@@ -533,6 +536,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       publicKey: args.publicKey ?? null,
       publicKeyJwksUrl: args.publicKeyJwksUrl ?? null,
       publicKeyPinHash: args.publicKeyPinHash ?? null,
+      publicKeyJwksMaxAgeDays: args.publicKeyJwksMaxAgeDays ?? 30,
       validFrom: args.validFrom ?? null,
       validUntil: args.validUntil ?? null,
       actor: args.actor ?? 'cli'

@@ -1,5 +1,30 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider JWKS Stale Cache Policy
+
+更新时间：2026-06-15 00:44:13 +08:00
+
+本轮关闭远程 JWKS stale cache 的首批审计缺口：remote JWKS key source 现在带有 max-age 和 stale_after，Governance Audit 可以发现过期 key cache。
+
+已完成：
+
+- CLI 支持 `--public-key-jwks-max-age-days`。
+- Runtime 持久化 `max_age_days`。
+- Runtime 计算 `stale_after`。
+- provider trust bundle summary 暴露 stale metadata。
+- Governance Audit finding 新增 `jwks_cache_stale`。
+- Governance Audit coverage 新增 stale remote JWKS key 计数。
+
+剩余缺口更新：
+
+- stale cache 审计级 finding 已落地。
+- stale cache 自动刷新策略仍未完成。
+- refresh failure recovery policy 仍未完成。
+- pin policy 与团队规则集联动仍未完成。
+- Workbench Provider 管理视图仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider JWKS Refresh Findings
 
 更新时间：2026-06-15 00:34:41 +08:00

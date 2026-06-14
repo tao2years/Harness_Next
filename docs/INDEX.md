@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-provider-jwks-stale-cache-policy.md`
+   Provider JWKS Stale Cache Policy、max-age、stale_after、jwks_cache_stale finding 和 stale coverage 记录。
 2. `docs/trace/2026-06-15-provider-jwks-refresh-findings.md`
    Provider JWKS Refresh Findings、refresh ledger、missing kid / pin mismatch finding 和 coverage 记录。
 2. `docs/trace/2026-06-15-provider-jwks-pinning.md`

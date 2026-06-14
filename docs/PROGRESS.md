@@ -1,5 +1,46 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider JWKS Stale Cache Policy
+
+更新时间：2026-06-15 00:44:13 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：为 remote JWKS key source 增加 max-age 和 stale_after，使 Governance Audit 可以发现过期的 JWKS key cache。
+
+已完成：
+
+- CLI 新增 `--public-key-jwks-max-age-days <days>`。
+- `trust provider-add --public-key-jwks-url` 会写入 `max_age_days`。
+- Runtime 根据 `fetched_at + max_age_days` 计算 `stale_after`。
+- `public_key_source` summary 新增 `max_age_days` 和 `stale_after`。
+- Governance Audit Report 扫描 remote JWKS key source。
+- 当前时间超过 `stale_after` 时生成 `jwks_cache_stale` finding。
+- Governance Audit coverage 新增 `anchor_provider_remote_jwks_stale_key_count`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-jwks-stale-cache-policy.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|stale"
+```
+
+下一步优先级：
+
+1. stale cache 自动刷新策略。
+2. refresh failure recovery policy。
+3. pin policy 与团队规则集联动。
+4. Workbench Provider 管理视图。
+5. X.509 证书链验证。
+6. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Provider JWKS Refresh Findings
 
 更新时间：2026-06-15 00:34:41 +08:00
@@ -1421,7 +1462,7 @@ console_errors: []
 
 ## 8. 下一批执行顺序
 
-1. 深化 JWKS stale cache / refresh failure recovery policy。
+1. 深化 JWKS stale cache 自动刷新与 refresh failure recovery policy。
 2. 深化 pin policy 与团队规则集联动。
 3. 深化 Workbench Provider 管理视图。
 4. 深化 X.509 证书链验证。
@@ -1437,6 +1478,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-15-provider-jwks-stale-cache-policy.md`
 7. `docs/trace/2026-06-15-provider-jwks-refresh-findings.md`
 7. `docs/trace/2026-06-15-provider-jwks-pinning.md`
 7. `docs/trace/2026-06-15-provider-remote-jwks-refresh.md`

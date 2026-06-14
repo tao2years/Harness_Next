@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider JWKS Stale Cache Policy
+
+更新时间：2026-06-15
+
+远程 JWKS key source 已支持审计级 stale cache policy：
+
+- CLI 入口为 `--public-key-jwks-max-age-days <days>`。
+- remote JWKS source 持久化 `max_age_days`。
+- Runtime 根据 `fetched_at + max_age_days` 计算 `stale_after`。
+- provider trust bundle summary 展示 `max_age_days` 和 `stale_after`。
+- Governance Audit Report 会扫描 remote JWKS key source。
+- 过期 key source 生成 `jwks_cache_stale` finding。
+- Audit coverage 暴露 `anchor_provider_remote_jwks_stale_key_count`。
+
+当前仍待深化：
+
+- stale cache 自动刷新策略。
+- refresh failure recovery policy。
+- pin policy 与团队规则集联动。
+- Workbench Provider 管理视图。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider JWKS Refresh Findings
 
 更新时间：2026-06-15

@@ -1442,6 +1442,8 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
       `http://127.0.0.1:${port}/jwks?token=secret-token`,
       '--public-key-pin-sha256',
       firstPinHash,
+      '--public-key-jwks-max-age-days',
+      '7',
       '--actor',
       'security-admin'
     ]);
@@ -1471,6 +1473,8 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
           `http://127.0.0.1:${port}/jwks?token=secret-token`,
           '--public-key-pin-sha256',
           'wrong-pin-hash',
+          '--public-key-jwks-max-age-days',
+          '7',
           '--actor',
           'security-admin'
         ]),
@@ -1496,6 +1500,8 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
       `http://127.0.0.1:${port}/jwks?token=secret-token`,
       '--public-key-pin-sha256',
       secondPinHash,
+      '--public-key-jwks-max-age-days',
+      '7',
       '--actor',
       'security-admin'
     ]);
@@ -1527,6 +1533,8 @@ test('package registry audit fetches and refreshes remote JWKS trust material wi
     assert.equal(keyRecord.public_key_source.endpoint_origin, `http://127.0.0.1:${port}`);
     assert.equal(keyRecord.public_key_source.selected_kid, 'remote-jwks-key');
     assert.equal(keyRecord.public_key_source.pin_hash, secondPinHash);
+    assert.equal(keyRecord.public_key_source.max_age_days, 7);
+    assert.match(keyRecord.public_key_source.stale_after, /^20/);
     assert.equal(trustBundleRaw.includes('secret-token'), false);
     assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
     assert.equal(auditReport.coverage.registry_anchor_receipt_cryptographic_count, 1);
@@ -1598,6 +1606,71 @@ test('package registry audit reports remote JWKS missing kid refresh failures', 
     assert.equal(report.anchor_provider_key_refreshes.event_log.status, 'valid');
     assert.equal(report.anchor_provider_key_refreshes.failures[0].reason, 'jwks_missing_kid');
     assert.equal(report.findings.some((finding) => finding.reason === 'jwks_missing_kid'), true);
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
+test('package registry audit reports stale remote JWKS key caches', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-remote-jwks-stale-'));
+  const { publicKey } = generateKeyPairSync('ed25519');
+  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'stale-key' };
+  let port = null;
+  const remote = createServer((request, response) => {
+    if (request.method === 'GET' && request.url.startsWith('/jwks')) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ keys: [publicJwk] }));
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: 'not found' }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'stale-jwks-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'stale-jwks-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'stale-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks`,
+      '--public-key-jwks-max-age-days',
+      '1',
+      '--actor',
+      'security-admin'
+    ]);
+    const trustPath = join(root, '.harness', 'governance', 'anchor-providers.json');
+    const trustBundle = JSON.parse(await readFile(trustPath, 'utf8'));
+    const staleSource = {
+      ...trustBundle.providers[0].keys[0].public_key_source,
+      fetched_at: '2026-01-01T00:00:00.000Z',
+      stale_after: '2026-01-02T00:00:00.000Z'
+    };
+    trustBundle.providers[0].keys[0].public_key_source = staleSource;
+    trustBundle.providers[0].public_key_source = staleSource;
+    await writeFile(trustPath, JSON.stringify(trustBundle, null, 2), 'utf8');
+
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'stale-jwks-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+    const finding = report.findings.find((item) => item.reason === 'jwks_cache_stale');
+
+    assert.equal(auditReport.coverage.anchor_provider_remote_jwks_stale_key_count, 1);
+    assert.equal(auditReport.coverage.status, 'warn');
+    assert.equal(finding.subject, 'anchor_provider_key');
+    assert.equal(finding.refs.provider_id, 'stale-jwks-provider');
+    assert.equal(finding.refs.key_id, 'stale-key');
+    assert.equal(finding.refs.max_age_days, 1);
   } finally {
     await closeHttp(remote);
   }

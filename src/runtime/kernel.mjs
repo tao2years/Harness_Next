@@ -1025,6 +1025,7 @@ export async function upsertAnchorProviderTrust({
   publicKey = null,
   publicKeyJwksUrl = null,
   publicKeyPinHash = null,
+  publicKeyJwksMaxAgeDays = 30,
   validFrom = null,
   validUntil = null,
   actor = 'cli'
@@ -1042,7 +1043,12 @@ export async function upsertAnchorProviderTrust({
   let remoteJwks = null;
   if (publicKeyJwksUrl) {
     try {
-      remoteJwks = await fetchRemoteJwksMaterial(publicKeyJwksUrl, { keyId, pinHash: publicKeyPinHash, fetchedAt: now });
+      remoteJwks = await fetchRemoteJwksMaterial(publicKeyJwksUrl, {
+        keyId,
+        pinHash: publicKeyPinHash,
+        maxAgeDays: publicKeyJwksMaxAgeDays,
+        fetchedAt: now
+      });
       await recordAnchorProviderKeyRefresh({
         root,
         providerId: safeProviderId,
@@ -1061,7 +1067,10 @@ export async function upsertAnchorProviderTrust({
         status: 'failed',
         reason: classifyJwksRefreshFailure(error),
         detail: error.message,
-        source: summarizeJwksEndpoint(publicKeyJwksUrl, { pinHash: publicKeyPinHash })
+        source: summarizeJwksEndpoint(publicKeyJwksUrl, {
+          pinHash: publicKeyPinHash,
+          maxAgeDays: publicKeyJwksMaxAgeDays
+        })
       });
       throw error;
     }
@@ -1401,7 +1410,13 @@ export async function generateGovernanceAuditReport({
   for (const id of runIds) {
     runs.push(await collectRunAuditReport({ root, runId: id }));
   }
-  const findings = assignAuditFindingIds(summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, runs }));
+  const findings = assignAuditFindingIds(summarizeAuditFindings({
+    registry,
+    reportAnchors,
+    providerKeyRefreshes,
+    anchorProviderTrust,
+    runs
+  }));
   const generatedAt = new Date().toISOString();
   const body = {
     schema_version: 1,
@@ -1423,7 +1438,7 @@ export async function generateGovernanceAuditReport({
     instances,
     runs,
     findings,
-    coverage: summarizeAuditReportCoverage({ registry, reportAnchors, providerKeyRefreshes, instances, runs, findings })
+    coverage: summarizeAuditReportCoverage({ registry, reportAnchors, providerKeyRefreshes, anchorProviderTrust, instances, runs, findings })
   };
   const reportHash = sha256Hex(body);
   const report = {
@@ -5643,7 +5658,9 @@ function classifyJwksRefreshFailure(error) {
   return 'jwks_refresh_failed';
 }
 
-function summarizeJwksEndpoint(jwksUrl, { pinHash = null } = {}) {
+function summarizeJwksEndpoint(jwksUrl, { pinHash = null, maxAgeDays = null } = {}) {
+  const normalizedMaxAgeDays = normalizeJwksMaxAgeDays(maxAgeDays);
+  const fetchedAt = new Date().toISOString();
   try {
     const url = new URL(jwksUrl);
     return {
@@ -5657,7 +5674,9 @@ function summarizeJwksEndpoint(jwksUrl, { pinHash = null } = {}) {
       key_count: null,
       selected_kid: null,
       pin_hash: pinHash ?? null,
-      fetched_at: new Date().toISOString()
+      max_age_days: normalizedMaxAgeDays,
+      fetched_at: fetchedAt,
+      stale_after: jwksStaleAfter(fetchedAt, normalizedMaxAgeDays)
     };
   } catch {
     return {
@@ -5667,7 +5686,9 @@ function summarizeJwksEndpoint(jwksUrl, { pinHash = null } = {}) {
       key_count: null,
       selected_kid: null,
       pin_hash: pinHash ?? null,
-      fetched_at: new Date().toISOString()
+      max_age_days: normalizedMaxAgeDays,
+      fetched_at: fetchedAt,
+      stale_after: jwksStaleAfter(fetchedAt, normalizedMaxAgeDays)
     };
   }
 }
@@ -6373,7 +6394,9 @@ function summarizePublicKeySource(source) {
     key_count: source.key_count ?? null,
     selected_kid: source.selected_kid ?? null,
     pin_hash: source.pin_hash ?? null,
-    fetched_at: source.fetched_at ?? null
+    max_age_days: source.max_age_days ?? null,
+    fetched_at: source.fetched_at ?? null,
+    stale_after: source.stale_after ?? null
   };
 }
 
@@ -6662,8 +6685,14 @@ function verifyRemoteReceiptSignature({ signature, payloadHash, provider }) {
   return { status: 'unsupported', failures: ['signature.unsupported_algorithm'] };
 }
 
-async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, pinHash = null, fetchedAt = new Date().toISOString() } = {}) {
+async function fetchRemoteJwksMaterial(jwksUrl, {
+  keyId = null,
+  pinHash = null,
+  maxAgeDays = 30,
+  fetchedAt = new Date().toISOString()
+} = {}) {
   const url = new URL(requireNonEmptyString(jwksUrl, 'JWKS URL'));
+  const normalizedMaxAgeDays = normalizeJwksMaxAgeDays(maxAgeDays);
   if (!['https:', 'http:'].includes(url.protocol)) {
     throw new Error(`Unsupported JWKS URL protocol: ${url.protocol}`);
   }
@@ -6713,9 +6742,26 @@ async function fetchRemoteJwksMaterial(jwksUrl, { keyId = null, pinHash = null, 
       key_count: jwks.keys.length,
       selected_kid: selectedJwk?.kid ?? keyId ?? null,
       pin_hash: normalizedPinHash,
-      fetched_at: fetchedAt
+      max_age_days: normalizedMaxAgeDays,
+      fetched_at: fetchedAt,
+      stale_after: jwksStaleAfter(fetchedAt, normalizedMaxAgeDays)
     }
   };
+}
+
+function normalizeJwksMaxAgeDays(value) {
+  if (value == null || value === '') {
+    return 30;
+  }
+  return parsePositiveInteger(value, 'JWKS max age days');
+}
+
+function jwksStaleAfter(fetchedAt, maxAgeDays) {
+  const fetchedMs = Date.parse(fetchedAt);
+  if (!Number.isFinite(fetchedMs)) {
+    return null;
+  }
+  return new Date(fetchedMs + maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
 }
 
 function constantTimeStringEqual(left, right) {
@@ -6787,7 +6833,9 @@ function normalizePublicKeySource(source) {
     key_count: Number.isInteger(source.key_count) ? source.key_count : null,
     selected_kid: typeof source.selected_kid === 'string' ? source.selected_kid : null,
     pin_hash: typeof source.pin_hash === 'string' ? source.pin_hash : null,
-    fetched_at: typeof source.fetched_at === 'string' ? source.fetched_at : null
+    max_age_days: Number.isInteger(source.max_age_days) ? source.max_age_days : null,
+    fetched_at: typeof source.fetched_at === 'string' ? source.fetched_at : null,
+    stale_after: typeof source.stale_after === 'string' ? source.stale_after : null
   };
 }
 
@@ -6997,7 +7045,7 @@ function summarizeEventTypes(events) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, runs }) {
+function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, anchorProviderTrust, runs }) {
   const findings = [];
   if (registry.event_log.status === 'invalid') {
     findings.push({
@@ -7049,6 +7097,23 @@ function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes,
         endpoint_origin: failure.public_key_source?.endpoint_origin ?? null,
         endpoint_hash: failure.public_key_source?.endpoint_hash ?? null,
         pin_hash: failure.public_key_source?.pin_hash ?? null
+      }
+    });
+  }
+  for (const staleKey of collectStaleRemoteJwksKeys(anchorProviderTrust)) {
+    findings.push({
+      severity: 'warning',
+      subject: 'anchor_provider_key',
+      reason: 'jwks_cache_stale',
+      detail: `${staleKey.provider_id}/${staleKey.key_id} stale after ${staleKey.stale_after}`,
+      refs: {
+        provider_id: staleKey.provider_id,
+        key_id: staleKey.key_id,
+        endpoint_origin: staleKey.endpoint_origin,
+        endpoint_hash: staleKey.endpoint_hash,
+        fetched_at: staleKey.fetched_at,
+        stale_after: staleKey.stale_after,
+        max_age_days: staleKey.max_age_days
       }
     });
   }
@@ -7254,6 +7319,34 @@ function assignAuditFindingIds(findings) {
   }));
 }
 
+function collectStaleRemoteJwksKeys(bundle, now = new Date()) {
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  const nowMs = now.getTime();
+  const staleKeys = [];
+  for (const provider of providers) {
+    for (const key of provider.keys ?? []) {
+      const source = key.public_key_source ?? null;
+      if (source?.kind !== 'remote_jwks' || !source.stale_after) {
+        continue;
+      }
+      const staleAfterMs = Date.parse(source.stale_after);
+      if (!Number.isFinite(staleAfterMs) || staleAfterMs >= nowMs) {
+        continue;
+      }
+      staleKeys.push({
+        provider_id: provider.provider_id,
+        key_id: key.key_id,
+        endpoint_origin: source.endpoint_origin ?? null,
+        endpoint_hash: source.endpoint_hash ?? null,
+        fetched_at: source.fetched_at ?? null,
+        stale_after: source.stale_after,
+        max_age_days: source.max_age_days ?? null
+      });
+    }
+  }
+  return staleKeys;
+}
+
 function assertGovernanceAuditReportHash(report) {
   if (!report?.report_hash) {
     throw new Error('Governance Audit Report is missing report_hash');
@@ -7398,7 +7491,7 @@ function summarizeGovernanceReportAnchor(anchor) {
   };
 }
 
-function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 }, providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 }, instances, runs, findings }) {
+function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 }, providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 }, anchorProviderTrust = defaultAnchorProviderTrustBundle(), instances, runs, findings }) {
   const severityCounts = {
     critical: findings.filter((finding) => finding.severity === 'critical').length,
     error: findings.filter((finding) => finding.severity === 'error').length,
@@ -7425,6 +7518,7 @@ function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_success_count: providerKeyRefreshes.refreshed_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
+    anchor_provider_remote_jwks_stale_key_count: collectStaleRemoteJwksKeys(anchorProviderTrust).length,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,
