@@ -10,6 +10,7 @@ import {
   distillContext,
   executeRecovery,
   extractEvolutionCandidates,
+  generateGovernanceAuditReport,
   installPackage,
   initWorkspace,
   promoteEvolutionCandidate,
@@ -272,6 +273,23 @@ export function createWorkbenchServer({ root }) {
             root,
             runId: body.run_id ?? 'latest',
             contextId: body.context_id ?? null,
+            actor: body.actor ?? 'workbench'
+          })
+        );
+        return;
+      }
+      if (url.pathname === '/api/audit/report') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await generateGovernanceAuditReport({
+            root,
+            runId: body.run_id && body.run_id !== 'all' ? body.run_id : null,
             actor: body.actor ?? 'workbench'
           })
         );
@@ -646,6 +664,11 @@ tests|command_result|npm test</textarea></label>
       </div>
       <div class="panel wide">
         <div class="panel-title"><h2>治理审计</h2></div>
+        <form id="audit-report-form" class="form-grid compact">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off"></label>
+          <button class="primary-button" type="submit">生成审计报告</button>
+          <p id="audit-report-status" class="muted full" role="status"></p>
+        </form>
         <div id="governance-audit" class="stack"></div>
       </div>
       <div class="panel wide">
@@ -1657,7 +1680,12 @@ function renderGovernanceAudit(audit) {
     const adapter = violation.adapter_id ? ' · adapter ' + escapeHtml(violation.adapter_id + ':' + (violation.operation ?? '')) : '';
     return '<div class="muted">' + escapeHtml(violation.run_id) + ' · ' + escapeHtml(violation.capability ?? 'unknown') + adapter + target + ' · ' + escapeHtml(reasons) + '</div>';
   }).join('');
+  const report = audit.latest_report;
+  const reportCard = report
+    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">' + escapeHtml(report.report_id) + ' · ' + escapeHtml(report.report_hash?.slice(0, 16) ?? '') + '</div></div><span class="badge ' + className(report.status) + '">' + escapeHtml(report.status ?? 'unknown') + '</span></div><div class="muted">findings ' + escapeHtml(report.finding_count ?? 0) + ' · runs ' + escapeHtml(report.scope?.run_count ?? 0) + ' · evidence ' + escapeHtml(report.coverage?.evidence_count ?? 0) + ' · trace ' + escapeHtml(report.coverage?.trace_count ?? 0) + ' · context drift failures ' + escapeHtml(report.coverage?.context_drift_failure_count ?? 0) + '</div><div class="muted">' + escapeHtml(report.report_path ?? '') + '</div></article>'
+    : '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">尚未生成可持久化报告</div></div><span class="badge unknown">none</span></div></article>';
   target.innerHTML =
+    reportCard +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry Ledger</div><div class="muted">' + escapeHtml(ledger.path ?? '') + '</div></div><span class="badge ' + className(ledger.status) + '">' + escapeHtml(ledger.status ?? 'unknown') + '</span></div><div class="muted">事件 ' + escapeHtml(coverage.registry_event_count ?? 0) + ' · 已锚定 ' + escapeHtml(coverage.anchored_event_count ?? 0) + ' · 锚点 ' + escapeHtml(coverage.anchor_count ?? 0) + '</div><div class="muted">' + anchorLine + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Package Audit Events</div><div class="muted">install / promote / policy graph</div></div><span class="badge event">' + escapeHtml((audit.package_events ?? []).length) + '</span></div>' + (packageEvents || '<div class="empty">暂无 Package 审计事件</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
@@ -2215,6 +2243,27 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
     return;
   }
   status.textContent = action + ' ' + (result.status || result.plan?.status || result.run_id || 'ok');
+  await load();
+});
+document.getElementById('audit-report-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('audit-report-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest'
+  };
+  status.textContent = '生成中';
+  const response = await fetch('/api/audit/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '审计报告生成失败';
+    return;
+  }
+  status.textContent = '已生成 ' + result.report_id + ' · ' + result.status;
   await load();
 });
 document.getElementById('approval-decision-form').addEventListener('submit', async (event) => {

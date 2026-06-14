@@ -55,6 +55,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const instanceScopes = instances.map(summarizeInstanceGovernanceScope);
   const runScopes = runs.map(summarizeRunGovernanceScope);
   const policyViolations = summarizePolicyViolations(evidenceGroups);
+  const latestReport = await readLatestGovernanceAuditReport(harnessRoot);
   return {
     audit: {
       registry_event_log: registryEvents.log,
@@ -66,6 +67,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       instance_scopes: instanceScopes,
       run_scopes: runScopes,
       policy_violations: policyViolations,
+      latest_report: latestReport,
       coverage: summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots, instanceScopes, runScopes, policyViolations })
     }
   };
@@ -374,6 +376,24 @@ function summarizeGovernanceCoverage({ registryEvents, anchors, policySnapshots,
     enforced_permission_count: instanceScopes.reduce((sum, scope) => sum + (scope.enforced_permission_count ?? 0), 0),
     run_scope_count: runScopes.length,
     policy_violation_count: policyViolations.length
+  };
+}
+
+async function readLatestGovernanceAuditReport(harnessRoot) {
+  const latest = await readJsonFile(join(harnessRoot, 'reports', 'governance-audit', 'latest.json'), null);
+  if (!latest) {
+    return null;
+  }
+  return {
+    report_id: latest.report_id,
+    report_hash: latest.report_hash,
+    report_path: latest.report_path,
+    generated_at: latest.generated_at,
+    actor: latest.actor ?? null,
+    status: latest.status ?? latest.coverage?.status ?? null,
+    scope: latest.scope ?? null,
+    finding_count: latest.finding_count ?? latest.coverage?.finding_count ?? 0,
+    coverage: latest.coverage ?? {}
   };
 }
 

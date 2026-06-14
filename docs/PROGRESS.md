@@ -1,5 +1,38 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Governance Audit Report
+
+更新时间：2026-06-14 17:20:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把治理审计从 Workbench 快照摘要推进为 Runtime 可持久化审计报告，联动 Registry、Instance、Run、Evidence、Trace、Recovery、Approval、Context Drift 和 Policy Violation。
+
+已完成：
+
+- Runtime 新增 `generateGovernanceAuditReport()`。
+- CLI 新增 `audit report`。
+- Workbench API 新增 `/api/audit/report`。
+- Workbench 治理审计面板新增“生成审计报告”入口。
+- 报告写入 `.harness/reports/governance-audit/{report_id}.json` 和 `latest.json`。
+- 报告生成后向被审计 Run 写入 `governance.audit_report_generated` 事件。
+- 报告覆盖 registry event ledger、audit anchor、package policy snapshot、Instance scope、Run event ledger、Evidence、Trace、Recovery、Approval、Context Drift 和 Policy Violation。
+- 报告输出 `findings[]` 与 `coverage`，并给出 `pass / warn / fail` 状态。
+- Workbench snapshot 暴露 `governance.audit.latest_report`。
+- 测试覆盖 app shell、Workbench API、Context drift 进入报告 coverage、policy violation 进入 report findings。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-governance-audit-report.md
+```
+
+下一步优先级：
+
+1. Promoted context governance：把 promoted context 接入规则库、团队偏好库和审批晋升流程。
+2. Contract Editor 后续产品化：流程图编辑、策略模板、字段级 diff 展开和发布前审查。
+3. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+4. Audit report drilldown：报告详情页、finding drilldown 和 report hash 外部锚定。
+
 ## 最新增量：Context Drift Validation
 
 更新时间：2026-06-14 16:40:00 +08:00

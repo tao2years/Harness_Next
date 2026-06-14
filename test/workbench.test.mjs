@@ -180,12 +180,16 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
+    assert.match(app, /id="audit-report-form"/);
+    assert.match(app, /生成审计报告/);
     assert.match(app, /id="context-lifecycle"/);
     assert.match(app, /id="context-action-form"/);
     assert.match(appScript, /api\/contexts\/distill/);
     assert.match(appScript, /api\/contexts\/unload/);
     assert.match(appScript, /api\/contexts\/promote/);
     assert.match(appScript, /api\/contexts\/validate-drift/);
+    assert.match(appScript, /api\/audit\/report/);
+    assert.match(appScript, /Governance Audit Report/);
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /Instance Policy Violations/);
@@ -323,6 +327,14 @@ test('workbench context lifecycle actions distill unload and promote run context
       })
     });
     const failDrift = await failDriftResponse.json();
+    const auditReportResponse = await fetch(`http://127.0.0.1:${port}/api/audit/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-context-actions'
+      })
+    });
+    const auditReport = await auditReportResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const promotedMarkdown = await readFile(join(root, '.harness', 'specs', 'references', 'design-context.md'), 'utf8');
     const context = snapshot.contexts[0];
@@ -333,11 +345,16 @@ test('workbench context lifecycle actions distill unload and promote run context
     assert.equal(promoteResponse.status, 200);
     assert.equal(passDriftResponse.status, 200);
     assert.equal(failDriftResponse.status, 200);
+    assert.equal(auditReportResponse.status, 200);
     assert.equal(distilled.status, 'distilled');
     assert.equal(unloaded.status, 'unloaded');
     assert.equal(promoted.status, 'promoted');
     assert.equal(passDrift.status, 'pass');
     assert.equal(failDrift.status, 'fail');
+    assert.equal(auditReport.status, 'fail');
+    assert.equal(auditReport.coverage.context_drift_failure_count, 4);
+    assert.equal(snapshot.governance.audit.latest_report.status, 'fail');
+    assert.equal(snapshot.governance.audit.latest_report.coverage.context_drift_failure_count, 4);
     assert.equal(failDrift.failures.some((failure) => failure.surface === 'promoted_target'), true);
     assert.match(promotedMarkdown, /Drifted promoted context/);
     assert.equal(context.distilled_count, 1);
@@ -422,11 +439,26 @@ test('workbench governance audit surfaces instance policy violation evidence', a
     '--target-path',
     'docs/readme.md'
   ]);
+  const report = await runCli([
+    'audit',
+    'report',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--actor',
+    'workbench-test'
+  ]);
 
   const snapshot = await buildWorkbenchSnapshot({ root });
   const violation = snapshot.governance.audit.policy_violations[0];
+  const reportJson = JSON.parse(await readFile(report.report_path, 'utf8'));
 
+  assert.equal(report.status, 'fail');
+  assert.equal(report.coverage.policy_violation_count, 1);
+  assert.equal(reportJson.findings.some((finding) => finding.subject === 'policy_violation'), true);
   assert.equal(snapshot.governance.audit.coverage.policy_violation_count, 1);
+  assert.equal(snapshot.governance.audit.latest_report.status, 'fail');
   assert.equal(violation.run_id, 'run-policy-violation');
   assert.equal(violation.capability, 'bash_command');
   assert.equal(violation.target_path, 'docs/readme.md');

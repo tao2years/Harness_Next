@@ -596,6 +596,91 @@ export async function anchorRegistryAuditLog({
   };
 }
 
+export async function generateGovernanceAuditReport({
+  root,
+  runId = null,
+  actor = 'runtime'
+}) {
+  await initWorkspace({ root });
+  const harnessRoot = harnessPath(root);
+  const registry = await collectRegistryAuditReport(harnessRoot);
+  const instances = await collectInstanceAuditReport(harnessRoot);
+  const runIds = runId
+    ? [await resolveRunId(root, runId)]
+    : await listDirNames(join(harnessRoot, 'runs'));
+  const runs = [];
+  for (const id of runIds) {
+    runs.push(await collectRunAuditReport({ root, runId: id }));
+  }
+  const findings = summarizeAuditFindings({ registry, runs });
+  const generatedAt = new Date().toISOString();
+  const body = {
+    schema_version: 1,
+    report_type: 'governance_audit',
+    generated_at: generatedAt,
+    actor,
+    workspace: {
+      root,
+      harness_root: harnessRoot
+    },
+    scope: {
+      run_id: runId ? runIds[0] : null,
+      run_count: runs.length
+    },
+    registry,
+    instances,
+    runs,
+    findings,
+    coverage: summarizeAuditReportCoverage({ registry, instances, runs, findings })
+  };
+  const reportHash = sha256Hex(body);
+  const report = {
+    ...body,
+    report_id: `gar-${reportHash.slice(0, 16)}`,
+    report_hash: reportHash
+  };
+  const reportsDir = join(harnessRoot, 'reports', 'governance-audit');
+  const reportPath = join(reportsDir, `${report.report_id}.json`);
+  await writeJsonFile(reportPath, report);
+  await writeJsonFile(join(reportsDir, 'latest.json'), {
+    schema_version: 1,
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    report_path: reportPath,
+    generated_at: generatedAt,
+    actor,
+    scope: report.scope,
+    coverage: report.coverage,
+    finding_count: findings.length,
+    status: report.coverage.status
+  });
+  for (const auditedRun of runs) {
+    const runDir = runPath(root, auditedRun.run_id);
+    await appendEvent(join(runDir, 'events.jsonl'), {
+      run_id: auditedRun.run_id,
+      type: 'governance.audit_report_generated',
+      actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+      result: {
+        status: report.coverage.status,
+        report_id: report.report_id,
+        report_hash: report.report_hash,
+        report_path: reportPath,
+        finding_count: findings.filter((finding) => finding.run_id == null || finding.run_id === auditedRun.run_id).length
+      }
+    });
+    await writeState(runDir);
+  }
+  return {
+    status: report.coverage.status,
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    report_path: reportPath,
+    latest_report_path: join(reportsDir, 'latest.json'),
+    finding_count: findings.length,
+    coverage: report.coverage
+  };
+}
+
 export async function listPackages({ root }) {
   await initWorkspace({ root });
   const registryRoot = join(harnessPath(root), 'registry', 'packages');
@@ -4167,6 +4252,356 @@ function assertRegistryRecordSignature(record) {
   if (record.signature.signature_hash !== expectedSignatureHash) {
     throw new Error(`Registry record signature hash mismatch: ${record.package_id}@${record.version}`);
   }
+}
+
+async function collectRegistryAuditReport(harnessRoot) {
+  const registryRoot = join(harnessRoot, 'registry');
+  const eventsPath = join(registryRoot, 'events.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const latestAnchor = await readJsonFile(join(registryRoot, 'audit-anchors', 'latest.json'), null);
+  const anchorFiles = (await listFileNames(join(registryRoot, 'audit-anchors')))
+    .filter((name) => name.endsWith('.json') && name !== 'latest.json');
+  const packageSnapshots = await collectPackagePolicyAuditSnapshots(registryRoot);
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    latest_anchor: latestAnchor
+      ? {
+          anchor_id: latestAnchor.anchor_id,
+          anchor_hash: latestAnchor.anchor_hash,
+          provider: latestAnchor.provider,
+          subject: latestAnchor.subject,
+          event_count: latestAnchor.event_count,
+          head_event_hash: latestAnchor.head_event_hash,
+          anchored_at: latestAnchor.anchored_at
+        }
+      : null,
+    anchor_count: anchorFiles.length,
+    package_events: events
+      .filter((event) => event.type?.startsWith('package.'))
+      .map((event) => ({
+        seq: event.seq,
+        type: event.type,
+        event_hash: event.event_hash,
+        package_id: event.package_id ?? null,
+        requested_version: event.requested_version ?? null,
+        resolved_version: event.resolved_version ?? event.version ?? null,
+        package_hash: event.package_hash ?? null,
+        instance_id: event.instance_id ?? null,
+        dependency_count: event.dependencies?.length ?? 0,
+        dependency_graph_node_count: event.dependency_graph?.nodes?.length ?? 0
+      })),
+    package_policy_snapshots: packageSnapshots
+  };
+}
+
+async function collectPackagePolicyAuditSnapshots(registryRoot) {
+  const packagesRoot = join(registryRoot, 'packages');
+  const packageIds = await listDirNames(packagesRoot);
+  const snapshots = [];
+  for (const packageId of packageIds) {
+    const versionsDir = join(packagesRoot, packageId, 'versions');
+    const versionFiles = (await listFileNames(versionsDir)).filter((name) => name.endsWith('.json'));
+    for (const fileName of versionFiles) {
+      const record = await readJsonFile(join(versionsDir, fileName), null);
+      if (!record) {
+        continue;
+      }
+      const policy = record.policy_bundle ?? { rules: [] };
+      snapshots.push({
+        package_id: record.package_id ?? packageId,
+        version: record.version ?? fileName.replace(/\.json$/, ''),
+        package_hash: record.package_hash ?? null,
+        status: record.status ?? 'unknown',
+        signature_status: record.signature?.status ?? 'unsigned',
+        rule_count: Array.isArray(policy.rules) ? policy.rules.length : 0,
+        dependency_graph_policy: policy.dependency_graph
+          ? {
+              max_depth: policy.dependency_graph.max_depth ?? null,
+              denied_packages: policy.dependency_graph.denied_packages ?? []
+            }
+          : null
+      });
+    }
+  }
+  return snapshots.sort((a, b) => `${a.package_id}@${a.version}`.localeCompare(`${b.package_id}@${b.version}`));
+}
+
+async function collectInstanceAuditReport(harnessRoot) {
+  const instanceIds = await listDirNames(join(harnessRoot, 'instances'));
+  const instances = [];
+  for (const instanceId of instanceIds) {
+    const instance = await readJsonFile(join(harnessRoot, 'instances', instanceId, 'instance.lock.json'), null);
+    if (!instance) {
+      continue;
+    }
+    instances.push({
+      instance_id: instance.instance_id ?? instanceId,
+      instance_hash: instance.instance_hash ?? null,
+      package_ref: instance.package_ref ?? null,
+      registry_ref: instance.registry_ref
+        ? {
+            package_id: instance.registry_ref.package_id,
+            resolved_version: instance.registry_ref.resolved_version,
+            package_hash: instance.registry_ref.package_hash
+          }
+        : null,
+      repo_count: instance.repo_set?.length ?? 0,
+      target_paths: instance.target_paths ?? [],
+      permission_count: instance.permissions?.length ?? 0,
+      enforced_permission_count: (instance.permissions ?? []).filter((permission) => permission.enforceability === 'enforced').length,
+      adapter_count: instance.adapter_bindings?.length ?? 0,
+      secret_profile_id: instance.secret_profile?.profile_id ?? 'none',
+      secret_required: Boolean(instance.secret_profile?.required),
+      delivery_mode: instance.delivery_settings?.mode ?? 'manual',
+      auto_advance: Boolean(instance.delivery_settings?.auto_advance)
+    });
+  }
+  return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
+}
+
+async function collectRunAuditReport({ root, runId }) {
+  const runDir = runPath(root, runId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const run = await readJsonFile(join(runDir, 'run.json'), null);
+  const state = await readJsonFile(join(runDir, 'state.json'), null);
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'), null);
+  const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'), null);
+  const evidence = await readEvidenceRecords(join(runDir, 'evidence'));
+  const traces = await readJsonFilesInDir(join(runDir, 'traces'));
+  const recoveryPlan = await readJsonFile(join(runDir, 'recovery', 'plan.json'), null);
+  const recoveryExecutions = await readJsonFilesInDir(join(runDir, 'recovery', 'executions'));
+  const approvals = await readJsonFilesInDir(join(runDir, 'approvals'));
+  const contextPlan = await readJsonFile(join(runDir, 'context', 'plan.json'), null);
+  const contextDrift = await readJsonFile(join(runDir, 'context', 'drift', 'latest.json'), null);
+  const policyViolations = evidence.filter((record) => record.kind === 'policy_violation');
+  return {
+    run_id: runId,
+    request: run?.request ?? null,
+    status: state?.status ?? 'unknown',
+    current_stage: state?.current_stage ?? null,
+    blocked_reason: state?.blocked_reason ?? null,
+    package_ref: instanceLock?.package_ref ?? null,
+    package_hash: run?.package_hash ?? packageLock?.package_hash ?? null,
+    instance_hash: run?.instance_hash ?? instanceLock?.instance_hash ?? null,
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    event_types: summarizeEventTypes(events),
+    evidence: {
+      count: evidence.length,
+      valid_count: evidence.filter((record) => record.validation_status === 'valid').length,
+      invalid_count: evidence.filter((record) => record.validation_status && record.validation_status !== 'valid').length,
+      policy_violation_count: policyViolations.length,
+      records: evidence.map(summarizeEvidenceAuditRecord)
+    },
+    traces: {
+      count: traces.length,
+      record_count: traces.reduce((sum, trace) => sum + (trace.records?.length ?? 0), 0),
+      bundles: traces.map((trace) => ({
+        trace_id: trace.trace_id,
+        provider: trace.provider,
+        label: trace.label ?? null,
+        record_count: trace.records?.length ?? 0,
+        raw_payload_stored: Boolean(trace.privacy?.raw_payload_stored)
+      }))
+    },
+    recovery: {
+      plan: recoveryPlan
+        ? {
+            recovery_id: recoveryPlan.recovery_id,
+            failure_code: recoveryPlan.failure_code,
+            failed_stage: recoveryPlan.failed_stage ?? null,
+            required_approval: Boolean(recoveryPlan.required_approval),
+            next_action_count: recoveryPlan.next_actions?.length ?? 0
+          }
+        : null,
+      execution_count: recoveryExecutions.length,
+      executions: recoveryExecutions.map((execution) => ({
+        execution_id: execution.execution_id,
+        status: execution.status,
+        action_count: execution.actions?.length ?? 0,
+        validation_status: execution.validation?.status ?? null
+      }))
+    },
+    approvals: {
+      count: approvals.length,
+      pending_count: approvals.filter((approval) => approval.status === 'requested').length,
+      approved_count: approvals.filter((approval) => approval.status === 'approved').length,
+      rejected_count: approvals.filter((approval) => approval.status === 'rejected').length
+    },
+    context: {
+      item_count: contextPlan?.items?.length ?? 0,
+      drift_status: contextDrift?.status ?? null,
+      drift_failure_count: contextDrift?.failures?.length ?? 0,
+      drift_failures: contextDrift?.failures ?? []
+    },
+    policy_violations: policyViolations.map((record) => ({
+      evidence_id: record.evidence_id,
+      subject: record.subject,
+      reason: record.payload?.reason ?? null,
+      capability: record.payload?.boundary?.capability ?? null,
+      adapter_id: record.payload?.boundary?.adapter_id ?? null,
+      operation: record.payload?.boundary?.operation ?? null,
+      target_path: record.payload?.boundary?.target_path ?? null,
+      violations: record.payload?.boundary?.violations ?? []
+    }))
+  };
+}
+
+function summarizeEvidenceAuditRecord(record) {
+  return {
+    evidence_id: record.evidence_id,
+    kind: record.kind,
+    subject: record.subject,
+    validation_status: record.validation_status,
+    producer_event_id: record.producer_event_id ?? null,
+    payload_hash: sha256Hex(record.payload ?? {})
+  };
+}
+
+function summarizeEventTypes(events) {
+  const counts = {};
+  for (const event of events) {
+    counts[event.type ?? 'unknown'] = (counts[event.type ?? 'unknown'] ?? 0) + 1;
+  }
+  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function summarizeAuditFindings({ registry, runs }) {
+  const findings = [];
+  if (registry.event_log.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'registry.event_log',
+      reason: 'registry_event_log_invalid',
+      detail: registry.event_log.failures[0]?.message ?? 'Registry event log validation failed'
+    });
+  }
+  if (registry.event_log.event_count > 0 && (registry.latest_anchor?.event_count ?? 0) < registry.event_log.event_count) {
+    findings.push({
+      severity: 'warning',
+      subject: 'registry.audit_anchor',
+      reason: 'registry_anchor_lag',
+      detail: `anchored ${registry.latest_anchor?.event_count ?? 0} of ${registry.event_log.event_count} registry events`
+    });
+  }
+  for (const run of runs) {
+    if (run.event_log.status === 'invalid') {
+      findings.push({
+        severity: 'critical',
+        run_id: run.run_id,
+        subject: 'run.event_log',
+        reason: 'run_event_log_invalid',
+        detail: run.event_log.failures[0]?.message ?? 'Run event log validation failed'
+      });
+    }
+    if (run.status === 'blocked') {
+      findings.push({
+        severity: 'warning',
+        run_id: run.run_id,
+        subject: 'run.state',
+        reason: 'run_blocked',
+        detail: run.blocked_reason ?? 'Run is blocked'
+      });
+    }
+    for (const violation of run.policy_violations) {
+      findings.push({
+        severity: 'error',
+        run_id: run.run_id,
+        subject: 'policy_violation',
+        reason: violation.reason ?? violation.violations[0]?.reason ?? 'policy_violation',
+        detail: violation.target_path ?? violation.subject ?? violation.evidence_id
+      });
+    }
+    if (run.context.drift_status === 'fail') {
+      findings.push({
+        severity: 'error',
+        run_id: run.run_id,
+        subject: 'context.drift',
+        reason: 'context_drift_failed',
+        detail: `${run.context.drift_failure_count} context drift failures`
+      });
+    }
+    if (run.recovery.plan?.required_approval && run.approvals.approved_count === 0) {
+      findings.push({
+        severity: 'warning',
+        run_id: run.run_id,
+        subject: 'recovery.approval',
+        reason: 'recovery_approval_pending',
+        detail: run.recovery.plan.recovery_id
+      });
+    }
+  }
+  return findings;
+}
+
+function summarizeAuditReportCoverage({ registry, instances, runs, findings }) {
+  const severityCounts = {
+    critical: findings.filter((finding) => finding.severity === 'critical').length,
+    error: findings.filter((finding) => finding.severity === 'error').length,
+    warning: findings.filter((finding) => finding.severity === 'warning').length
+  };
+  return {
+    status: severityCounts.critical > 0 || severityCounts.error > 0 ? 'fail' : severityCounts.warning > 0 ? 'warn' : 'pass',
+    registry_event_count: registry.event_log.event_count,
+    anchored_event_count: registry.latest_anchor?.event_count ?? 0,
+    package_policy_count: registry.package_policy_snapshots.length,
+    instance_count: instances.length,
+    run_count: runs.length,
+    run_event_count: runs.reduce((sum, run) => sum + run.event_log.event_count, 0),
+    evidence_count: runs.reduce((sum, run) => sum + run.evidence.count, 0),
+    trace_count: runs.reduce((sum, run) => sum + run.traces.count, 0),
+    trace_record_count: runs.reduce((sum, run) => sum + run.traces.record_count, 0),
+    recovery_plan_count: runs.filter((run) => run.recovery.plan).length,
+    context_drift_failure_count: runs.reduce((sum, run) => sum + run.context.drift_failure_count, 0),
+    policy_violation_count: runs.reduce((sum, run) => sum + run.policy_violations.length, 0),
+    finding_count: findings.length,
+    severity_counts: severityCounts
+  };
+}
+
+async function readEventsOrEmpty(eventsPath) {
+  try {
+    return await readEvents(eventsPath);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function readJsonFilesInDir(path) {
+  const files = (await listFileNames(path)).filter((name) => name.endsWith('.json'));
+  const records = [];
+  for (const fileName of files) {
+    const record = await readJsonFile(join(path, fileName), null);
+    if (record) {
+      records.push(record);
+    }
+  }
+  return records;
 }
 
 async function listDirNames(path) {

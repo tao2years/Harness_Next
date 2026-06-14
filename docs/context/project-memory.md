@@ -1,5 +1,22 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Governance Audit Report
+
+更新时间：2026-06-14
+
+Governance / Audit 已从 Workbench 快照摘要推进到 Runtime 可持久化报告：
+
+- Runtime 提供 `generateGovernanceAuditReport()`。
+- CLI 提供 `audit report`。
+- Workbench 提供 `/api/audit/report`。
+- Workbench 治理审计面板提供“生成审计报告”入口。
+- 报告写入 `.harness/reports/governance-audit/{report_id}.json` 和 `latest.json`。
+- 报告生成后向被审计 Run 写入 `governance.audit_report_generated`。
+- 报告覆盖 registry event ledger、audit anchor、package policy snapshot、Instance scope、Run event ledger、Evidence、Trace、Recovery、Approval、Context drift 和 policy violation。
+- 报告输出 `findings[]`、`coverage` 和 `pass / warn / fail` 状态。
+
+当前仍待深化：report detail 页面、finding drilldown、report hash 外部锚定、remote append-only audit provider、Contract Editor 发布前审查联动。
+
 ## 最新记忆：Context Drift Validation
 
 更新时间：2026-06-14
@@ -15,7 +32,7 @@ Context Lifecycle 已接入 drift validation：
 - Runtime 写入 `context.drift_validated` 事件。
 - Workbench snapshot 暴露 drift status、failure count、surfaces 和 failures。
 
-当前仍待深化：drift report 纳入 Governance / Audit report、promoted context 进入规则库和团队偏好库的审批晋升流程、Context 与 Evidence / Trace / Recovery 详情联动。
+当前仍待深化：promoted context 进入规则库和团队偏好库的审批晋升流程、Context 与 Evidence / Trace / Recovery 详情联动。
 
 ## 最新记忆：Context 生命周期动作
 

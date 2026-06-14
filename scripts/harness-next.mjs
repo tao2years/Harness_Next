@@ -16,6 +16,7 @@ import {
   checkPackageCompatibility,
   installPackage,
   anchorRegistryAuditLog,
+  generateGovernanceAuditReport,
   createInstance,
   startRun,
   statusRun,
@@ -51,7 +52,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context'].includes(command)) {
+  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -395,6 +396,13 @@ export async function runCli(argv = process.argv.slice(2)) {
       root: args.root,
       runId: args.runId ?? 'latest',
       contextId: args.contextId ?? null,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'audit' && args.subcommand === 'report') {
+    return generateGovernanceAuditReport({
+      root: args.root,
+      runId: args.runId ?? null,
       actor: args.actor ?? 'cli'
     });
   }

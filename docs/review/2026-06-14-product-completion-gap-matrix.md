@@ -1,5 +1,26 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Governance Audit Report
+
+更新时间：2026-06-14 17:20:00 +08:00
+
+本轮已把治理审计报告接入 Runtime、CLI、Workbench API 和 Workbench 控制面：
+
+- Runtime 已支持 `generateGovernanceAuditReport()`。
+- CLI 已支持 `audit report`。
+- Workbench API 已支持 `/api/audit/report`。
+- Workbench 治理审计面板已支持生成报告并展示最新报告摘要。
+- 报告已写入 `.harness/reports/governance-audit`。
+- 报告已覆盖 Registry、Instance、Run、Evidence、Trace、Recovery、Approval、Context Drift 和 Policy Violation。
+- 报告已输出 `findings[]`、`coverage`、`report_hash` 和状态。
+
+剩余缺口更新：
+
+- Governance / Audit 仍需 report detail 页面和 finding drilldown。
+- Audit report 仍需 remote append-only provider 或外部锚定能力。
+- Contract Editor 发布前审查仍需接入 Governance Audit Report。
+- Promoted context 进入规则库、团队偏好库和组织策略的审批晋升流程仍需深化。
+
 ## 最新更新：Context Drift Validation
 
 更新时间：2026-06-14 16:40:00 +08:00
@@ -15,7 +36,6 @@
 
 剩余缺口更新：
 
-- Drift report 仍需纳入 Governance / Audit report。
 - Promoted context 进入规则库、团队偏好库和组织策略的审批晋升流程仍需深化。
 - Context 与 Evidence / Trace / Recovery 详情联动仍需深化。
 
