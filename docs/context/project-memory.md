@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench Provider 管理视图
+
+更新时间：2026-06-15
+
+Workbench 已能直接展示 Provider Trust Bundle 和 provider key refresh ledger：
+
+- Snapshot 字段为 `governance.audit.anchor_providers`。
+- Snapshot 字段为 `governance.audit.provider_key_refreshes`。
+- Provider Trust Summary 展示 provider、trusted provider、key、trusted key、remote JWKS key 和 stale key 数量。
+- Provider Trust 列表展示 endpoint origin、signer、algorithm、active key 和 key ring。
+- Provider key 展示 status、public key hash、source kind、selected kid、pin hash、fetched_at 和 stale_after。
+- Provider Key Refresh 展示 ledger 状态、refresh 总数、成功数、失败数、最近刷新和失败 reason。
+- Snapshot 不展示完整 JWKS URL，不展示 query token。
+- 真实链路测试通过 `trust provider-add --public-key-jwks-url` 生成成功 refresh，再通过错误 pin 生成失败 refresh，由 Workbench snapshot 读取。
+
+当前仍待深化：
+
+- stale cache 自动刷新策略。
+- refresh failure recovery policy。
+- pin policy 与团队规则集联动。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider JWKS Stale Cache Policy
 
 更新时间：2026-06-15
@@ -19,7 +43,6 @@
 - stale cache 自动刷新策略。
 - refresh failure recovery policy。
 - pin policy 与团队规则集联动。
-- Workbench Provider 管理视图。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。

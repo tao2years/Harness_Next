@@ -60,6 +60,8 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const policyViolations = summarizePolicyViolations(evidenceGroups);
   const latestReport = await readLatestGovernanceAuditReport(harnessRoot);
   const reportAnchors = await readGovernanceReportAnchors(harnessRoot);
+  const anchorProviders = await readAnchorProviderTrust(harnessRoot);
+  const providerKeyRefreshes = await readAnchorProviderKeyRefreshes(harnessRoot);
   return {
     audit: {
       registry_event_log: registryEvents.log,
@@ -68,13 +70,25 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       anchor_chain: anchors.chain,
       latest_report_anchor: reportAnchors.latest,
       report_anchor_chain: reportAnchors.chain,
+      anchor_providers: anchorProviders,
+      provider_key_refreshes: providerKeyRefreshes,
       package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
       policy_snapshots: policySnapshots,
       instance_scopes: instanceScopes,
       run_scopes: runScopes,
       policy_violations: policyViolations,
       latest_report: latestReport,
-      coverage: summarizeGovernanceCoverage({ registryEvents, anchors, reportAnchors, policySnapshots, instanceScopes, runScopes, policyViolations })
+      coverage: summarizeGovernanceCoverage({
+        registryEvents,
+        anchors,
+        reportAnchors,
+        anchorProviders,
+        providerKeyRefreshes,
+        policySnapshots,
+        instanceScopes,
+        runScopes,
+        policyViolations
+      })
     }
   };
 }
@@ -396,6 +410,136 @@ function summarizeRemoteAnchorReceipt(receipt) {
   };
 }
 
+async function readAnchorProviderTrust(harnessRoot) {
+  const trustPath = join(harnessRoot, 'governance', 'anchor-providers.json');
+  const bundle = await readJsonFile(trustPath, null);
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  const summaries = providers.map(summarizeAnchorProvider).filter(Boolean);
+  const keys = summaries.flatMap((provider) => provider.keys ?? []);
+  return {
+    path: trustPath,
+    schema_version: bundle?.schema_version ?? 1,
+    updated_at: bundle?.updated_at ?? null,
+    updated_by: bundle?.updated_by ?? null,
+    provider_count: summaries.length,
+    trusted_provider_count: summaries.filter((provider) => provider.status === 'trusted').length,
+    key_count: keys.length,
+    trusted_key_count: keys.filter((key) => key.status === 'trusted').length,
+    remote_jwks_key_count: keys.filter((key) => key.public_key_source?.kind === 'remote_jwks').length,
+    stale_key_count: keys.filter((key) => isRemoteJwksKeyStale(key)).length,
+    providers: summaries
+  };
+}
+
+function summarizeAnchorProvider(provider) {
+  if (!provider || typeof provider !== 'object') {
+    return null;
+  }
+  const keys = Array.isArray(provider.keys) && provider.keys.length > 0
+    ? provider.keys.map((key) => summarizeAnchorProviderKey(key, provider)).filter(Boolean)
+    : [summarizeAnchorProviderKey(provider, provider)].filter((key) => key.public_key_hash || key.key_id || key.public_key_source);
+  return {
+    provider_id: provider.provider_id ?? null,
+    endpoint_origin: provider.endpoint_origin ?? null,
+    endpoint_hash: provider.endpoint_hash ?? null,
+    signer: provider.signer ?? null,
+    algorithms: Array.isArray(provider.algorithms) ? provider.algorithms : [],
+    status: provider.status ?? 'untrusted',
+    key_id: provider.key_id ?? null,
+    public_key_hash: provider.public_key_hash ?? null,
+    public_key_source: summarizePublicKeySource(provider.public_key_source ?? null),
+    key_count: keys.length,
+    trusted_key_count: keys.filter((key) => key.status === 'trusted').length,
+    remote_jwks_key_count: keys.filter((key) => key.public_key_source?.kind === 'remote_jwks').length,
+    stale_key_count: keys.filter((key) => isRemoteJwksKeyStale(key)).length,
+    keys,
+    valid_from: provider.valid_from ?? null,
+    valid_until: provider.valid_until ?? null,
+    updated_at: provider.updated_at ?? null
+  };
+}
+
+function summarizeAnchorProviderKey(key, provider = {}) {
+  if (!key || typeof key !== 'object') {
+    return null;
+  }
+  return {
+    key_id: key.key_id ?? provider.key_id ?? null,
+    algorithm: key.algorithm ?? null,
+    status: key.status ?? provider.status ?? 'trusted',
+    status_reason: key.status_reason ?? null,
+    public_key_hash: key.public_key_hash ?? provider.public_key_hash ?? null,
+    public_key_source: summarizePublicKeySource(key.public_key_source ?? provider.public_key_source ?? null),
+    valid_from: key.valid_from ?? provider.valid_from ?? null,
+    valid_until: key.valid_until ?? provider.valid_until ?? null,
+    status_updated_at: key.status_updated_at ?? null,
+    updated_at: key.updated_at ?? provider.updated_at ?? null
+  };
+}
+
+function summarizePublicKeySource(source) {
+  if (!source || typeof source !== 'object') {
+    return null;
+  }
+  return {
+    kind: source.kind ?? null,
+    endpoint_origin: source.endpoint_origin ?? null,
+    endpoint_hash: source.endpoint_hash ?? null,
+    key_count: source.key_count ?? null,
+    selected_kid: source.selected_kid ?? null,
+    pin_hash: source.pin_hash ?? null,
+    max_age_days: source.max_age_days ?? null,
+    fetched_at: source.fetched_at ?? null,
+    stale_after: source.stale_after ?? null
+  };
+}
+
+function isRemoteJwksKeyStale(key) {
+  const staleAfter = key?.public_key_source?.stale_after;
+  return key?.public_key_source?.kind === 'remote_jwks' && staleAfter && Date.parse(staleAfter) < Date.now();
+}
+
+async function readAnchorProviderKeyRefreshes(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-refreshes.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const refreshes = events.map(summarizeAnchorProviderKeyRefresh);
+  const failures = refreshes.filter((event) => event.status === 'failed');
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    refresh_count: events.length,
+    refreshed_count: refreshes.filter((event) => event.status === 'refreshed').length,
+    failed_count: failures.length,
+    failures,
+    refreshes
+  };
+}
+
+function summarizeAnchorProviderKeyRefresh(event) {
+  return {
+    seq: event.seq,
+    event_hash: event.event_hash,
+    provider_id: event.provider_id ?? null,
+    key_id: event.key_id ?? null,
+    status: event.status ?? 'unknown',
+    reason: event.reason ?? null,
+    detail: event.detail ?? null,
+    public_key_hash: event.public_key_hash ?? null,
+    public_key_source: summarizePublicKeySource(event.public_key_source ?? null),
+    timestamp: event.timestamp ?? null
+  };
+}
+
 async function readPackagePolicySnapshots(registryRoot) {
   const packagesRoot = join(registryRoot, 'packages');
   const packageIds = await listDirNames(packagesRoot);
@@ -510,7 +654,17 @@ function summarizeDependencyGraph(graph) {
   };
 }
 
-function summarizeGovernanceCoverage({ registryEvents, anchors, reportAnchors = { latest: null, chain: [] }, policySnapshots, instanceScopes, runScopes, policyViolations }) {
+function summarizeGovernanceCoverage({
+  registryEvents,
+  anchors,
+  reportAnchors = { latest: null, chain: [] },
+  anchorProviders = { provider_count: 0, key_count: 0, remote_jwks_key_count: 0, stale_key_count: 0 },
+  providerKeyRefreshes = { refresh_count: 0, failed_count: 0 },
+  policySnapshots,
+  instanceScopes,
+  runScopes,
+  policyViolations
+}) {
   return {
     registry_event_log_status: registryEvents.log.status,
     registry_event_count: registryEvents.log.event_count,
@@ -518,6 +672,13 @@ function summarizeGovernanceCoverage({ registryEvents, anchors, reportAnchors = 
     anchor_count: anchors.chain.length,
     report_anchor_count: reportAnchors.chain.length,
     latest_report_anchor_id: reportAnchors.latest?.anchor_id ?? null,
+    anchor_provider_count: anchorProviders.provider_count ?? 0,
+    anchor_provider_trusted_count: anchorProviders.trusted_provider_count ?? 0,
+    anchor_provider_key_count: anchorProviders.key_count ?? 0,
+    anchor_provider_remote_jwks_key_count: anchorProviders.remote_jwks_key_count ?? 0,
+    anchor_provider_stale_key_count: anchorProviders.stale_key_count ?? 0,
+    anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
+    anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
     package_policy_count: policySnapshots.length,
     package_policy_rule_count: policySnapshots.reduce((sum, policy) => sum + (policy.rule_count ?? 0), 0),
     instance_scope_count: instanceScopes.length,

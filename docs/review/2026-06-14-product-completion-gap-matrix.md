@@ -1,5 +1,31 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Workbench Provider 管理视图
+
+更新时间：2026-06-15 00:55:41 +08:00
+
+本轮关闭 Provider 治理对象可见性的首批缺口：Provider Trust Bundle、remote JWKS key source 和 provider key refresh ledger 已进入 Workbench 控制平面。
+
+已完成：
+
+- Workbench snapshot 暴露 provider trust summary。
+- Workbench snapshot 暴露 provider key refresh ledger summary。
+- Workbench coverage 暴露 provider、key、remote JWKS、stale key 和 refresh failure 计数。
+- Workbench 页面新增 Provider 管理视图。
+- 页面展示 provider 级 endpoint、signer、algorithm、status 和 active key。
+- 页面展示 key 级 status、hash、source、pin hash 和 stale_after。
+- 页面展示 refresh ledger 状态、成功/失败计数、最近 refresh 和失败 reason。
+- 真实链路测试覆盖远程 JWKS 成功注册、错误 pin 失败、snapshot 脱敏和 coverage 计数。
+
+剩余缺口更新：
+
+- Provider 管理视图首批能力已落地。
+- stale cache 自动刷新策略仍未完成。
+- refresh failure recovery policy 仍未完成。
+- pin policy 与团队规则集联动仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Provider JWKS Stale Cache Policy
 
 更新时间：2026-06-15 00:44:13 +08:00
@@ -21,7 +47,6 @@
 - stale cache 自动刷新策略仍未完成。
 - refresh failure recovery policy 仍未完成。
 - pin policy 与团队规则集联动仍未完成。
-- Workbench Provider 管理视图仍未完成。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 

@@ -1053,6 +1053,10 @@ tests|command_result|npm test</textarea></label>
         <div id="governance-audit" class="stack"></div>
       </div>
       <div class="panel wide">
+        <div class="panel-title"><h2>Provider 管理</h2></div>
+        <div id="provider-management" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>审计报告详情</h2></div>
         <div id="audit-report-detail" class="stack"></div>
       </div>
@@ -2259,6 +2263,7 @@ function render(snapshot) {
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderGovernanceAudit(snapshot.governance?.audit ?? null);
+  renderProviderManagement(snapshot.governance?.audit ?? null);
   renderContextLifecycle(snapshot.contexts ?? []);
   attachContextDetailLinks(snapshot.contexts ?? []);
   renderRuns(snapshot.runs);
@@ -2484,6 +2489,54 @@ function renderGovernanceAudit(audit) {
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance / Run Scope</div><div class="muted">冻结边界与运行事实关联</div></div><span class="badge published">' + escapeHtml(coverage.instance_scope_count ?? 0) + '</span></div>' + (instances || '<div class="empty">暂无 Instance 范围</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance Policy Violations</div><div class="muted">运行时边界拒绝与 violation evidence</div></div><span class="badge blocked">' + escapeHtml(coverage.policy_violation_count ?? 0) + '</span></div>' + (violations || '<div class="empty">暂无 Instance policy violation</div>') + '</article>';
+}
+
+function renderProviderManagement(audit) {
+  const target = document.getElementById('provider-management');
+  if (!target) {
+    return;
+  }
+  if (!audit) {
+    target.innerHTML = '<div class="empty">暂无 Provider 治理事实</div>';
+    return;
+  }
+  const providers = audit.anchor_providers ?? {};
+  const refreshes = audit.provider_key_refreshes ?? {};
+  const providerItems = (providers.providers ?? []).map((provider) => {
+    const algorithms = (provider.algorithms ?? []).join(', ') || 'none';
+    const keys = (provider.keys ?? []).map(renderProviderKeyLine).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(provider.provider_id ?? 'unknown-provider') + '</div><div class="muted">' + escapeHtml(provider.endpoint_origin ?? 'no endpoint') + ' · signer ' + escapeHtml(provider.signer ?? 'unknown') + '</div></div><span class="badge ' + className(provider.status) + '">' + escapeHtml(provider.status ?? 'unknown') + '</span></div><div class="muted">algorithm ' + escapeHtml(algorithms) + ' · active key ' + escapeHtml(provider.key_id ?? 'none') + ' · keys ' + escapeHtml(provider.key_count ?? 0) + ' · remote JWKS ' + escapeHtml(provider.remote_jwks_key_count ?? 0) + ' · stale ' + escapeHtml(provider.stale_key_count ?? 0) + '</div><div class="stage-list">' + (keys || '<div class="empty">暂无 Provider key</div>') + '</div></article>';
+  }).join('');
+  const failureItems = (refreshes.failures ?? []).slice(-5).map(renderProviderRefreshLine).join('');
+  const recentRefreshItems = (refreshes.refreshes ?? []).slice(-6).map(renderProviderRefreshLine).join('');
+  target.innerHTML =
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust Summary</div><div class="muted">' + escapeHtml(providers.path ?? '') + '</div></div><span class="badge published">' + escapeHtml(providers.provider_count ?? 0) + '</span></div><div class="muted">trusted providers ' + escapeHtml(providers.trusted_provider_count ?? 0) + ' · keys ' + escapeHtml(providers.key_count ?? 0) + ' · trusted keys ' + escapeHtml(providers.trusted_key_count ?? 0) + ' · remote JWKS keys ' + escapeHtml(providers.remote_jwks_key_count ?? 0) + ' · stale keys ' + escapeHtml(providers.stale_key_count ?? 0) + '</div><div class="muted">updated ' + escapeHtml(providers.updated_at ?? 'none') + ' · by ' + escapeHtml(providers.updated_by ?? 'unknown') + '</div></article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Refresh</div><div class="muted">' + escapeHtml(refreshes.event_log?.path ?? '') + '</div></div><span class="badge ' + className(refreshes.event_log?.status) + '">' + escapeHtml(refreshes.event_log?.status ?? 'unknown') + '</span></div><div class="muted">refreshes ' + escapeHtml(refreshes.refresh_count ?? 0) + ' · success ' + escapeHtml(refreshes.refreshed_count ?? 0) + ' · failed ' + escapeHtml(refreshes.failed_count ?? 0) + ' · chain failures ' + escapeHtml(refreshes.event_log?.failure_count ?? 0) + '</div>' + (failureItems ? '<div class="muted">失败记录</div><div class="stage-list">' + failureItems + '</div>' : '') + (recentRefreshItems ? '<div class="muted">最近刷新</div><div class="stage-list">' + recentRefreshItems + '</div>' : '<div class="empty">暂无 Provider key refresh</div>') + '</article>' +
+    (providerItems || '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust</div><div class="muted">暂无可信 Provider</div></div><span class="badge unknown">none</span></div></article>');
+}
+
+function renderProviderKeyLine(key) {
+  const source = key.public_key_source ?? {};
+  const sourceParts = [
+    source.kind,
+    source.selected_kid ? 'kid ' + source.selected_kid : null,
+    source.endpoint_origin,
+    source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null,
+    source.stale_after ? 'stale after ' + source.stale_after : null
+  ].filter(Boolean).join(' · ') || 'no source';
+  return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(key.key_id ?? 'default-key') + '</strong><span class="badge ' + className(key.status) + '">' + escapeHtml(key.status ?? 'unknown') + '</span></div><div class="muted">algorithm ' + escapeHtml(key.algorithm ?? 'provider-default') + ' · hash ' + escapeHtml(shortHash(key.public_key_hash)) + '</div><div class="muted">' + escapeHtml(sourceParts) + '</div></div>';
+}
+
+function renderProviderRefreshLine(refresh) {
+  const source = refresh.public_key_source ?? {};
+  const sourceParts = [
+    source.kind,
+    source.selected_kid ? 'kid ' + source.selected_kid : null,
+    source.endpoint_origin,
+    source.pin_hash ? 'pin ' + shortHash(source.pin_hash) : null
+  ].filter(Boolean).join(' · ') || 'no source';
+  const reason = refresh.reason ? ' · ' + refresh.reason : '';
+  return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(refresh.seq ?? 'n/a') + ' · ' + escapeHtml(refresh.provider_id ?? 'unknown') + '</strong><span class="badge ' + className(refresh.status) + '">' + escapeHtml(refresh.status ?? 'unknown') + '</span></div><div class="muted">key ' + escapeHtml(refresh.key_id ?? 'none') + reason + ' · hash ' + escapeHtml(shortHash(refresh.public_key_hash)) + '</div><div class="muted">' + escapeHtml(sourceParts) + '</div></div>';
 }
 
 async function loadAuditReportDetail(reportId, findingIndex = null, findingId = null) {

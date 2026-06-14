@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { canonicalJson, sha256Hex } from '../src/core/hash.mjs';
 import { compilePackage, startRun } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 import { buildGovernanceAuditReportDetail, buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
@@ -201,6 +203,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
+    assert.match(app, /Provider 管理/);
+    assert.match(app, /id="provider-management"/);
     assert.match(app, /id="audit-report-form"/);
     assert.match(app, /id="audit-report-anchor-form"/);
     assert.match(app, /Provider URL/);
@@ -223,6 +227,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /data-audit-finding-id/);
     assert.match(appScript, /Governance Audit Report/);
     assert.match(appScript, /renderGovernanceAudit/);
+    assert.match(appScript, /renderProviderManagement/);
+    assert.match(appScript, /Provider Trust Summary/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -245,6 +251,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(snapshot.templates.some((template) => template.template_id === 'frontend-feature-delivery'), true);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
+    assert.equal(snapshot.governance.audit.anchor_providers.provider_count, 0);
+    assert.equal(snapshot.governance.audit.provider_key_refreshes.refresh_count, 0);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 0);
     assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.coverage.package_policy_count, 1);
     assert.deepEqual(snapshot.contexts, []);
@@ -261,6 +270,109 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.deepEqual(snapshot.traces, []);
   } finally {
     await close(server);
+  }
+});
+
+test('workbench snapshot surfaces provider trust and key refresh governance', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-provider-governance-'));
+  const { publicKey } = generateKeyPairSync('ed25519');
+  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'workbench-provider-key' };
+  let jwksRequests = 0;
+  let port = null;
+  const remote = createServer((request, response) => {
+    if (request.method === 'GET' && request.url.startsWith('/jwks')) {
+      jwksRequests += 1;
+      sendJson(response, 200, { keys: [publicJwk] });
+      return;
+    }
+    sendJson(response, 404, { error: 'not found' });
+  });
+  await listen(remote);
+  try {
+    port = remote.address().port;
+    const pinHash = sha256Hex(canonicalJson(publicJwk));
+    await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'workbench-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'workbench-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'workbench-provider-key',
+      '--public-key-jwks-url',
+      `http://127.0.0.1:${port}/jwks?token=secret-token`,
+      '--public-key-pin-sha256',
+      pinHash,
+      '--public-key-jwks-max-age-days',
+      '7',
+      '--actor',
+      'security-admin'
+    ]);
+    await assert.rejects(
+      () =>
+        runCli([
+          'trust',
+          'provider-add',
+          '--root',
+          root,
+          '--provider-id',
+          'workbench-provider',
+          '--endpoint-origin',
+          `http://127.0.0.1:${port}`,
+          '--signer',
+          'workbench-provider',
+          '--algorithm',
+          'ed25519-remote-receipt',
+          '--key-id',
+          'workbench-provider-key',
+          '--public-key-jwks-url',
+          `http://127.0.0.1:${port}/jwks?token=secret-token`,
+          '--public-key-pin-sha256',
+          'wrong-pin-hash',
+          '--public-key-jwks-max-age-days',
+          '7',
+          '--actor',
+          'security-admin'
+        ]),
+      /JWKS public key pin hash mismatch/
+    );
+
+    const snapshot = await buildWorkbenchSnapshot({ root });
+    const providers = snapshot.governance.audit.anchor_providers;
+    const provider = providers.providers[0];
+    const key = provider.keys[0];
+    const refreshes = snapshot.governance.audit.provider_key_refreshes;
+
+    assert.equal(jwksRequests, 2);
+    assert.equal(providers.provider_count, 1);
+    assert.equal(providers.trusted_provider_count, 1);
+    assert.equal(providers.key_count, 1);
+    assert.equal(providers.remote_jwks_key_count, 1);
+    assert.equal(provider.provider_id, 'workbench-provider');
+    assert.equal(provider.endpoint_origin, `http://127.0.0.1:${port}`);
+    assert.equal(provider.key_count, 1);
+    assert.equal(key.key_id, 'workbench-provider-key');
+    assert.equal(key.public_key_source.kind, 'remote_jwks');
+    assert.equal(key.public_key_source.endpoint_origin, `http://127.0.0.1:${port}`);
+    assert.equal(key.public_key_source.selected_kid, 'workbench-provider-key');
+    assert.equal(key.public_key_source.pin_hash, pinHash);
+    assert.equal(refreshes.event_log.status, 'valid');
+    assert.equal(refreshes.refresh_count, 2);
+    assert.equal(refreshes.refreshed_count, 1);
+    assert.equal(refreshes.failed_count, 1);
+    assert.equal(refreshes.failures[0].reason, 'jwks_pin_mismatch');
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 1);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(JSON.stringify(snapshot).includes('secret-token'), false);
+  } finally {
+    await close(remote);
   }
 });
 

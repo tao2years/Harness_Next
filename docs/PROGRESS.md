@@ -1,5 +1,48 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Provider 管理视图
+
+更新时间：2026-06-15 00:55:41 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Provider Trust Bundle、远程 JWKS key source 和 provider key refresh ledger 接入 Workbench，使可信根成为控制平面中可浏览、可对照、可追溯的治理对象。
+
+已完成：
+
+- Workbench snapshot 新增 `governance.audit.anchor_providers`。
+- Workbench snapshot 新增 `governance.audit.provider_key_refreshes`。
+- Workbench governance coverage 新增 provider、key、remote JWKS、stale key、refresh failure 计数。
+- Workbench 页面新增 `Provider 管理` 区域。
+- 页面展示 Provider Trust Summary、Provider Key Refresh 和 Provider Trust 列表。
+- Provider key 展示 status、hash、source、selected kid、pin hash 和 stale_after。
+- Refresh ledger 展示链状态、成功/失败计数、最近刷新和失败原因。
+- Snapshot 与页面只使用脱敏 source metadata，不展示完整 JWKS URL 或 query token。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-provider-management.md
+```
+
+已通过验证：
+
+```text
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/workbench.test.mjs --test-name-pattern "app shell|provider trust"
+npm test
+codeagentcli plugin validate .
+浏览器冒烟：http://127.0.0.1:4791 页面存在 Provider 管理、Provider Trust Summary、Provider Key Refresh
+```
+
+下一步优先级：
+
+1. stale cache 自动刷新策略。
+2. refresh failure recovery policy。
+3. pin policy 与团队规则集联动。
+4. X.509 证书链验证。
+5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Provider JWKS Stale Cache Policy
 
 更新时间：2026-06-15 00:44:13 +08:00
@@ -37,9 +80,8 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|stal
 1. stale cache 自动刷新策略。
 2. refresh failure recovery policy。
 3. pin policy 与团队规则集联动。
-4. Workbench Provider 管理视图。
-5. X.509 证书链验证。
-6. Receipt 在线重新验证入口与透明日志 inclusion proof。
+4. X.509 证书链验证。
+5. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Provider JWKS Refresh Findings
 
