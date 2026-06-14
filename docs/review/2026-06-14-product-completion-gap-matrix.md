@@ -1,4 +1,29 @@
-# Harness_Next 成品系统缺口矩阵
+﻿# Harness_Next 成品系统缺口矩阵
+
+## 最新更新：Provider X.509 Certificate Chain
+
+更新时间：2026-06-15 02:43:00 +08:00
+
+本轮关闭 Provider Trust 不能基于 X.509 证书链建立真实 trust material 的缺口：Runtime 现在可以校验证书链并从 leaf certificate 导出 SPKI public key，CLI、Governance Audit、Workbench 和端到端 receipt 验签均已接入。
+
+已完成：
+
+- `trust provider-add` 支持 X.509 chain / root CA / root fingerprint / certificate host。
+- Runtime 校验证书 issuer、签名、有效期、root fingerprint 和 leaf host。
+- leaf certificate SPKI public key 进入 provider key ring。
+- remote receipt Ed25519 验签可使用 X.509 导出的 public key。
+- 新增 X.509 verification ledger。
+- `public_key_source.kind` 新增 `x509_certificate_chain`。
+- Governance Audit Report 新增 `anchor_provider_x509_verifications`。
+- Governance Audit coverage 新增 X.509 key / verification 计数。
+- Workbench Provider 管理视图新增 Provider X.509 Verification 卡片。
+- trust bundle、verification ledger 和 Workbench snapshot 不持久化 PEM、证书文件路径、Subject / SAN 原文。
+
+剩余缺口更新：
+
+- X.509 证书链验证已落地。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+- Trace 图谱和 Evolution 对 provider trust / X.509 / pin policy / recovery 的联动仍需深化。
 
 ## 最新更新：Provider JWKS Pin Policy Rules
 
@@ -23,7 +48,7 @@
 剩余缺口更新：
 
 - pin policy 与团队规则集联动已落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 - Trace 图谱和 Evolution 对 provider pin policy 的进一步联动仍需深化。
 
@@ -50,7 +75,7 @@
 
 - refresh failure recovery policy 已落地。
 - pin policy 与团队规则集联动已落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 - Trace 图谱和 Evolution 对 provider refresh recovery 的进一步联动仍需深化。
 
@@ -75,7 +100,7 @@
 - stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 已落地。
 - pin policy 与团队规则集联动已在后续增量落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider Key Status Ledger
@@ -101,7 +126,7 @@
 - stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 已落地。
 - pin policy 与团队规则集联动已在后续增量落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Workbench Provider 管理视图
@@ -128,7 +153,7 @@
 - stale cache 自动刷新策略已落地。
 - refresh failure recovery policy 已落地。
 - pin policy 与团队规则集联动已在后续增量落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider JWKS Stale Cache Policy
@@ -152,7 +177,7 @@
 - stale cache 自动刷新策略已在后续增量落地。
 - refresh failure recovery policy 已在后续增量落地。
 - pin policy 与团队规则集联动已在后续增量落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider JWKS Refresh Findings
@@ -178,7 +203,7 @@
 - stale cache 自动刷新与 refresh failure recovery policy 已在后续增量落地。
 - pin policy 与团队规则集联动已在后续增量落地。
 - Workbench Provider 管理视图首批能力已落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider JWKS Pinning
@@ -200,7 +225,7 @@
 - 远程 JWKS 拉取、刷新和 pinning 首批能力已落地。
 - JWKS missing kid finding 与 stale cache finding 已在后续增量落地。
 - pin policy 与团队规则集联动已在后续增量落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider Remote JWKS Refresh
@@ -224,7 +249,7 @@
 
 - 远程 JWKS 拉取与刷新首批能力已落地。
 - JWKS pinning、missing kid finding、stale cache finding 已在后续增量落地。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider JWK Trust Material
@@ -246,7 +271,7 @@
 - JWK / JWKS 本地输入首批能力已经落地。
 - 远程 JWKS URL 拉取、缓存、刷新和 pinning 已在后续增量落地。
 - JWKS kid 轮换发现与 missing key finding 仍未完成。
-- X.509 证书链验证仍未完成。
+- X.509 证书链验证已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
 ## 最新更新：Provider Key Status Governance
@@ -267,7 +292,7 @@
 剩余缺口更新：
 
 - Provider key rotation 与 key lifecycle 首批能力已经落地。
-- Provider trust material 仍需补 JWK / JWKS 与 X.509 证书链。
+- Provider trust material 已补 JWK / JWKS 与 X.509 证书链。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线的下一阶段重点。
 - Provider key 状态变更还需要进入独立治理 ledger，并接入 Workbench Provider 管理视图。
 
@@ -289,7 +314,7 @@
 
 - key rotation 首批能力已落地。
 - 后续需要补 key revocation / suspended 治理入口。
-- JWK / JWKS 与 X.509 证书链仍未完成。
+- JWK / JWKS 与 X.509 证书链已落地。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是下一阶段可信性重点。
 
 ## 最新更新：Provider Ed25519 真实验签

@@ -1,5 +1,58 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider X.509 Certificate Chain
+
+更新时间：2026-06-15 02:43:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Provider Trust 的 X.509 证书链验证接入 Runtime 控制平面，让 provider key trust material 可以来自已校验的证书链，并进入 Governance Audit、Workbench 和端到端验签链路。
+
+已完成：
+
+- Runtime 新增 X.509 certificate chain 解析与校验。
+- `trust provider-add` 支持 `--x509-chain-file`。
+- `trust provider-add` 支持 `--x509-root-ca-file`。
+- `trust provider-add` 支持 `--x509-trust-anchor-sha256`。
+- `trust provider-add` 支持 `--x509-certificate-host`。
+- Runtime 校验证书 issuer、签名、有效期、root fingerprint 和 leaf host。
+- leaf certificate SPKI public key 进入 provider key ring。
+- remote receipt Ed25519 验签复用 X.509 导出的 SPKI public key。
+- 新增 `.harness/governance/anchor-provider-x509-verifications.jsonl`。
+- `public_key_source.kind` 新增 `x509_certificate_chain`。
+- Governance Audit Report 新增 `anchor_provider_x509_verifications`。
+- Governance Audit coverage 新增 X.509 key / verification 计数。
+- X.509 source 失效会生成 `x509_certificate_chain_invalid`。
+- `evaluateAnchorProviderTrust()` 会把失效 X.509 source 判为 `untrusted`。
+- Workbench Provider 管理视图新增 `Provider X.509 Verification`。
+- trust bundle、verification ledger 和 Workbench snapshot 不持久化 PEM、证书文件路径、Subject / SAN 原文。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-x509-certificate-chain.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "X.509|x509"
+node --test test/workbench.test.mjs --test-name-pattern "app shell|provider trust"
+npm test
+codeagentcli plugin validate .
+Workbench browser smoke: title=Harness_Next Workbench, Provider X.509 Verification / Provider Pin Policy / Provider 管理 / 治理审计可见
+```
+
+下一步优先级：
+
+1. Receipt 在线重新验证入口与透明日志 inclusion proof。
+2. Trace 图谱接入 provider X.509、pin policy 与 refresh recovery 链路。
+3. Evolution 从连续 provider trust failure 中生成治理候选。
+
 ## 最新增量：Provider JWKS Pin Policy Rules
 
 更新时间：2026-06-15 02:45:00 +08:00

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign as signPayload } from 'node:crypto';
+import { generateKeyPairSync, sign as signPayload, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -9,6 +9,30 @@ import { tmpdir } from 'node:os';
 import { canonicalJson, sha256Hex } from '../src/core/hash.mjs';
 import { compilePackage } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
+
+const X509_TEST_LEAF_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----
+MC4CAQAwBQYDK2VwBCIEINolGf3kNnGwX2h7XMldQd0TrV6VSjORd7rgR1vxqauw
+-----END PRIVATE KEY-----`;
+
+const X509_TEST_LEAF_CERT = `-----BEGIN CERTIFICATE-----
+MIIBXjCCARCgAwIBAgIUXfZE64dO2P7kb40o12os3A2OYT8wBQYDK2VwMBwxGjAY
+BgNVBAMMEUhhcm5lc3MgVGVzdCBSb290MB4XDTI2MDYxNDE4MjgwOVoXDTM2MDYx
+MTE4MjgwOVowHjEcMBoGA1UEAwwTYW5jaG9yLmV4YW1wbGUudGVzdDAqMAUGAytl
+cAMhAOBe7Rpy37m3Mk2I4c5YjsRFgi/U05N6sT9H5yGKax/so2IwYDAeBgNVHREE
+FzAVghNhbmNob3IuZXhhbXBsZS50ZXN0MB0GA1UdDgQWBBQESHNtXjBEBnh4bWmG
+h0TJtmBO3jAfBgNVHSMEGDAWgBTVK1TJKzlixd4JhdbdqCqBzpRwEjAFBgMrZXAD
+QQAxVha/IkMvs+rIC42QptRk+n0BEXdXcokd+mIe01Y0lMQC89tx8m2NAFUuXaX4
+yuLqGW/Xlvf+bJdT40NhhzQM
+-----END CERTIFICATE-----`;
+
+const X509_TEST_ROOT_CERT = `-----BEGIN CERTIFICATE-----
+MIIBGjCBzaADAgECAhQesIDY5V8eK2O1+EYBXAnvGqyEDjAFBgMrZXAwHDEaMBgG
+A1UEAwwRSGFybmVzcyBUZXN0IFJvb3QwHhcNMjYwNjE0MTgyODA5WhcNMzYwNjEx
+MTgyODA5WjAcMRowGAYDVQQDDBFIYXJuZXNzIFRlc3QgUm9vdDAqMAUGAytlcAMh
+AG9+b8v6HVBfKhuUPid8YQS1Xyibam/l0X5hHxzcbyBOoyEwHzAdBgNVHQ4EFgQU
+1StUySs5YsXeCYXW3agqgc6UcBIwBQYDK2VwA0EAXqQRySZafpNH09KAmVfbsxIv
+wOIwYod5MQOXum9cCAlHXddiDAUo/R9EI5X5JysRjjwr2HRsyZ3fGYz3zuAOAg==
+-----END CERTIFICATE-----`;
 
 test('package registry publishes a package version and resolves latest deterministically', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-'));
@@ -1199,6 +1223,198 @@ test('package registry audit verifies ed25519 signed remote receipts from truste
   } finally {
     await closeHttp(remote);
   }
+});
+
+test('package registry audit verifies remote receipts from X.509 certificate chain trust material', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-x509-anchor-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-x509-anchor',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-x509-anchor',
+    '--version',
+    'latest',
+    '--request',
+    'install x509 audited package'
+  ]);
+  const leafPath = join(root, 'leaf-chain.pem');
+  const rootPath = join(root, 'root-ca.pem');
+  await writeFile(leafPath, X509_TEST_LEAF_CERT, 'utf8');
+  await writeFile(rootPath, X509_TEST_ROOT_CERT, 'utf8');
+  const rootFingerprint = new X509Certificate(X509_TEST_ROOT_CERT).fingerprint256.replace(/:/g, '').toLowerCase();
+  const requests = [];
+  let port = null;
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    const responseBody = {
+      receipt_id: `x509-registry-${requests.length}`,
+      anchor_hash: payload.anchor_hash,
+      log_index: requests.length - 1,
+      committed_at: '2026-06-14T12:25:00.000Z'
+    };
+    const endpointOrigin = `http://127.0.0.1:${port}`;
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: endpointOrigin,
+      endpoint_hash: sha256Hex({
+        protocol: 'http:',
+        host: `127.0.0.1:${port}`,
+        pathname: '/anchors'
+      }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: responseBody.log_index,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signatureValue = signPayload(null, Buffer.from(receiptHash, 'utf8'), X509_TEST_LEAF_PRIVATE_KEY).toString('base64');
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      ...responseBody,
+      receipt_hash: receiptHash,
+      signature: {
+        status: 'signed',
+        algorithm: 'ed25519-remote-receipt',
+        signer: 'x509-provider',
+        key_id: 'x509-test-key',
+        payload_hash: receiptHash,
+        signature_value: signatureValue,
+        signed_at: responseBody.committed_at
+      }
+    }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'x509-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'x509-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'x509-test-key',
+      '--x509-chain-file',
+      leafPath,
+      '--x509-root-ca-file',
+      rootPath,
+      '--x509-trust-anchor-sha256',
+      rootFingerprint,
+      '--x509-certificate-host',
+      'anchor.example.test',
+      '--actor',
+      'security-admin'
+    ]);
+    const anchored = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'x509-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+    const trustBundleText = await readFile(join(root, '.harness', 'governance', 'anchor-providers.json'), 'utf8');
+    const trustBundle = JSON.parse(trustBundleText);
+    const x509LedgerText = await readFile(join(root, '.harness', 'governance', 'anchor-provider-x509-verifications.jsonl'), 'utf8');
+    const source = trustBundle.providers[0].keys[0].public_key_source;
+
+    assert.equal(requests.length, 1);
+    assert.equal(source.kind, 'x509_certificate_chain');
+    assert.equal(source.verification.status, 'verified');
+    assert.equal(source.root_fingerprint_sha256, rootFingerprint);
+    assert.match(source.certificate_chain_hash, /^[a-f0-9]{64}$/);
+    assert.equal(source.certificate_chain, undefined);
+    assert.equal(trustBundleText.includes('BEGIN CERTIFICATE'), false);
+    assert.equal(trustBundleText.includes('anchor.example.test'), false);
+    assert.equal(x509LedgerText.includes('BEGIN CERTIFICATE'), false);
+    assert.equal(x509LedgerText.includes('anchor.example.test'), false);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 1);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_trusted_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_x509_key_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_x509_verified_key_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_x509_verification_count, 1);
+    assert.equal(auditReport.coverage.anchor_provider_x509_verification_failed_count, 0);
+    assert.equal(report.registry.anchors[0].remote_receipt.signature_verification_status, 'verified');
+    assert.equal(report.registry.anchors[0].remote_receipt.provider_trust.status, 'trusted');
+    assert.equal(report.findings.some((finding) => finding.reason === 'x509_certificate_chain_invalid'), false);
+    assert.equal(existsSync(anchored.anchor_path), true);
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
+test('anchor provider rejects X.509 certificate chains with the wrong host', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-x509-host-'));
+  const leafPath = join(root, 'leaf-chain.pem');
+  const rootPath = join(root, 'root-ca.pem');
+  await writeFile(leafPath, X509_TEST_LEAF_CERT, 'utf8');
+  await writeFile(rootPath, X509_TEST_ROOT_CERT, 'utf8');
+  const rootFingerprint = new X509Certificate(X509_TEST_ROOT_CERT).fingerprint256.replace(/:/g, '').toLowerCase();
+
+  await assert.rejects(
+    () =>
+      runCli([
+        'trust',
+        'provider-add',
+        '--root',
+        root,
+        '--provider-id',
+        'x509-provider',
+        '--endpoint-origin',
+        'https://anchor.example.test',
+        '--signer',
+        'x509-provider',
+        '--algorithm',
+        'ed25519-remote-receipt',
+        '--key-id',
+        'x509-test-key',
+        '--x509-chain-file',
+        leafPath,
+        '--x509-root-ca-file',
+        rootPath,
+        '--x509-trust-anchor-sha256',
+        rootFingerprint,
+        '--x509-certificate-host',
+        'wrong.example.test'
+      ]),
+    /X\.509 certificate chain verification failed: x509\.leaf_host_mismatch/
+  );
 });
 
 test('package registry audit verifies ed25519 signed remote receipts from JWK trust material', async () => {

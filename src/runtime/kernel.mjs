@@ -1,6 +1,6 @@
 import { access, copyFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { createPublicKey, timingSafeEqual, verify as verifySignature } from 'node:crypto';
+import { createPublicKey, timingSafeEqual, verify as verifySignature, X509Certificate } from 'node:crypto';
 import { ensureDir, writeJsonFile, readJsonFile } from '../core/fs.mjs';
 import { canonicalJson, sha256BytesHex, sha256Hex } from '../core/hash.mjs';
 import { appendEvent, readEvents, validateEventChain } from './events.mjs';
@@ -1024,6 +1024,10 @@ export async function upsertAnchorProviderTrust({
   keyId = null,
   publicKey = null,
   publicKeyJwksUrl = null,
+  certificateChain = null,
+  trustedRootCertificate = null,
+  trustedRootSha256 = null,
+  certificateHost = null,
   publicKeyPinHash = null,
   publicKeyJwksMaxAgeDays = 30,
   validFrom = null,
@@ -1101,16 +1105,35 @@ export async function upsertAnchorProviderTrust({
       throw error;
     }
   }
-  const normalizedPublicKey = remoteJwks?.publicKey ?? (publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null);
+  const x509Material = certificateChain
+    ? buildX509CertificateTrustMaterial({
+        certificateChain,
+        trustedRootCertificate,
+        trustedRootSha256,
+        certificateHost,
+        verifiedAt: now
+      })
+    : null;
+  if (x509Material) {
+    await recordAnchorProviderX509Verification({
+      root,
+      providerId: safeProviderId,
+      keyId,
+      actor,
+      publicKeyHash: sha256Hex(x509Material.publicKey),
+      source: x509Material.source
+    });
+  }
+  const normalizedPublicKey = remoteJwks?.publicKey ?? x509Material?.publicKey ?? (publicKey ? normalizePublicKeyMaterial(publicKey, { keyId }) : existingProvider?.public_key ?? null);
   const keyRing = upsertProviderKeyRing({
     existingProvider,
     algorithm: normalizedAlgorithm,
     keyId,
     publicKey: normalizedPublicKey,
-    publicKeySource: remoteJwks?.source ?? null,
+    publicKeySource: remoteJwks?.source ?? x509Material?.source ?? null,
     status: normalizedStatus,
     validFrom: validFrom ?? now,
-    validUntil,
+    validUntil: validUntil ?? x509Material?.validUntil ?? null,
     actor,
     now
   });
@@ -1131,10 +1154,10 @@ export async function upsertAnchorProviderTrust({
     key_id: activeKey?.key_id ?? keyId ?? null,
     public_key_hash: activeKey?.public_key_hash ?? (normalizedPublicKey ? sha256Hex(normalizedPublicKey) : null),
     public_key: activeKey?.public_key ?? normalizedPublicKey,
-    public_key_source: activeKey?.public_key_source ?? remoteJwks?.source ?? existingProvider?.public_key_source ?? null,
+    public_key_source: activeKey?.public_key_source ?? remoteJwks?.source ?? x509Material?.source ?? existingProvider?.public_key_source ?? null,
     keys: keyRing.keys,
-    valid_from: validFrom ?? now,
-    valid_until: validUntil ?? null,
+    valid_from: validFrom ?? x509Material?.validFrom ?? now,
+    valid_until: validUntil ?? x509Material?.validUntil ?? null,
     updated_by: actor,
     updated_at: now
   };
@@ -1813,6 +1836,7 @@ export async function generateGovernanceAuditReport({
   const providerKeyRefreshes = await collectAnchorProviderKeyRefreshAuditReport(harnessRoot);
   const providerKeyRefreshRecoveries = await collectAnchorProviderKeyRefreshRecoveryAuditReport(harnessRoot);
   const providerKeyStatuses = await collectAnchorProviderKeyStatusAuditReport(harnessRoot);
+  const providerX509Verifications = await collectAnchorProviderX509VerificationAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -1828,6 +1852,7 @@ export async function generateGovernanceAuditReport({
     providerKeyRefreshRecoveries,
     providerKeyStatuses,
     providerJwksPinPolicies,
+    providerX509Verifications,
     anchorProviderTrust,
     runs
   }));
@@ -1852,6 +1877,7 @@ export async function generateGovernanceAuditReport({
     anchor_provider_key_refreshes: providerKeyRefreshes,
     anchor_provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
     anchor_provider_key_statuses: providerKeyStatuses,
+    anchor_provider_x509_verifications: providerX509Verifications,
     instances,
     runs,
     findings,
@@ -1862,6 +1888,7 @@ export async function generateGovernanceAuditReport({
       providerKeyRefreshRecoveries,
       providerKeyStatuses,
       providerJwksPinPolicies,
+      providerX509Verifications,
       anchorProviderTrust,
       instances,
       runs,
@@ -6062,6 +6089,10 @@ function anchorProviderKeyStatusEventsPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-provider-key-statuses.jsonl');
 }
 
+function anchorProviderX509VerificationEventsPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-provider-x509-verifications.jsonl');
+}
+
 async function recordAnchorProviderKeyRefresh({
   root,
   providerId,
@@ -6083,6 +6114,37 @@ async function recordAnchorProviderKeyRefresh({
     detail,
     public_key_hash: publicKeyHash,
     public_key_source: summarizePublicKeySource(source)
+  });
+}
+
+async function recordAnchorProviderX509Verification({
+  root,
+  providerId,
+  keyId = null,
+  actor = 'cli',
+  publicKeyHash = null,
+  source = null
+}) {
+  return appendEvent(anchorProviderX509VerificationEventsPath(root), {
+    type: 'anchor_provider_x509.verification',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    provider_id: providerId,
+    key_id: keyId ?? null,
+    status: source?.verification?.status ?? 'unknown',
+    reason: source?.verification?.status === 'verified' ? 'chain_verified' : 'chain_unverified',
+    public_key_hash: publicKeyHash,
+    certificate_chain_hash: source?.certificate_chain_hash ?? null,
+    certificate_count: source?.certificate_count ?? null,
+    certificate_host_hash: source?.certificate_host_hash ?? null,
+    leaf_subject_hash: source?.leaf_subject_hash ?? null,
+    leaf_issuer_hash: source?.leaf_issuer_hash ?? null,
+    leaf_fingerprint_sha256: source?.leaf_fingerprint_sha256 ?? null,
+    root_fingerprint_sha256: source?.root_fingerprint_sha256 ?? null,
+    trusted_root_fingerprint_sha256: source?.trusted_root_fingerprint_sha256 ?? null,
+    spki_public_key_hash: source?.spki_public_key_hash ?? null,
+    valid_from: source?.valid_from ?? null,
+    valid_until: source?.valid_until ?? null,
+    verification: summarizeX509Verification(source?.verification ?? null)
   });
 }
 
@@ -7251,6 +7313,51 @@ async function collectAnchorProviderKeyStatusAuditReport(harnessRoot) {
   };
 }
 
+async function collectAnchorProviderX509VerificationAuditReport(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-x509-verifications.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const verifications = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    provider_id: event.provider_id ?? null,
+    key_id: event.key_id ?? null,
+    status: event.status ?? 'unknown',
+    reason: event.reason ?? null,
+    public_key_hash: event.public_key_hash ?? null,
+    certificate_chain_hash: event.certificate_chain_hash ?? null,
+    certificate_count: event.certificate_count ?? null,
+    certificate_host_hash: event.certificate_host_hash ?? null,
+    leaf_subject_hash: event.leaf_subject_hash ?? null,
+    leaf_issuer_hash: event.leaf_issuer_hash ?? null,
+    leaf_fingerprint_sha256: event.leaf_fingerprint_sha256 ?? null,
+    root_fingerprint_sha256: event.root_fingerprint_sha256 ?? null,
+    trusted_root_fingerprint_sha256: event.trusted_root_fingerprint_sha256 ?? null,
+    spki_public_key_hash: event.spki_public_key_hash ?? null,
+    valid_from: event.valid_from ?? null,
+    valid_until: event.valid_until ?? null,
+    verification: summarizeX509Verification(event.verification ?? null),
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    verification_count: verifications.length,
+    verified_count: verifications.filter((event) => event.status === 'verified').length,
+    failed_count: verifications.filter((event) => event.status !== 'verified').length,
+    verifications
+  };
+}
+
 function summarizeAnchorAuditRecord(anchor, anchorKind, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
   const verification = verifyAnchorAuditRecord(anchor, anchorProviderTrust);
   return {
@@ -7439,9 +7546,39 @@ function summarizePublicKeySource(source) {
     selected_kid: source.selected_kid ?? null,
     pin_hash: source.pin_hash ?? null,
     pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(source.pin_policy_ref ?? null),
+    certificate_chain_hash: source.certificate_chain_hash ?? null,
+    certificate_count: source.certificate_count ?? null,
+    certificate_host: source.certificate_host ?? null,
+    certificate_host_hash: source.certificate_host_hash ?? null,
+    leaf_subject_hash: source.leaf_subject_hash ?? null,
+    leaf_issuer_hash: source.leaf_issuer_hash ?? null,
+    leaf_serial_number: source.leaf_serial_number ?? null,
+    leaf_fingerprint_sha256: source.leaf_fingerprint_sha256 ?? null,
+    leaf_subject_alt_name_hash: source.leaf_subject_alt_name_hash ?? null,
+    root_subject_hash: source.root_subject_hash ?? null,
+    root_fingerprint_sha256: source.root_fingerprint_sha256 ?? null,
+    trusted_root_fingerprint_sha256: source.trusted_root_fingerprint_sha256 ?? null,
+    spki_public_key_hash: source.spki_public_key_hash ?? null,
+    valid_from: source.valid_from ?? null,
+    valid_until: source.valid_until ?? null,
+    verified_at: source.verified_at ?? null,
+    verification: summarizeX509Verification(source.verification ?? null),
     max_age_days: source.max_age_days ?? null,
     fetched_at: source.fetched_at ?? null,
     stale_after: source.stale_after ?? null
+  };
+}
+
+function summarizeX509Verification(verification) {
+  if (!verification || typeof verification !== 'object') {
+    return null;
+  }
+  return {
+    status: verification.status ?? null,
+    failure_count: verification.failure_count ?? 0,
+    failures: verification.failures ?? [],
+    trusted_root_fingerprint_sha256: verification.trusted_root_fingerprint_sha256 ?? null,
+    checked_at: verification.checked_at ?? null
   };
 }
 
@@ -7653,6 +7790,22 @@ function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
       reason: 'key_expired'
     };
   }
+  const x509Source = matched.selected_key?.public_key_source?.kind === 'x509_certificate_chain'
+    ? matched.selected_key.public_key_source
+    : matched.public_key_source?.kind === 'x509_certificate_chain'
+      ? matched.public_key_source
+      : null;
+  if (x509Source) {
+    const x509Validation = validateProviderX509Source(x509Source, now);
+    if (x509Validation.status !== 'verified') {
+      return {
+        ...trusted,
+        status: 'untrusted',
+        reason: 'x509_certificate_chain_invalid',
+        x509_failures: x509Validation.failures
+      };
+    }
+  }
   return trusted;
 }
 
@@ -7853,6 +8006,185 @@ function createProviderPublicKey(publicKey) {
   return createPublicKey(normalized);
 }
 
+function buildX509CertificateTrustMaterial({
+  certificateChain,
+  trustedRootCertificate = null,
+  trustedRootSha256 = null,
+  certificateHost = null,
+  verifiedAt = new Date().toISOString()
+} = {}) {
+  const chainPem = normalizeCertificateChain(certificateChain);
+  const trustedRootPem = trustedRootCertificate ? normalizeCertificateChain(trustedRootCertificate)[0] : null;
+  const effectiveChain = trustedRootPem && certificateFingerprintHex(new X509Certificate(chainPem.at(-1))) !== certificateFingerprintHex(new X509Certificate(trustedRootPem))
+    ? [...chainPem, trustedRootPem]
+    : chainPem;
+  if (effectiveChain.length === 0) {
+    throw new Error('X.509 certificate chain is required');
+  }
+  const certificates = effectiveChain.map((pem) => new X509Certificate(pem));
+  const validation = validateX509CertificateChain({
+    certificates,
+    trustedRootSha256,
+    certificateHost,
+    now: new Date(verifiedAt)
+  });
+  if (validation.status !== 'verified') {
+    throw new Error(`X.509 certificate chain verification failed: ${validation.failures.join(', ')}`);
+  }
+  const leaf = certificates[0];
+  const root = certificates.at(-1);
+  const publicKey = leaf.publicKey.export({ type: 'spki', format: 'pem' });
+  const source = {
+    kind: 'x509_certificate_chain',
+    certificate_chain_hash: sha256Hex(effectiveChain),
+    certificate_count: effectiveChain.length,
+    certificate_host_hash: certificateHost ? sha256Hex(String(certificateHost).trim().toLowerCase()) : null,
+    leaf_subject_hash: sha256Hex(leaf.subject),
+    leaf_issuer_hash: sha256Hex(leaf.issuer),
+    leaf_serial_number: leaf.serialNumber,
+    leaf_fingerprint_sha256: certificateFingerprintHex(leaf),
+    leaf_subject_alt_name_hash: leaf.subjectAltName ? sha256Hex(leaf.subjectAltName) : null,
+    root_subject_hash: sha256Hex(root.subject),
+    root_fingerprint_sha256: certificateFingerprintHex(root),
+    trusted_root_fingerprint_sha256: validation.trusted_root_fingerprint_sha256,
+    spki_public_key_hash: sha256Hex(publicKey),
+    valid_from: x509DateToIso(leaf.validFrom),
+    valid_until: x509DateToIso(leaf.validTo),
+    verified_at: verifiedAt,
+    verification: validation
+  };
+  return {
+    publicKey,
+    validFrom: source.valid_from,
+    validUntil: source.valid_until,
+    source
+  };
+}
+
+function normalizeCertificateChain(input) {
+  const raw = String(input ?? '').replace(/\\n/g, '\n').trim();
+  const matches = raw.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+  return matches.map((cert) => cert.trim()).filter(Boolean);
+}
+
+function validateX509CertificateChain({
+  certificates,
+  trustedRootSha256 = null,
+  certificateHost = null,
+  now = new Date()
+}) {
+  const failures = [];
+  if (!Array.isArray(certificates) || certificates.length === 0) {
+    failures.push('x509.chain_missing');
+  }
+  const nowMs = now.getTime();
+  for (let index = 0; index < certificates.length; index += 1) {
+    const certificate = certificates[index];
+    const validFrom = Date.parse(certificate.validFrom);
+    const validTo = Date.parse(certificate.validTo);
+    if (Number.isFinite(validFrom) && validFrom > nowMs) {
+      failures.push(`x509.certificate_${index}_not_yet_valid`);
+    }
+    if (Number.isFinite(validTo) && validTo < nowMs) {
+      failures.push(`x509.certificate_${index}_expired`);
+    }
+    const issuer = certificates[index + 1] ?? certificate;
+    if (!certificate.checkIssued(issuer)) {
+      failures.push(`x509.certificate_${index}_issuer_mismatch`);
+    }
+    try {
+      if (!certificate.verify(issuer.publicKey)) {
+        failures.push(`x509.certificate_${index}_signature_invalid`);
+      }
+    } catch (error) {
+      failures.push(`x509.certificate_${index}_signature_error:${error.message}`);
+    }
+  }
+  const leaf = certificates[0] ?? null;
+  if (leaf && certificateHost) {
+    const checkedHost = leaf.checkHost(String(certificateHost).trim());
+    if (!checkedHost) {
+      failures.push('x509.leaf_host_mismatch');
+    }
+  }
+  const root = certificates.at(-1) ?? null;
+  const rootFingerprint = root ? certificateFingerprintHex(root) : null;
+  const expectedRootFingerprint = normalizeCertificateFingerprint(trustedRootSha256);
+  if (expectedRootFingerprint && rootFingerprint !== expectedRootFingerprint) {
+    failures.push('x509.trusted_root_fingerprint_mismatch');
+  }
+  return {
+    status: failures.length === 0 ? 'verified' : 'failed',
+    failure_count: failures.length,
+    failures,
+    trusted_root_fingerprint_sha256: expectedRootFingerprint ?? rootFingerprint,
+    checked_at: now.toISOString()
+  };
+}
+
+function validateProviderX509Source(source, now = new Date()) {
+  if (!source || source.kind !== 'x509_certificate_chain') {
+    return { status: 'not_applicable', failure_count: 0, failures: [] };
+  }
+  if (Array.isArray(source.certificate_chain) && source.certificate_chain.length > 0) {
+    try {
+      return validateX509CertificateChain({
+        certificates: source.certificate_chain.map((pem) => new X509Certificate(pem)),
+        trustedRootSha256: source.trusted_root_fingerprint_sha256 ?? source.root_fingerprint_sha256 ?? null,
+        certificateHost: source.certificate_host ?? null,
+        now
+      });
+    } catch (error) {
+      return {
+        status: 'failed',
+        failure_count: 1,
+        failures: [`x509.parse_error:${error.message}`],
+        checked_at: now.toISOString()
+      };
+    }
+  }
+  const failures = [];
+  if (source.verification?.status !== 'verified') {
+    failures.push(...(source.verification?.failures ?? ['x509.verification_missing']));
+  }
+  const validFrom = source.valid_from ? Date.parse(source.valid_from) : null;
+  const validUntil = source.valid_until ? Date.parse(source.valid_until) : null;
+  const nowMs = now.getTime();
+  if (validFrom && Number.isFinite(validFrom) && validFrom > nowMs) {
+    failures.push('x509.leaf_not_yet_valid');
+  }
+  if (validUntil && Number.isFinite(validUntil) && validUntil < nowMs) {
+    failures.push('x509.leaf_expired');
+  }
+  return {
+    status: failures.length === 0 ? 'verified' : 'failed',
+    failure_count: failures.length,
+    failures,
+    trusted_root_fingerprint_sha256: source.trusted_root_fingerprint_sha256 ?? source.root_fingerprint_sha256 ?? null,
+    checked_at: now.toISOString()
+  };
+}
+
+function certificateFingerprintHex(certificate) {
+  return String(certificate.fingerprint256 ?? '').replace(/:/g, '').toLowerCase();
+}
+
+function normalizeCertificateFingerprint(value) {
+  if (value == null || value === '') {
+    return null;
+  }
+  const normalized = String(value).replace(/:/g, '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(normalized)) {
+    throw new Error('Trusted root certificate SHA-256 fingerprint must be 64 hex characters');
+  }
+  return normalized;
+}
+
+function x509DateToIso(value) {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
 function normalizePublicKeyMaterial(publicKey, { keyId = null } = {}) {
   const material = String(publicKey).replace(/\\n/g, '\n').trim();
   const parsed = parsePublicKeyJson(material);
@@ -7903,6 +8235,23 @@ function normalizePublicKeySource(source) {
     selected_kid: typeof source.selected_kid === 'string' ? source.selected_kid : null,
     pin_hash: typeof source.pin_hash === 'string' ? source.pin_hash : null,
     pin_policy_ref: summarizeProviderJwksPinPolicyRefFromSource(source.pin_policy_ref ?? null),
+    certificate_chain_hash: typeof source.certificate_chain_hash === 'string' ? source.certificate_chain_hash : null,
+    certificate_count: Number.isInteger(source.certificate_count) ? source.certificate_count : null,
+    certificate_host: typeof source.certificate_host === 'string' ? source.certificate_host : null,
+    certificate_host_hash: typeof source.certificate_host_hash === 'string' ? source.certificate_host_hash : null,
+    leaf_subject_hash: typeof source.leaf_subject_hash === 'string' ? source.leaf_subject_hash : null,
+    leaf_issuer_hash: typeof source.leaf_issuer_hash === 'string' ? source.leaf_issuer_hash : null,
+    leaf_serial_number: typeof source.leaf_serial_number === 'string' ? source.leaf_serial_number : null,
+    leaf_fingerprint_sha256: typeof source.leaf_fingerprint_sha256 === 'string' ? source.leaf_fingerprint_sha256 : null,
+    leaf_subject_alt_name_hash: typeof source.leaf_subject_alt_name_hash === 'string' ? source.leaf_subject_alt_name_hash : null,
+    root_subject_hash: typeof source.root_subject_hash === 'string' ? source.root_subject_hash : null,
+    root_fingerprint_sha256: typeof source.root_fingerprint_sha256 === 'string' ? source.root_fingerprint_sha256 : null,
+    trusted_root_fingerprint_sha256: typeof source.trusted_root_fingerprint_sha256 === 'string' ? source.trusted_root_fingerprint_sha256 : null,
+    spki_public_key_hash: typeof source.spki_public_key_hash === 'string' ? source.spki_public_key_hash : null,
+    valid_from: typeof source.valid_from === 'string' ? source.valid_from : null,
+    valid_until: typeof source.valid_until === 'string' ? source.valid_until : null,
+    verified_at: typeof source.verified_at === 'string' ? source.verified_at : null,
+    verification: summarizeX509Verification(source.verification ?? null),
     max_age_days: Number.isInteger(source.max_age_days) ? source.max_age_days : null,
     fetched_at: typeof source.fetched_at === 'string' ? source.fetched_at : null,
     stale_after: typeof source.stale_after === 'string' ? source.stale_after : null
@@ -8122,6 +8471,7 @@ function summarizeAuditFindings({
   providerKeyRefreshRecoveries,
   providerKeyStatuses,
   providerJwksPinPolicies,
+  providerX509Verifications,
   anchorProviderTrust,
   runs
 }) {
@@ -8244,6 +8594,18 @@ function summarizeAuditFindings({
       }
     });
   }
+  if (providerX509Verifications?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'anchor_provider_x509.event_log',
+      reason: 'anchor_provider_x509_log_invalid',
+      detail: providerX509Verifications.event_log.failures[0]?.message ?? 'Anchor provider X.509 verification log validation failed',
+      refs: {
+        event_log_path: providerX509Verifications.event_log.path ?? null,
+        head_event_hash: providerX509Verifications.event_log.head_event_hash ?? null
+      }
+    });
+  }
   for (const staleKey of collectStaleRemoteJwksKeys(anchorProviderTrust)) {
     findings.push({
       severity: 'warning',
@@ -8259,6 +8621,22 @@ function summarizeAuditFindings({
         fetched_at: staleKey.fetched_at,
         stale_after: staleKey.stale_after,
         max_age_days: staleKey.max_age_days
+      }
+    });
+  }
+  for (const invalidKey of collectInvalidProviderX509Keys(anchorProviderTrust)) {
+    findings.push({
+      severity: invalidKey.failures.some((failure) => failure.includes('expired') || failure.includes('not_yet_valid')) ? 'error' : 'critical',
+      subject: 'anchor_provider_key',
+      reason: 'x509_certificate_chain_invalid',
+      detail: `${invalidKey.provider_id}/${invalidKey.key_id} X.509 certificate chain verification failed`,
+      refs: {
+        provider_id: invalidKey.provider_id,
+        key_id: invalidKey.key_id,
+        certificate_chain_hash: invalidKey.certificate_chain_hash,
+        leaf_fingerprint_sha256: invalidKey.leaf_fingerprint_sha256,
+        root_fingerprint_sha256: invalidKey.root_fingerprint_sha256,
+        failures: invalidKey.failures
       }
     });
   }
@@ -8506,6 +8884,42 @@ function countProviderKeysWithPinPolicyRef(bundle) {
   return count;
 }
 
+function collectProviderX509Keys(bundle) {
+  const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
+  const keys = [];
+  for (const provider of providers) {
+    for (const key of provider.keys ?? []) {
+      const source = key.public_key_source ?? null;
+      if (source?.kind !== 'x509_certificate_chain') {
+        continue;
+      }
+      keys.push({
+        provider_id: provider.provider_id,
+        key_id: key.key_id,
+        certificate_chain_hash: source.certificate_chain_hash ?? null,
+        leaf_fingerprint_sha256: source.leaf_fingerprint_sha256 ?? null,
+        root_fingerprint_sha256: source.root_fingerprint_sha256 ?? null,
+        source
+      });
+    }
+  }
+  return keys;
+}
+
+function collectInvalidProviderX509Keys(bundle, now = new Date()) {
+  const invalid = [];
+  for (const key of collectProviderX509Keys(bundle)) {
+    const validation = validateProviderX509Source(key.source, now);
+    if (validation?.status !== 'verified') {
+      invalid.push({
+        ...key,
+        failures: validation?.failures ?? ['x509.verification_missing']
+      });
+    }
+  }
+  return invalid;
+}
+
 function assertGovernanceAuditReportHash(report) {
   if (!report?.report_hash) {
     throw new Error('Governance Audit Report is missing report_hash');
@@ -8657,6 +9071,7 @@ function summarizeAuditReportCoverage({
   providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
   providerJwksPinPolicies = { rule_count: 0, active_rule_count: 0, disabled_rule_count: 0, event_log: { event_count: 0 } },
+  providerX509Verifications = { verification_count: 0, verified_count: 0, failed_count: 0, event_log: { event_count: 0 } },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -8705,6 +9120,12 @@ function summarizeAuditReportCoverage({
     anchor_provider_jwks_pin_policy_change_count: providerJwksPinPolicies.event_log?.event_count ?? 0,
     anchor_provider_jwks_pin_policy_protected_key_count: countProviderKeysWithPinPolicyRef(anchorProviderTrust),
     anchor_provider_remote_jwks_stale_key_count: collectStaleRemoteJwksKeys(anchorProviderTrust).length,
+    anchor_provider_x509_key_count: collectProviderX509Keys(anchorProviderTrust).length,
+    anchor_provider_x509_verified_key_count: collectProviderX509Keys(anchorProviderTrust).filter((key) => key.source?.verification?.status === 'verified').length,
+    anchor_provider_x509_failed_key_count: collectInvalidProviderX509Keys(anchorProviderTrust).length,
+    anchor_provider_x509_verification_count: providerX509Verifications.verification_count ?? 0,
+    anchor_provider_x509_verification_event_count: providerX509Verifications.event_log?.event_count ?? 0,
+    anchor_provider_x509_verification_failed_count: providerX509Verifications.failed_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,

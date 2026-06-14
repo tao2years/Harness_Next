@@ -257,6 +257,18 @@ export function parseCliArgs(argv) {
     } else if (token === '--public-key-jwks-url') {
       parsed.publicKeyJwksUrl = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--x509-chain-file') {
+      parsed.x509ChainFile = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--x509-root-ca-file') {
+      parsed.x509RootCaFile = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--x509-trust-anchor-sha256') {
+      parsed.x509TrustAnchorSha256 = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--x509-certificate-host') {
+      parsed.x509CertificateHost = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--public-key-pin-sha256') {
       parsed.publicKeyPinHash = requireOptionValue(args, index, token);
       index += 1;
@@ -538,6 +550,10 @@ export async function runCli(argv = process.argv.slice(2)) {
       keyId: args.keyId ?? null,
       publicKey: args.publicKey ?? null,
       publicKeyJwksUrl: args.publicKeyJwksUrl ?? null,
+      certificateChain: args.x509ChainFile ? await readFile(args.x509ChainFile, 'utf8') : null,
+      trustedRootCertificate: args.x509RootCaFile ? await readFile(args.x509RootCaFile, 'utf8') : null,
+      trustedRootSha256: args.x509TrustAnchorSha256 ?? null,
+      certificateHost: args.x509CertificateHost ?? null,
       publicKeyPinHash: args.publicKeyPinHash ?? null,
       publicKeyJwksMaxAgeDays: args.publicKeyJwksMaxAgeDays ?? 30,
       validFrom: args.validFrom ?? null,

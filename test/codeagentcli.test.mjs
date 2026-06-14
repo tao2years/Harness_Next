@@ -434,6 +434,43 @@ test('parseCliArgs dispatches supported harness commands', () => {
   });
   assert.deepEqual(parseCliArgs([
     'trust',
+    'provider-add',
+    '--root',
+    'D:/repo',
+    '--provider-id',
+    'x509-provider',
+    '--endpoint-origin',
+    'https://anchor.example.test/v1/anchors',
+    '--signer',
+    'x509-provider',
+    '--algorithm',
+    'ed25519-remote-receipt',
+    '--key-id',
+    'x509-key-1',
+    '--x509-chain-file',
+    'D:/certs/leaf-chain.pem',
+    '--x509-root-ca-file',
+    'D:/certs/root.pem',
+    '--x509-trust-anchor-sha256',
+    'a'.repeat(64),
+    '--x509-certificate-host',
+    'anchor.example.test'
+  ]), {
+    command: 'trust',
+    subcommand: 'provider-add',
+    root: 'D:/repo',
+    providerId: 'x509-provider',
+    endpointOrigin: 'https://anchor.example.test/v1/anchors',
+    signer: 'x509-provider',
+    algorithm: 'ed25519-remote-receipt',
+    keyId: 'x509-key-1',
+    x509ChainFile: 'D:/certs/leaf-chain.pem',
+    x509RootCaFile: 'D:/certs/root.pem',
+    x509TrustAnchorSha256: 'a'.repeat(64),
+    x509CertificateHost: 'anchor.example.test'
+  });
+  assert.deepEqual(parseCliArgs([
+    'trust',
     'key-status',
     '--root',
     'D:/repo',

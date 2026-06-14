@@ -65,6 +65,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const providerKeyRefreshes = await readAnchorProviderKeyRefreshes(harnessRoot);
   const providerKeyRefreshRecoveries = await readAnchorProviderKeyRefreshRecoveries(harnessRoot);
   const providerKeyStatuses = await readAnchorProviderKeyStatuses(harnessRoot);
+  const providerX509Verifications = await readAnchorProviderX509Verifications(harnessRoot);
   return {
     audit: {
       registry_event_log: registryEvents.log,
@@ -78,6 +79,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       provider_key_refreshes: providerKeyRefreshes,
       provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
       provider_key_statuses: providerKeyStatuses,
+      provider_x509_verifications: providerX509Verifications,
       package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
       policy_snapshots: policySnapshots,
       instance_scopes: instanceScopes,
@@ -93,6 +95,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
         providerKeyRefreshes,
         providerKeyRefreshRecoveries,
         providerKeyStatuses,
+        providerX509Verifications,
         policySnapshots,
         instanceScopes,
         runScopes,
@@ -435,6 +438,7 @@ async function readAnchorProviderTrust(harnessRoot) {
     key_count: keys.length,
     trusted_key_count: keys.filter((key) => key.status === 'trusted').length,
     remote_jwks_key_count: keys.filter((key) => key.public_key_source?.kind === 'remote_jwks').length,
+    x509_key_count: keys.filter((key) => key.public_key_source?.kind === 'x509_certificate_chain').length,
     stale_key_count: keys.filter((key) => isRemoteJwksKeyStale(key)).length,
     providers: summaries
   };
@@ -460,6 +464,7 @@ function summarizeAnchorProvider(provider) {
     key_count: keys.length,
     trusted_key_count: keys.filter((key) => key.status === 'trusted').length,
     remote_jwks_key_count: keys.filter((key) => key.public_key_source?.kind === 'remote_jwks').length,
+    x509_key_count: keys.filter((key) => key.public_key_source?.kind === 'x509_certificate_chain').length,
     stale_key_count: keys.filter((key) => isRemoteJwksKeyStale(key)).length,
     keys,
     valid_from: provider.valid_from ?? null,
@@ -499,6 +504,22 @@ function summarizePublicKeySource(source) {
     selected_kid: source.selected_kid ?? null,
     pin_hash: source.pin_hash ?? null,
     pin_policy_ref: summarizePinPolicyRef(source.pin_policy_ref ?? null),
+    certificate_chain_hash: source.certificate_chain_hash ?? null,
+    certificate_count: source.certificate_count ?? null,
+    certificate_host_hash: source.certificate_host_hash ?? null,
+    leaf_subject_hash: source.leaf_subject_hash ?? null,
+    leaf_issuer_hash: source.leaf_issuer_hash ?? null,
+    leaf_serial_number: source.leaf_serial_number ?? null,
+    leaf_fingerprint_sha256: source.leaf_fingerprint_sha256 ?? null,
+    leaf_subject_alt_name_hash: source.leaf_subject_alt_name_hash ?? null,
+    root_subject_hash: source.root_subject_hash ?? null,
+    root_fingerprint_sha256: source.root_fingerprint_sha256 ?? null,
+    trusted_root_fingerprint_sha256: source.trusted_root_fingerprint_sha256 ?? null,
+    spki_public_key_hash: source.spki_public_key_hash ?? null,
+    valid_from: source.valid_from ?? null,
+    valid_until: source.valid_until ?? null,
+    verified_at: source.verified_at ?? null,
+    verification: summarizeX509Verification(source.verification ?? null),
     max_age_days: source.max_age_days ?? null,
     fetched_at: source.fetched_at ?? null,
     stale_after: source.stale_after ?? null
@@ -515,6 +536,19 @@ function summarizePinPolicyRef(ref) {
     rule_hash: ref.rule_hash ?? null,
     enforcement: ref.enforcement ?? null,
     status: ref.status ?? null
+  };
+}
+
+function summarizeX509Verification(verification) {
+  if (!verification || typeof verification !== 'object') {
+    return null;
+  }
+  return {
+    status: verification.status ?? null,
+    failure_count: verification.failure_count ?? 0,
+    failures: verification.failures ?? [],
+    trusted_root_fingerprint_sha256: verification.trusted_root_fingerprint_sha256 ?? null,
+    checked_at: verification.checked_at ?? null
   };
 }
 
@@ -691,6 +725,51 @@ function summarizeAnchorProviderKeyStatusChange(event) {
   };
 }
 
+async function readAnchorProviderX509Verifications(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-x509-verifications.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const verifications = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    provider_id: event.provider_id ?? null,
+    key_id: event.key_id ?? null,
+    status: event.status ?? 'unknown',
+    reason: event.reason ?? null,
+    public_key_hash: event.public_key_hash ?? null,
+    certificate_chain_hash: event.certificate_chain_hash ?? null,
+    certificate_count: event.certificate_count ?? null,
+    certificate_host_hash: event.certificate_host_hash ?? null,
+    leaf_subject_hash: event.leaf_subject_hash ?? null,
+    leaf_issuer_hash: event.leaf_issuer_hash ?? null,
+    leaf_fingerprint_sha256: event.leaf_fingerprint_sha256 ?? null,
+    root_fingerprint_sha256: event.root_fingerprint_sha256 ?? null,
+    trusted_root_fingerprint_sha256: event.trusted_root_fingerprint_sha256 ?? null,
+    spki_public_key_hash: event.spki_public_key_hash ?? null,
+    valid_from: event.valid_from ?? null,
+    valid_until: event.valid_until ?? null,
+    verification: summarizeX509Verification(event.verification ?? null),
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    verification_count: verifications.length,
+    verified_count: verifications.filter((event) => event.status === 'verified').length,
+    failed_count: verifications.filter((event) => event.status !== 'verified').length,
+    verifications
+  };
+}
+
 function summarizeAnchorProviderKeyRefresh(event) {
   return {
     seq: event.seq,
@@ -829,6 +908,7 @@ function summarizeGovernanceCoverage({
   providerKeyRefreshes = { refresh_count: 0, failed_count: 0 },
   providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
+  providerX509Verifications = { verification_count: 0, verified_count: 0, failed_count: 0, event_log: { event_count: 0 } },
   policySnapshots,
   instanceScopes,
   runScopes,
@@ -863,6 +943,11 @@ function summarizeGovernanceCoverage({
     anchor_provider_key_status_untrusted_count: providerKeyStatuses.untrusted_count ?? 0,
     anchor_provider_key_status_disabled_count: providerKeyStatuses.disabled_count ?? 0,
     anchor_provider_key_status_trusted_count: providerKeyStatuses.trusted_count ?? 0,
+    anchor_provider_x509_key_count: (anchorProviders.providers ?? []).flatMap((provider) => provider.keys ?? []).filter((key) => key.public_key_source?.kind === 'x509_certificate_chain').length,
+    anchor_provider_x509_verified_key_count: (anchorProviders.providers ?? []).flatMap((provider) => provider.keys ?? []).filter((key) => key.public_key_source?.kind === 'x509_certificate_chain' && key.public_key_source?.verification?.status === 'verified').length,
+    anchor_provider_x509_verification_count: providerX509Verifications.verification_count ?? 0,
+    anchor_provider_x509_verification_event_count: providerX509Verifications.event_log?.event_count ?? 0,
+    anchor_provider_x509_verification_failed_count: providerX509Verifications.failed_count ?? 0,
     package_policy_count: policySnapshots.length,
     package_policy_rule_count: policySnapshots.reduce((sum, policy) => sum + (policy.rule_count ?? 0), 0),
     instance_scope_count: instanceScopes.length,

@@ -1,4 +1,4 @@
-# Provider JWK Trust Material
+﻿# Provider JWK Trust Material
 
 ## 目标
 
@@ -28,7 +28,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - 当前支持的真实验签算法仍是 `ed25519-remote-receipt`。
 - JWKS 作为输入源使用，key ring 内仍以单 key record 管理。
 - JWKS 远程 URL 拉取、缓存、刷新、kid 轮换发现和 pinning 策略尚未接入。
-- X.509 证书链验证尚未接入。
+- X.509 证书链验证已接入。
 
 ## 验证
 

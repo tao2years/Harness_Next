@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider X.509 Certificate Chain
+
+更新时间：2026-06-15
+
+Provider Trust 已支持 X.509 证书链 trust material：
+
+- CLI 入口仍是 `trust provider-add`。
+- 新增参数为 `--x509-chain-file`、`--x509-root-ca-file`、`--x509-trust-anchor-sha256`、`--x509-certificate-host`。
+- Runtime 校验证书 issuer、签名、有效期、root fingerprint 和 leaf host。
+- leaf certificate SPKI public key 进入 provider key ring。
+- X.509 verification 事实写入 `.harness/governance/anchor-provider-x509-verifications.jsonl`。
+- `public_key_source.kind` 新增 `x509_certificate_chain`。
+- Governance Audit Report 暴露 `anchor_provider_x509_verifications`。
+- Governance Audit coverage 暴露 X.509 key / verification 计数。
+- X.509 source 失效会生成 `x509_certificate_chain_invalid`。
+- `evaluateAnchorProviderTrust()` 会把失效 X.509 source 判为 `untrusted`。
+- Workbench Provider 管理视图新增 `Provider X.509 Verification`。
+- trust bundle、verification ledger 和 Workbench snapshot 不持久化 PEM、证书文件路径、Subject / SAN 原文。
+
+当前仍待深化：
+
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+- Trace 图谱接入 provider X.509、pin policy 与 refresh recovery 链路。
+- Evolution 从连续 provider trust failure 中生成治理候选。
+
 ## 最新记忆：Provider JWKS Pin Policy Rules
 
 更新时间：2026-06-15
