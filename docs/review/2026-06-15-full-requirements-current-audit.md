@@ -1,0 +1,145 @@
+# Harness_Next 完整需求当前审计
+
+更新时间：2026-06-15
+
+## 原始目标
+
+Harness_Next 是面向软件工程生命周期的 Agentic Runtime 控制平面。
+
+它不是普通 workflow builder，也不是普通 agent orchestrator。用户配置工程流程意图：模板、阶段、转移、输入输出、验收标准、能力绑定和少量策略选择。平台把这些意图编译成 Harness Package，并补齐治理能力：Context、Policy、Hook Gateway、Checkpoint、Evidence、Recovery、Trace、Evolution。
+
+Runtime Kernel 加载 Package 和 Instance，驱动 Agent / Skill / Tool / MCP / Human，并以事件、证据、checkpoint、trace 的形式记录事实。
+
+主链路固定为：
+
+```text
+Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution
+```
+
+## 当前已证明完成的系统能力
+
+### Design / Spec
+
+- `.harness/changes/{change_id}` 已支持需求变更工作区。
+- Workbench Design Studio 可创建 change。
+- Contract Editor 可编辑结构化 stage、transition、gate、capability binding、policy、trace、evolution 配置。
+- 发布前审查可对 PackageLock diff、policy、context、governance audit finding 做阻断。
+
+### Package / Registry
+
+- `compilePackage()` 可把 spec 编译为 deterministic PackageLock。
+- Package Registry 支持 publish、resolve、install、promote、rollback、deprecate、pin、unpin。
+- Registry 有 append-only event ledger、signature、dependency graph、dependency policy、compatibility check。
+- Registry audit 可锚定本地和远端 receipt，并支持 provider trust、JWKS、JWK、X.509、pin policy、online receipt verification。
+
+### Instance / Runtime / Run
+
+- InstanceLock 已冻结 repo、workspace、target paths、actors、approvers、permissions、adapter bindings、secret profile、delivery settings。
+- Runtime 可启动 Run，写入 run.json、state.json、events.jsonl、checkpoint。
+- Runtime 可按 evidence gate 校验当前 stage。
+- Runtime 可根据 transition condition 推进 stage。
+- Runtime 可记录 command evidence、file artifact evidence、adapter result evidence、approval decision。
+- Policy decision 已覆盖 command、adapter、instance boundary、approval-gated command、formalized evolution policy rule。
+
+### Context / Evidence / Trace / Recovery
+
+- Context lifecycle 支持 load、inject、freeze、distill、unload、promote、govern。
+- Evidence Browser 可展示 evidence，并支持 detail drilldown。
+- Trace Center 支持 ccrt JSONL、SQLite、REST pull，且不保存 raw body。
+- Trace Graph 已把 run event、evidence、trace、recovery、governance 节点串联。
+- Recovery 支持 validation failure plan、checkpoint artifact rollback、approval-required execution。
+
+### Governance / Evolution
+
+- Governance Audit Report 汇总 registry、package policy、instance scope、run scope、policy violation、context drift、provider trust、receipt verification、formalized evolution governance。
+- Evolution 支持 candidate extraction、review、promotion。
+- Governance findings 可提取为 evolution candidate。
+- Evolution promotion 可进入 rule / template / policy draft。
+- Draft 支持 formalization review / apply。
+- Formalized policy/rule 已进入 Runtime policy decision 和 Governance Audit coverage。
+
+### Lifecycle
+
+- Lifecycle Orchestrator 已把 Spec -> Package -> Registry -> Instance -> Run 串成统一入口。
+- `.harness/lifecycle/` 已成为一等事实目录。
+- Lifecycle Detail 已聚合 lifecycle event、run、run event、evidence、trace、context、recovery、evolution、audit finding。
+
+## 当前仍未完成的核心缺口
+
+### 1. Design -> Spec 的产品化建模仍偏弱
+
+当前已有 change workspace 和 contract editor，但还不是完整的可视化流程建模器。缺口包括：
+
+- Stage graph 的可视化编辑。
+- 输入 / 输出 / artifact contract 的结构化编辑。
+- acceptance criteria 与 evidence gate 的映射编辑。
+- template 参数 schema 与 instance 参数之间的强绑定视图。
+
+### 2. Hook Gateway 还没有成为独立一等网关
+
+当前 codeagentcli hook bridge、adapter invocation、policy decision 已存在，但 Hook Gateway 作为统一 before_stage / before_task / before_tool / after_tool / on_failure / before_commit 控制层还没有完整抽象。
+
+需要补齐：
+
+- Hook contract。
+- Hook event normalization。
+- Hook policy decision。
+- Hook evidence / trace correlation。
+- Hook gateway audit view。
+
+### 3. Runtime 自动驱动 Agent / Skill / Tool / MCP / Human 的闭环仍不足
+
+当前 Runtime 能记录和治理事实，但还没有完整自动执行器去按 stage/capability plan 调度 agent、skill、tool、MCP 和 human approval。
+
+需要补齐：
+
+- Stage executor。
+- Capability dispatch。
+- Adapter execution queue。
+- Human approval wait/resume。
+- codeagentcli host end-to-end dogfood。
+
+### 4. Lifecycle recover / resume 仍未实现
+
+Lifecycle 已能启动主链路并展示详情，但还不能从失败 phase 恢复。
+
+需要补齐：
+
+- Lifecycle phase state。
+- Last completed phase detection。
+- Resume from package / instance / run。
+- Failed lifecycle recovery plan。
+- Workbench resume / recover action。
+
+### 5. Evolution 到模板版本链路仍未闭合
+
+Formalized template improvement 目前能落到治理文件，但还没有自动进入 template registry 的版本化发布与 rollback。
+
+需要补齐：
+
+- Template improvement formalization diff。
+- Template version bump。
+- Template publish review。
+- Template rollback provenance。
+
+### 6. 外部项目真实 dogfood 仍需持续执行
+
+需要用真实项目验证：
+
+```text
+codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next
+```
+
+验证对象优先：
+
+- MOCO 测试项目。
+- 一个干净临时 repo。
+- 带 ccrt trace 的 codeagentcli 透传链路。
+
+## 当前最高优先级
+
+1. Runtime 自动执行器：把 Package runtime plan 变成真实 stage/capability 调度。
+2. Hook Gateway 一等化：把 codeagentcli hook、policy、trace、evidence 统一成网关。
+3. Lifecycle resume / recover：让生命周期启动链路可恢复。
+4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
+5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。

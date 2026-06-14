@@ -222,6 +222,79 @@ export async function buildContextDetail({ root, runId, contextId }) {
   };
 }
 
+export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
+  const harnessRoot = join(root, '.harness');
+  const lifecycleRoot = join(harnessRoot, 'lifecycle');
+  const latest = await readJsonFile(join(lifecycleRoot, 'latest.json'), null);
+  const lifecyclePath = lifecycleId === 'latest'
+    ? latest?.lifecycle_path
+    : join(lifecycleRoot, lifecycleId, 'lifecycle.json');
+  const record = lifecyclePath ? await readJsonFile(lifecyclePath, null) : null;
+  if (!record) {
+    throw new Error(`Lifecycle record not found: ${lifecycleId}`);
+  }
+  const resolvedLifecycleId = record.lifecycle_id ?? lifecycleId;
+  const eventsPath = record.events_path ?? join(lifecycleRoot, resolvedLifecycleId, 'events.jsonl');
+  const lifecycleEvents = await readEvents(eventsPath);
+  const eventValidation = lifecycleEvents.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const evidenceGroups = await readEvidence(root, harnessRoot);
+  const traces = await readTraces(harnessRoot);
+  const runs = await readRuns(harnessRoot, evidenceGroups, traces);
+  const contexts = await readContexts(harnessRoot);
+  const recovery = await readRecovery(harnessRoot);
+  const evolution = await readEvolution(harnessRoot);
+  const auditReport = await readLatestGovernanceAuditReportBody(harnessRoot);
+  const runId = record.run?.run_id ?? null;
+  const run = runId ? runs.find((item) => item.run_id === runId) ?? null : null;
+  const runEvidence = runId ? evidenceGroups.find((item) => item.run_id === runId)?.records ?? [] : [];
+  const runTraces = runId ? traces.find((item) => item.run_id === runId)?.bundles ?? [] : [];
+  const runContext = runId ? contexts.find((item) => item.run_id === runId) ?? null : null;
+  const runRecovery = runId ? recovery.find((item) => item.run_id === runId) ?? null : null;
+  const runEvents = runId ? await readRunEvents(join(harnessRoot, 'runs', runId)) : [];
+  const relatedEvolution = summarizeLifecycleEvolution(evolution, runId, runEvidence);
+  const auditFindings = auditReport?.report
+    ? (auditReport.report.findings ?? [])
+      .map((finding, index) => summarizeAuditFinding(finding, index))
+      .filter((finding) => lifecycleFindingMatchesRun(finding, runId, runEvidence))
+    : [];
+
+  return {
+    lifecycle: {
+      lifecycle_id: resolvedLifecycleId,
+      status: record.status ?? 'unknown',
+      request: record.request ?? '',
+      source: record.source ?? null,
+      actor: record.actor ?? null,
+      started_at: record.started_at ?? null,
+      updated_at: record.updated_at ?? null,
+      package: record.package ?? null,
+      instance: record.instance ?? null,
+      run: record.run ?? null,
+      lifecycle_path: lifecyclePath,
+      events_path: eventsPath,
+      event_log: {
+        status: lifecycleEvents.length === 0 ? 'empty' : eventValidation.ok ? 'valid' : 'invalid',
+        event_count: lifecycleEvents.length,
+        head_event_hash: lifecycleEvents.at(-1)?.event_hash ?? null,
+        failure_count: eventValidation.failures.length,
+        failures: eventValidation.failures
+      }
+    },
+    lifecycle_events: lifecycleEvents.map(summarizeEvent),
+    run: run ? summarizeAuditRunDetail(run) : null,
+    run_events: runEvents.map(summarizeEvent),
+    evidence: runEvidence,
+    traces: runTraces,
+    context: runContext,
+    recovery: runRecovery,
+    evolution: relatedEvolution,
+    audit_report: auditReport?.report ? summarizeGovernanceAuditReport(auditReport.report, auditReport.path) : null,
+    audit_findings: auditFindings
+  };
+}
+
 export async function buildGovernanceAuditReportDetail({ root, reportId = 'latest', findingIndex = null, findingId = null }) {
   const harnessRoot = join(root, '.harness');
   const reportsDir = join(harnessRoot, 'reports', 'governance-audit');
@@ -1605,6 +1678,44 @@ function summarizeEvolutionPromotion(promotion) {
     formalized_at: promotion.formalized_at ?? null,
     formalized_target_path: promotion.formalized_target_path ?? null
   };
+}
+
+function summarizeLifecycleEvolution(evolution, runId, evidence = []) {
+  const evidenceIds = new Set((evidence ?? []).map((record) => record.evidence_id).filter(Boolean));
+  const matches = (item) => {
+    if (!runId && evidenceIds.size === 0) {
+      return false;
+    }
+    if (runId && valueMentions(item, runId)) {
+      return true;
+    }
+    return [...evidenceIds].some((evidenceId) => valueMentions(item, evidenceId));
+  };
+  return {
+    candidates: (evolution.candidates ?? []).filter(matches),
+    reviewed: (evolution.reviewed ?? []).filter(matches),
+    promoted: (evolution.promoted ?? []).filter(matches),
+    patterns: (evolution.patterns ?? []).filter(matches),
+    pitfalls: (evolution.pitfalls ?? []).filter(matches),
+    rule_drafts: (evolution.rule_drafts ?? []).filter(matches),
+    template_drafts: (evolution.template_drafts ?? []).filter(matches),
+    policy_drafts: (evolution.policy_drafts ?? []).filter(matches)
+  };
+}
+
+function lifecycleFindingMatchesRun(finding, runId, evidence = []) {
+  if (!finding) {
+    return false;
+  }
+  if (runId && finding.run_id === runId) {
+    return true;
+  }
+  const refs = finding.refs ?? {};
+  if (runId && refs.run_id === runId) {
+    return true;
+  }
+  const evidenceIds = new Set((evidence ?? []).map((record) => record.evidence_id).filter(Boolean));
+  return [...evidenceIds].some((evidenceId) => refs.evidence_id === evidenceId || valueMentions(finding, evidenceId));
 }
 
 async function readInstances(harnessRoot) {

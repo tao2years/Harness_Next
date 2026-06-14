@@ -4,6 +4,10 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/review/2026-06-15-full-requirements-current-audit.md`
+   完整需求当前审计、已完成能力、剩余核心缺口和最高优先级。
+2. `docs/trace/2026-06-15-lifecycle-detail.md`
+   Lifecycle Detail 聚合 lifecycle event、run event、evidence、trace、context、recovery、evolution 和 audit finding。
 2. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
    Lifecycle Orchestrator 成品主链路入口、Runtime / CLI / Workbench API、`.harness/lifecycle/` 事实目录和验证记录。
 2. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`

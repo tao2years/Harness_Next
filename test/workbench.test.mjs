@@ -179,6 +179,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Lifecycle Orchestrator/);
     assert.match(app, /id="lifecycle-start-form"/);
     assert.match(app, /id="lifecycles"/);
+    assert.match(app, /id="lifecycle-detail"/);
     assert.match(app, /id="instance-wizard-form"/);
     assert.match(app, /name="parameters_json"/);
     assert.match(app, /name="parameter_schema_json"/);
@@ -191,7 +192,10 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/templates\/rollback/);
     assert.match(appScript, /api\/templates\/deprecate/);
     assert.match(appScript, /api\/lifecycle\/start/);
+    assert.match(appScript, /api\/lifecycle\/detail/);
     assert.match(appScript, /renderLifecycles/);
+    assert.match(appScript, /loadLifecycleDetail/);
+    assert.match(appScript, /renderLifecycleDetail/);
     assert.match(appScript, /parseJsonObjectTextarea/);
     assert.match(appScript, /Template v/);
     assert.match(appScript, /renderTemplateChannels/);
@@ -317,6 +321,7 @@ test('workbench lifecycle orchestrator starts package instance and run facts', a
     const spec = {
       package_id: 'workbench-lifecycle-api',
       version: '1.0.0',
+      evolution: { candidate_types: ['pattern', 'pitfall'] },
       entry_stage: 'implementation',
       stages: [
         {
@@ -371,9 +376,38 @@ test('workbench lifecycle orchestrator starts package instance and run facts', a
       })
     });
     const lifecycle = await response.json();
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-workbench-api',
+        subject: 'npm test',
+        exit_code: 0,
+        stdout: 'ok',
+        stderr: ''
+      })
+    });
+    const advanceResponse = await fetch(`http://127.0.0.1:${port}/api/runs/advance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-workbench-api' })
+    });
+    const extractResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/extract`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-workbench-api' })
+    });
+    const detailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/lifecycle/detail?lifecycle_id=${encodeURIComponent('lc-workbench-api')}`
+    );
+    const detail = await detailResponse.json();
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
 
     assert.equal(response.status, 201);
+    assert.equal(evidenceResponse.status, 201);
+    assert.equal(advanceResponse.status, 200);
+    assert.equal(extractResponse.status, 200);
+    assert.equal(detailResponse.status, 200);
     assert.equal(lifecycle.lifecycle_id, 'lc-workbench-api');
     assert.equal(lifecycle.package.package_id, 'workbench-lifecycle-api');
     assert.equal(lifecycle.package.published, true);
@@ -386,7 +420,16 @@ test('workbench lifecycle orchestrator starts package instance and run facts', a
     assert.equal(snapshot.instances[0].registry_ref.version ?? snapshot.instances[0].registry_ref.resolved_version, '1.0.0');
     assert.equal(snapshot.instances[0].target_paths[0], 'src');
     assert.equal(snapshot.runs[0].run_id, 'run-workbench-api');
-    assert.equal(snapshot.runs[0].status, 'running');
+    assert.equal(snapshot.runs[0].status, 'completed');
+    assert.equal(detail.lifecycle.lifecycle_id, 'lc-workbench-api');
+    assert.equal(detail.lifecycle.event_log.status, 'valid');
+    assert.equal(detail.lifecycle_events.length, 5);
+    assert.equal(detail.run.run_id, 'run-workbench-api');
+    assert.equal(detail.run.status, 'completed');
+    assert.equal(detail.evidence.length, 1);
+    assert.equal(detail.evidence[0].subject, 'npm test');
+    assert.equal(detail.run_events.some((event) => event.type === 'evidence.created'), true);
+    assert.equal(detail.evolution.candidates.length >= 1, true);
   } finally {
     await close(server);
   }

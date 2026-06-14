@@ -1,5 +1,45 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Lifecycle Detail 聚合视图
+
+更新时间：2026-06-15 08:10:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Lifecycle 从启动记录扩展为完整主链路观察入口，让一个 lifecycle 能聚合 Run 之后的 Evidence、Trace、Context、Recovery、Evolution 和 Audit 事实。
+
+已完成：
+
+- Workbench model 新增 `buildLifecycleDetail()`。
+- Workbench API 新增 `GET /api/lifecycle/detail`。
+- Workbench Lifecycle 卡片可点击进入详情。
+- Workbench 新增 `#lifecycle-detail` 容器。
+- Lifecycle Detail 展示 lifecycle events、run events、evidence、trace、context、recovery、evolution、audit findings。
+- 详情中的 Evidence / Trace / Run Event / Audit finding 可复用既有 detail drilldown。
+- 新增完整需求当前审计文档。
+
+本轮追踪文档：
+
+```text
+docs/review/2026-06-15-full-requirements-current-audit.md
+docs/trace/2026-06-15-lifecycle-detail.md
+```
+
+已通过验证：
+
+```text
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check test/workbench.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "lifecycle orchestrator|app shell"
+```
+
+下一步优先级：
+
+1. Runtime stage executor：按 Package runtime plan 真实调度 stage/capability。
+2. Hook Gateway 一等化：统一 codeagentcli hook、policy、trace、evidence。
+3. Lifecycle resume / recover：支持从失败 phase 恢复。
+4. 外部项目 `codeagentcli --plugin-dir` dogfood。
+
 ## 最新增量：Lifecycle Orchestrator 成品链路入口
 
 更新时间：2026-06-15 07:35:00 +08:00

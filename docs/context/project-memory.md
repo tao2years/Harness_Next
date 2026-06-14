@@ -1,5 +1,32 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Lifecycle Detail 与完整需求审计
+
+更新时间：2026-06-15
+
+Lifecycle 已从启动入口扩展为主链路观察入口：
+
+- Workbench model 入口为 `buildLifecycleDetail()`。
+- Workbench API 为 `GET /api/lifecycle/detail?lifecycle_id={id}`。
+- Workbench 页面中 Lifecycle 卡片可点击。
+- 详情容器为 `#lifecycle-detail`。
+- Detail 聚合 lifecycle events、run events、evidence、trace、context、recovery、evolution、audit findings。
+- 详情中的 Evidence / Trace / Run Event / Audit finding 复用既有 drilldown。
+
+完整需求当前审计已落地：
+
+```text
+docs/review/2026-06-15-full-requirements-current-audit.md
+```
+
+当前最高优先级：
+
+1. Runtime stage executor。
+2. Hook Gateway 一等化。
+3. Lifecycle resume / recover。
+4. Template evolution versioning。
+5. 外部项目真实 `codeagentcli --plugin-dir` dogfood。
+
 ## 最新记忆：Lifecycle Orchestrator 成品链路入口
 
 更新时间：2026-06-15

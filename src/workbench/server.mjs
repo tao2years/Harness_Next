@@ -8,6 +8,7 @@ import {
   buildEventDetail,
   buildEvidenceDetail,
   buildGovernanceAuditReportDetail,
+  buildLifecycleDetail,
   buildTraceDetail,
   buildWorkbenchSnapshot
 } from './model.mjs';
@@ -118,6 +119,15 @@ export function createWorkbenchServer({ root }) {
           approver: body.approver ?? 'human',
           instanceConfig: parseInstanceWizardConfig(body)
         }));
+        return;
+      }
+      if (url.pathname === '/api/lifecycle/detail') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const lifecycleId = safeSegment(url.searchParams.get('lifecycle_id') ?? 'latest', 'lifecycle id');
+        sendJson(response, 200, await buildLifecycleDetail({ root, lifecycleId }));
         return;
       }
       if (url.pathname === '/api/packages/publish') {
@@ -1209,6 +1219,7 @@ tests|command_result|npm test</textarea></label>
           <p id="lifecycle-start-status" class="muted full" role="status"></p>
         </form>
         <div id="lifecycles" class="stack"></div>
+        <div id="lifecycle-detail" class="stack"></div>
       </div>
       <div class="panel">
         <div class="panel-title"><h2>Package 注册表</h2></div>
@@ -2630,8 +2641,53 @@ function renderLifecycles(lifecycles) {
     const phases = (lifecycle.phases ?? []).map((phase) => {
       return '<div class="muted">seq ' + escapeHtml(phase.seq) + ' - ' + escapeHtml(phase.type) + ' - ' + escapeHtml(phase.status ?? 'unknown') + '</div>';
     }).join('');
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(lifecycle.lifecycle_id) + '</div><div class="muted">' + escapeHtml(pkg) + ' - run ' + escapeHtml(lifecycle.run?.run_id ?? 'none') + '</div></div><span class="badge ' + className(lifecycle.status) + '">' + escapeHtml(lifecycle.status) + '</span></div><div class="muted">' + escapeHtml(lifecycle.request ?? '') + '</div><div class="muted">instance ' + escapeHtml(lifecycle.instance?.instance_id ?? 'none') + ' - events ' + escapeHtml(lifecycle.event_log?.event_count ?? 0) + ' - log ' + escapeHtml(lifecycle.event_log?.status ?? 'unknown') + '</div><div class="transition-list">' + phases + '</div></article>';
+    return '<article class="item-card detail-link" tabindex="0" data-lifecycle-id="' + escapeHtml(lifecycle.lifecycle_id) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(lifecycle.lifecycle_id) + '</div><div class="muted">' + escapeHtml(pkg) + ' - run ' + escapeHtml(lifecycle.run?.run_id ?? 'none') + '</div></div><span class="badge ' + className(lifecycle.status) + '">' + escapeHtml(lifecycle.status) + '</span></div><div class="muted">' + escapeHtml(lifecycle.request ?? '') + '</div><div class="muted">instance ' + escapeHtml(lifecycle.instance?.instance_id ?? 'none') + ' - events ' + escapeHtml(lifecycle.event_log?.event_count ?? 0) + ' - log ' + escapeHtml(lifecycle.event_log?.status ?? 'unknown') + '</div><div class="transition-list">' + phases + '</div></article>';
   }).join('');
+}
+
+async function loadLifecycleDetail(lifecycleId) {
+  const target = document.getElementById('lifecycle-detail');
+  target.innerHTML = '<div class="empty">正在加载 Lifecycle 详情</div>';
+  const response = await fetch('/api/lifecycle/detail?lifecycle_id=' + encodeURIComponent(lifecycleId));
+  const detail = await response.json();
+  if (!response.ok) {
+    target.innerHTML = '<div class="empty">' + escapeHtml(detail.error ?? 'Lifecycle 详情加载失败') + '</div>';
+    return;
+  }
+  renderLifecycleDetail(detail);
+}
+
+function renderLifecycleDetail(detail) {
+  const target = document.getElementById('lifecycle-detail');
+  const lifecycle = detail.lifecycle ?? {};
+  const run = detail.run ?? {};
+  const lifecycleEvents = (detail.lifecycle_events ?? []).map((event) => {
+    return '<div class="muted">Lifecycle event #' + escapeHtml(event.seq) + ' - ' + escapeHtml(event.type) + ' - ' + escapeHtml(event.result?.status ?? 'unknown') + '</div>';
+  }).join('');
+  const runEvents = (detail.run_events ?? []).slice(-8).map((event) => {
+    return '<div class="muted detail-link" tabindex="0" data-run-id="' + escapeHtml(run.run_id ?? lifecycle.run?.run_id ?? '') + '" data-event-hash="' + escapeHtml(event.event_hash) + '">Run event #' + escapeHtml(event.seq) + ' - ' + escapeHtml(event.type) + ' - ' + escapeHtml(event.event_hash) + '</div>';
+  }).join('');
+  const evidence = (detail.evidence ?? []).map((record) => {
+    return '<div class="muted detail-link" tabindex="0" data-run-id="' + escapeHtml(run.run_id ?? lifecycle.run?.run_id ?? '') + '" data-evidence-id="' + escapeHtml(record.evidence_id) + '">Evidence ' + escapeHtml(record.evidence_id) + ' - ' + escapeHtml(record.kind) + ' - ' + escapeHtml(record.subject) + ' - ' + escapeHtml(record.validation_status) + '</div>';
+  }).join('');
+  const traces = (detail.traces ?? []).map((trace) => {
+    return '<div class="muted detail-link" tabindex="0" data-run-id="' + escapeHtml(run.run_id ?? lifecycle.run?.run_id ?? '') + '" data-trace-id="' + escapeHtml(trace.trace_id) + '">Trace ' + escapeHtml(trace.trace_id) + ' - ' + escapeHtml(trace.provider) + ' - records ' + escapeHtml(trace.stats?.record_count ?? 0) + '</div>';
+  }).join('');
+  const recoveryPlan = detail.recovery?.plan
+    ? '<div class="muted">Recovery ' + escapeHtml(detail.recovery.plan.recovery_id) + ' - ' + escapeHtml(detail.recovery.plan.failure_code ?? 'unknown') + ' - actions ' + escapeHtml((detail.recovery.plan.next_actions ?? []).length) + '</div>'
+    : '';
+  const recoveryExecutions = (detail.recovery?.executions ?? []).map((execution) => {
+    return '<div class="muted">Recovery Execution ' + escapeHtml(execution.execution_id) + ' - ' + escapeHtml(execution.status) + ' - validation ' + escapeHtml(execution.validation_status ?? 'none') + '</div>';
+  }).join('');
+  const evolution = detail.evolution ?? {};
+  const evolutionLine = '<div class="muted">Candidates ' + escapeHtml((evolution.candidates ?? []).length) + ' - Reviewed ' + escapeHtml((evolution.reviewed ?? []).length) + ' - Promoted ' + escapeHtml((evolution.promoted ?? []).length) + ' - Drafts ' + escapeHtml((evolution.rule_drafts ?? []).length + (evolution.template_drafts ?? []).length + (evolution.policy_drafts ?? []).length) + '</div>';
+  const auditFindings = (detail.audit_findings ?? []).map((finding) => {
+    return '<div class="muted detail-link" tabindex="0" data-audit-report-id="' + escapeHtml(detail.audit_report?.report_id ?? 'latest') + '" data-audit-finding-id="' + escapeHtml(finding.finding_id ?? '') + '">Audit ' + escapeHtml(finding.severity) + ' - ' + escapeHtml(finding.reason) + ' - ' + escapeHtml(finding.finding_id ?? finding.index) + '</div>';
+  }).join('');
+  const contextLine = detail.context
+    ? '<div class="muted">Context items ' + escapeHtml(detail.context.item_count ?? 0) + ' - drift ' + escapeHtml(detail.context.drift_status ?? 'none') + ' - promoted ' + escapeHtml(detail.context.promoted_count ?? 0) + ' - governed ' + escapeHtml(detail.context.governance_review_count ?? 0) + '</div>'
+    : '<div class="empty">暂无 Context 汇总</div>';
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">Lifecycle Detail ' + escapeHtml(lifecycle.lifecycle_id ?? '') + '</div><div class="muted">' + escapeHtml(lifecycle.package?.package_id ?? 'no package') + '@' + escapeHtml(lifecycle.package?.version ?? 'none') + ' - run ' + escapeHtml(lifecycle.run?.run_id ?? 'none') + '</div></div><span class="badge ' + className(lifecycle.status) + '">' + escapeHtml(lifecycle.status ?? 'unknown') + '</span></div><div class="muted">' + escapeHtml(lifecycle.request ?? '') + '</div><div class="muted">event log ' + escapeHtml(lifecycle.event_log?.status ?? 'unknown') + ' - lifecycle events ' + escapeHtml(lifecycle.event_log?.event_count ?? 0) + ' - run events ' + escapeHtml((detail.run_events ?? []).length) + '</div><div class="muted">run status ' + escapeHtml(run.status ?? 'none') + ' - stage ' + escapeHtml(run.current_stage ?? 'none') + ' - evidence ' + escapeHtml((detail.evidence ?? []).length) + ' - trace ' + escapeHtml((detail.traces ?? []).length) + '</div><h3>Lifecycle Events</h3>' + (lifecycleEvents || '<div class="empty">暂无 Lifecycle event</div>') + '<h3>Run Events</h3>' + (runEvents || '<div class="empty">暂无 Run event</div>') + '<h3>Evidence</h3>' + (evidence || '<div class="empty">暂无 Evidence</div>') + '<h3>Trace</h3>' + (traces || '<div class="empty">暂无 Trace</div>') + '<h3>Context</h3>' + contextLine + '<h3>Recovery</h3>' + (recoveryPlan + recoveryExecutions || '<div class="empty">暂无 Recovery</div>') + '<h3>Evolution</h3>' + evolutionLine + '<h3>Audit</h3>' + (auditFindings || '<div class="empty">暂无 Audit finding</div>') + '</article>';
 }
 
 function renderPackages(packages) {
@@ -3537,6 +3593,54 @@ document.getElementById('trace-graphs').addEventListener('keydown', (event) => {
   const item = event.target.closest('[data-trace-graph-node]');
   if (item) {
     loadTraceGraphNodeDetail(item);
+  }
+});
+document.getElementById('lifecycles').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-lifecycle-id]');
+  if (item) {
+    loadLifecycleDetail(item.dataset.lifecycleId);
+  }
+});
+document.getElementById('lifecycles').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-lifecycle-id]');
+  if (item) {
+    loadLifecycleDetail(item.dataset.lifecycleId);
+  }
+});
+document.getElementById('lifecycle-detail').addEventListener('click', (event) => {
+  const evidence = event.target.closest('[data-evidence-id]');
+  const trace = event.target.closest('[data-trace-id]');
+  const runEvent = event.target.closest('[data-event-hash]');
+  const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
+  if (evidence) {
+    loadEvidenceDetail(evidence.dataset.runId, evidence.dataset.evidenceId);
+  } else if (trace) {
+    loadTraceDetail(trace.dataset.runId, trace.dataset.traceId);
+  } else if (runEvent) {
+    loadEventDetail(runEvent.dataset.runId, runEvent.dataset.eventHash);
+  } else if (auditFinding) {
+    loadAuditReportDetailFromElement(auditFinding);
+  }
+});
+document.getElementById('lifecycle-detail').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const evidence = event.target.closest('[data-evidence-id]');
+  const trace = event.target.closest('[data-trace-id]');
+  const runEvent = event.target.closest('[data-event-hash]');
+  const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
+  if (evidence) {
+    loadEvidenceDetail(evidence.dataset.runId, evidence.dataset.evidenceId);
+  } else if (trace) {
+    loadTraceDetail(trace.dataset.runId, trace.dataset.traceId);
+  } else if (runEvent) {
+    loadEventDetail(runEvent.dataset.runId, runEvent.dataset.eventHash);
+  } else if (auditFinding) {
+    loadAuditReportDetailFromElement(auditFinding);
   }
 });
 document.getElementById('trace-graph-controls').addEventListener('change', applyTraceGraphControls);

@@ -1,5 +1,28 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Lifecycle Detail 聚合视图
+
+更新时间：2026-06-15 08:10:00 +08:00
+
+本轮关闭 Lifecycle 只能看到启动链路、不能观察 Run 后续事实的问题：Lifecycle Detail 现在可以从 lifecycle_id 聚合 lifecycle event、run event、evidence、trace、context、recovery、evolution 和 audit finding。
+
+已完成：
+
+- Workbench model 新增 `buildLifecycleDetail()`。
+- Workbench API 新增 `GET /api/lifecycle/detail`。
+- Workbench Lifecycle 卡片可点击。
+- Workbench 新增 `#lifecycle-detail` 容器。
+- Lifecycle Detail 可继续跳转 Evidence / Trace / Run Event / Audit finding 详情。
+- 聚焦测试覆盖 lifecycle 启动、evidence 提交、run 完成、evolution candidate 提取和 detail 聚合。
+
+剩余缺口更新：
+
+- Lifecycle 已能覆盖 `Spec -> Package -> Registry -> Instance -> Run -> Evidence -> Lessons -> Evolution` 的观察链路。
+- Lifecycle resume / recover 仍未实现。
+- Runtime stage executor 仍未实现。
+- Hook Gateway 仍需一等化。
+- 外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
+
 ## 最新更新：Lifecycle Orchestrator 成品链路入口
 
 更新时间：2026-06-15 07:35:00 +08:00
