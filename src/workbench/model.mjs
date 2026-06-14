@@ -15,6 +15,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces);
   const adapters = await readAdapters();
   const runs = await readRuns(harnessRoot, evidence, traces);
+  const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
   const governance = await readGovernanceAudit(harnessRoot, instances, runs);
@@ -32,6 +33,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     adapters,
     instances,
     runs,
+    contexts,
     evidence,
     traces,
     trace_graphs: traceGraphs,
@@ -568,6 +570,149 @@ function summarizeCondition(condition) {
     return 'always';
   }
   return JSON.stringify(condition);
+}
+
+async function readContexts(harnessRoot) {
+  const runIds = await listDirNames(join(harnessRoot, 'runs'));
+  const contexts = [];
+  for (const runId of runIds) {
+    const runDir = join(harnessRoot, 'runs', runId);
+    const plan = await readJsonFile(join(runDir, 'context', 'plan.json'), null);
+    const events = await readRunEvents(runDir);
+    const contextEvents = events.filter((event) => event.type?.startsWith('context.'));
+    const frozenFiles = await readJsonFiles(join(runDir, 'context', 'frozen'));
+    const items = summarizeContextItems(plan, contextEvents, frozenFiles);
+    if (!plan && contextEvents.length === 0 && frozenFiles.length === 0) {
+      continue;
+    }
+    contexts.push({
+      run_id: runId,
+      schema_version: plan?.schema_version ?? 1,
+      item_count: items.length,
+      loaded_count: contextEvents.filter((event) => event.type === 'context.loaded').length,
+      injected_count: contextEvents.filter((event) => event.type === 'context.injected').length,
+      frozen_count: contextEvents.filter((event) => event.type === 'context.frozen').length,
+      missing_count: items.filter((item) => item.status === 'missing_optional_source').length,
+      items
+    });
+  }
+  return contexts.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+function summarizeContextItems(plan, contextEvents = [], frozenFiles = []) {
+  const byId = new Map();
+  for (const item of plan?.items ?? []) {
+    byId.set(item.context_id, {
+      context_id: item.context_id,
+      source: item.source ?? 'repo_file',
+      path: item.path ?? null,
+      required: Boolean(item.required),
+      lifecycle: item.lifecycle ?? [],
+      stage_refs: item.stage_refs ?? [],
+      status: 'planned',
+      context_hash: null,
+      source_path: null,
+      frozen_path: null,
+      frozen_at: null,
+      reason: null,
+      events: {
+        loaded: null,
+        injected: null,
+        frozen: null
+      }
+    });
+  }
+  for (const event of contextEvents) {
+    const contextId = event.result?.context_id;
+    if (!contextId) {
+      continue;
+    }
+    if (!byId.has(contextId)) {
+      byId.set(contextId, {
+        context_id: contextId,
+        source: event.result?.source ?? 'unknown',
+        path: event.result?.path ?? null,
+        required: false,
+        lifecycle: event.result?.lifecycle ?? [],
+        stage_refs: event.result?.stage_refs ?? [],
+        status: 'observed',
+        context_hash: null,
+        source_path: null,
+        frozen_path: null,
+        frozen_at: null,
+        reason: null,
+        events: {
+          loaded: null,
+          injected: null,
+          frozen: null
+        }
+      });
+    }
+    const summary = byId.get(contextId);
+    if (event.type === 'context.loaded') {
+      summary.status = summary.status === 'planned' ? 'loaded' : summary.status;
+      summary.source = event.result?.source ?? summary.source;
+      summary.path = event.result?.path ?? summary.path;
+      summary.lifecycle = event.result?.lifecycle ?? summary.lifecycle;
+      summary.events.loaded = summarizeContextEvent(event);
+    }
+    if (event.type === 'context.injected') {
+      summary.status = summary.status === 'planned' || summary.status === 'loaded' ? 'injected' : summary.status;
+      summary.stage_refs = event.result?.stage_refs ?? summary.stage_refs;
+      summary.events.injected = summarizeContextEvent(event);
+    }
+    if (event.type === 'context.frozen') {
+      summary.status = event.result?.status ?? 'frozen';
+      summary.context_hash = event.result?.context_hash ?? summary.context_hash;
+      summary.source_path = event.result?.source_path ?? summary.source_path;
+      summary.frozen_path = event.result?.frozen_path ?? summary.frozen_path;
+      summary.reason = event.result?.reason ?? summary.reason;
+      summary.events.frozen = summarizeContextEvent(event);
+    }
+  }
+  for (const frozen of frozenFiles) {
+    if (!frozen.context_id) {
+      continue;
+    }
+    const summary = byId.get(frozen.context_id) ?? {
+      context_id: frozen.context_id,
+      source: frozen.source ?? 'unknown',
+      path: null,
+      required: false,
+      lifecycle: [],
+      stage_refs: [],
+      status: frozen.status ?? 'frozen',
+      context_hash: null,
+      source_path: null,
+      frozen_path: null,
+      frozen_at: null,
+      reason: null,
+      events: {
+        loaded: null,
+        injected: null,
+        frozen: null
+      }
+    };
+    summary.source = frozen.source ?? summary.source;
+    summary.status = frozen.status ?? summary.status;
+    summary.context_hash = frozen.context_hash ?? summary.context_hash;
+    summary.source_path = frozen.source_path ?? summary.source_path;
+    summary.frozen_at = frozen.frozen_at ?? summary.frozen_at;
+    summary.reason = frozen.reason ?? summary.reason;
+    byId.set(frozen.context_id, summary);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.context_id.localeCompare(b.context_id));
+}
+
+function summarizeContextEvent(event) {
+  return {
+    event_hash: event.event_hash,
+    seq: event.seq,
+    type: event.type,
+    stage_id: event.stage_id ?? null,
+    timestamp: event.timestamp ?? null,
+    status: event.result?.status ?? null
+  };
 }
 
 async function readTraces(harnessRoot) {

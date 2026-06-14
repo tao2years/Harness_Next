@@ -1,5 +1,19 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Context 生命周期控制面
+
+更新时间：2026-06-14
+
+Workbench 已接入 Context Lifecycle 视图：
+
+- `snapshot.contexts[]` 按 Run 汇总 context 生命周期事实。
+- `context/plan.json` 进入控制面，展示 context item、source、path、required、lifecycle 和 stage refs。
+- `context.loaded`、`context.injected`、`context.frozen` 事件进入 context item events。
+- `context/frozen/{context_id}.json` 进入控制面，展示 frozen status、context hash、source path、frozen time 和 reason。
+- Workbench 页面新增“Context 生命周期”面板。
+
+当前仍待深化：context distill / unload / promote API、context drift validation、Context 与 Governance / Audit 联动、context hash 与 Evidence / Trace / Recovery 详情联动。
+
 ## 最新记忆：Governance / Audit 控制面
 
 更新时间：2026-06-14

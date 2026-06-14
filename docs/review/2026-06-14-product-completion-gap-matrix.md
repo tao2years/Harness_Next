@@ -1,5 +1,23 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Context Lifecycle 控制面
+
+更新时间：2026-06-14 16:05:00 +08:00
+
+本轮已把 Context Lifecycle 从 Runtime 事件事实推进到 Workbench 可审视控制面：
+
+- `context/plan.json` 可在 snapshot 中读取。
+- `context.loaded`、`context.injected`、`context.frozen` 可在 snapshot 中读取。
+- frozen context hash、source path、frozen time 和 reason 可在 snapshot 中读取。
+- Workbench 页面可按 Run 查看 Context 生命周期状态。
+
+剩余缺口更新：
+
+- context distill / unload / promote API 仍未接入。
+- context drift validation 仍未接入。
+- Context 面板与 Governance / Audit、Evidence、Trace、Recovery 的联动仍需深化。
+- Instance-aware policy validation 与 violation evidence 仍需深化。
+
 ## 最新更新：Governance / Audit 控制面
 
 更新时间：2026-06-14 15:45:00 +08:00

@@ -4,23 +4,25 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
-2. `docs/trace/2026-06-14-workbench-governance-audit.md`
+2. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+   Workbench Context 生命周期控制面、context plan、loaded / injected / frozen 事件和 frozen hash 记录。
+3. `docs/trace/2026-06-14-workbench-governance-audit.md`
    Workbench 治理审计控制面、registry ledger、audit anchor、policy snapshot 和 Instance / Run scope 记录。
-3. `docs/trace/2026-06-13-codeagentcli-e2e.md`
+4. `docs/trace/2026-06-13-codeagentcli-e2e.md`
    本机 `codeagentcli` 真实宿主端到端验证记录。
-4. `docs/trace/2026-06-13-assembler-spec-package.md`
+5. `docs/trace/2026-06-13-assembler-spec-package.md`
    Spec 到 Package Assembler 的产品化记录。
-5. `docs/trace/2026-06-13-moco-dogfood-stage-flow.md`
+6. `docs/trace/2026-06-13-moco-dogfood-stage-flow.md`
    MOCO 真实项目副本上的多阶段 Harness run 记录。
-6. `docs/trace/2026-06-13-policy-runtime-enforcement.md`
+7. `docs/trace/2026-06-13-policy-runtime-enforcement.md`
    Package policy 进入 Runtime command evidence 链路的执行记录。
-7. `docs/trace/2026-06-13-approval-broker.md`
+8. `docs/trace/2026-06-13-approval-broker.md`
    `require_approval` 的结构化审批闭环记录。
-8. `docs/trace/2026-06-13-transition-condition-runtime.md`
+9. `docs/trace/2026-06-13-transition-condition-runtime.md`
    Runtime 阶段转移条件执行记录。
-9. `docs/trace/2026-06-13-recovery-executor.md`
+10. `docs/trace/2026-06-13-recovery-executor.md`
    Recovery plan 执行器记录。
-10. `docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md`
+11. `docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md`
    Recovery checkpoint replay 与 artifact rollback 记录。
 10. `docs/trace/2026-06-13-ccrt-trace-import.md`
    ccrt trace 文件导入记录。

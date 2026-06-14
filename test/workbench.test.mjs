@@ -11,6 +11,7 @@ import { createWorkbenchServer } from '../src/workbench/server.mjs';
 
 test('workbench snapshot summarizes registry packages instances and runs from harness facts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-snapshot-'));
+  await writeFile(join(root, 'design.md'), '# Design\n\nWorkbench context.\n', 'utf8');
   const compiled = await compilePackage({
     root,
     spec: {
@@ -25,7 +26,19 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
       gates: [
         { gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
         { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }
-      ]
+      ],
+      context: {
+        items: [
+          {
+            context_id: 'design-context',
+            source: 'repo_file',
+            path: 'design.md',
+            required: true,
+            lifecycle: ['load', 'inject', 'freeze'],
+            stage_refs: ['design']
+          }
+        ]
+      }
     }
   });
   await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
@@ -102,6 +115,17 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
   assert.equal(snapshot.runs[0].stage_graph.stages[0].status, 'current');
   assert.equal(snapshot.runs[0].stage_graph.transitions[0].condition, 'design-doc.pass');
   assert.equal(snapshot.latest_run.run_id, 'run-workbench');
+  assert.equal(snapshot.contexts[0].run_id, 'run-workbench');
+  assert.equal(snapshot.contexts[0].item_count, 1);
+  assert.equal(snapshot.contexts[0].loaded_count, 1);
+  assert.equal(snapshot.contexts[0].injected_count, 1);
+  assert.equal(snapshot.contexts[0].frozen_count, 1);
+  assert.equal(snapshot.contexts[0].items[0].context_id, 'design-context');
+  assert.equal(snapshot.contexts[0].items[0].status, 'frozen');
+  assert.match(snapshot.contexts[0].items[0].context_hash, /^[a-f0-9]{64}$/);
+  assert.equal(snapshot.contexts[0].items[0].events.loaded.type, 'context.loaded');
+  assert.equal(snapshot.contexts[0].items[0].events.injected.type, 'context.injected');
+  assert.equal(snapshot.contexts[0].items[0].events.frozen.type, 'context.frozen');
   assert.equal(snapshot.governance.audit.registry_event_log.status, 'valid');
   assert.equal(snapshot.governance.audit.registry_event_log.event_count, 1);
   assert.equal(snapshot.governance.audit.coverage.registry_event_count, 1);
@@ -156,7 +180,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
+    assert.match(app, /id="context-lifecycle"/);
     assert.match(appScript, /renderGovernanceAudit/);
+    assert.match(appScript, /renderContextLifecycle/);
     assert.match(app, /提交命令 Evidence/);
     assert.match(app, /提交文件 Evidence/);
     assert.match(app, /name="artifact_path"/);
@@ -174,6 +200,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
     assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.coverage.package_policy_count, 1);
+    assert.deepEqual(snapshot.contexts, []);
     assert.equal(snapshot.adapters.length >= 1, true);
     assert.deepEqual(
       snapshot.adapters.map((adapter) => adapter.adapter_id),

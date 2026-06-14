@@ -554,6 +554,10 @@ tests|command_result|npm test</textarea></label>
         <div id="governance-audit" class="stack"></div>
       </div>
       <div class="panel wide">
+        <div class="panel-title"><h2>Context 生命周期</h2></div>
+        <div id="context-lifecycle" class="stack"></div>
+      </div>
+      <div class="panel wide">
         <div class="panel-title"><h2>Run 执行记录</h2></div>
         <div id="runs" class="run-table"></div>
       </div>
@@ -1333,6 +1337,7 @@ function render(snapshot) {
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderGovernanceAudit(snapshot.governance?.audit ?? null);
+  renderContextLifecycle(snapshot.contexts ?? []);
   renderRuns(snapshot.runs);
   renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
@@ -1444,6 +1449,29 @@ function renderGovernanceAudit(audit) {
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Package Audit Events</div><div class="muted">install / promote / policy graph</div></div><span class="badge event">' + escapeHtml((audit.package_events ?? []).length) + '</span></div>' + (packageEvents || '<div class="empty">暂无 Package 审计事件</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Instance / Run Scope</div><div class="muted">冻结边界与运行事实关联</div></div><span class="badge published">' + escapeHtml(coverage.instance_scope_count ?? 0) + '</span></div>' + (instances || '<div class="empty">暂无 Instance 范围</div>') + '</article>';
+}
+
+function renderContextLifecycle(contexts) {
+  const target = document.getElementById('context-lifecycle');
+  if (contexts.length === 0) {
+    target.innerHTML = '<div class="empty">暂无 Context 生命周期事实</div>';
+    return;
+  }
+  target.innerHTML = contexts.map((group) => {
+    const items = (group.items ?? []).map((item) => {
+      const lifecycle = (item.lifecycle ?? []).join(', ') || 'none';
+      const stages = (item.stage_refs ?? []).join(', ') || 'all';
+      const events = ['loaded', 'injected', 'frozen'].map((name) => {
+        const event = item.events?.[name];
+        return '<span class="badge ' + className(event ? 'published' : 'unknown') + '">' + name + (event ? ' #' + escapeHtml(event.seq) : '') + '</span>';
+      }).join(' ');
+      const hash = item.context_hash ? item.context_hash.slice(0, 12) : 'none';
+      const path = item.path ?? item.source_path ?? 'no source path';
+      const reason = item.reason ? ' 路 ' + escapeHtml(item.reason) : '';
+      return '<div class="stage-node ' + className(item.status) + '"><div class="item-head"><strong>' + escapeHtml(item.context_id) + '</strong><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status) + '</span></div><div class="muted">' + escapeHtml(item.source) + ' 路 ' + escapeHtml(path) + '</div><div class="muted">lifecycle ' + escapeHtml(lifecycle) + ' 路 stage ' + escapeHtml(stages) + '</div><div class="muted">hash ' + escapeHtml(hash) + reason + '</div><div>' + events + '</div></div>';
+    }).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(group.run_id) + '</div><div class="muted">Context items ' + escapeHtml(group.item_count) + ' 路 loaded ' + escapeHtml(group.loaded_count) + ' 路 injected ' + escapeHtml(group.injected_count) + ' 路 frozen ' + escapeHtml(group.frozen_count) + '</div></div><span class="badge published">' + escapeHtml(group.item_count) + '</span></div><div class="stage-list">' + items + '</div></article>';
+  }).join('');
 }
 
 function renderRuns(runs) {

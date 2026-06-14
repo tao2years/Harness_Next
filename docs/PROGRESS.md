@@ -1,5 +1,36 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Context 生命周期控制面
+
+更新时间：2026-06-14 16:05:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Context Lifecycle 从 Runtime 事实链推进到 Workbench 可审视控制面。
+
+已完成：
+
+- Workbench snapshot 新增 `contexts[]`。
+- 按 Run 汇总 `context/plan.json`、`context.loaded`、`context.injected`、`context.frozen` 和 frozen context 文件。
+- Context item 暴露 source、path、required、lifecycle、stage refs、status、context hash、source path、frozen time 和事件摘要。
+- Workbench 页面新增“Context 生命周期”面板。
+- 测试覆盖 `snapshot summarizes` 和 `serves the app shell` 两条 Workbench 主测试路径。
+- 全量 `npm test` 通过，当前 137 条测试全部成功。
+- `codeagentcli plugin validate D:\harness_repos\Harness_Next` 通过。
+- 浏览器验证确认 Context 面板渲染 loaded / injected / frozen、context hash 摘要和 context item，控制台错误为 0。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-workbench-context-lifecycle.md
+```
+
+下一步优先级：
+
+1. Policy 与 Instance 边界联动：把 target path、permission、adapter binding、secret profile 纳入运行时 violation evidence。
+2. Contract Editor 深化：补齐 policy editor、PackageLock diff preview 和流程图编辑。
+3. Context 后续动作：增加 distill、unload、promote API 与 drift validation。
+4. Remote provider：补齐 remote audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新增量：Workbench 治理审计控制面
 
 更新时间：2026-06-14 15:45:00 +08:00

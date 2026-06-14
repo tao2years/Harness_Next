@@ -3,9 +3,10 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-14-workbench-governance-audit.md`
-3. `docs/review/2026-06-14-product-completion-gap-matrix.md`
-4. `docs/design/harness-next-product-architecture.md`
+2. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+3. `docs/trace/2026-06-14-workbench-governance-audit.md`
+4. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+5. `docs/design/harness-next-product-architecture.md`
 
 ## 核心路径
 
@@ -45,6 +46,7 @@
 26. `docs/trace/2026-06-14-context-lifecycle-runtime-facts.md`
 27. `docs/trace/2026-06-14-instance-scope-freeze.md`
 28. `docs/trace/2026-06-14-workbench-governance-audit.md`
+29. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`
