@@ -1,5 +1,26 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider Key Rotation
+
+更新时间：2026-06-14 23:50:14 +08:00
+
+本轮关闭 provider trust 的 key rotation 首批缺口：同一个 provider 可以保留多把 Ed25519 key，历史 receipt 与新 receipt 都能通过对应 key 验签。
+
+已完成：
+
+- Provider trust record 支持 `keys[]`。
+- `trust provider-add` 可追加或更新 key ring。
+- 验签按 receipt `signature.key_id` 选择 key。
+- key 级状态和有效期进入 trust 判定。
+- Audit 可同时验证 old/new key 签名的 receipt。
+
+剩余缺口更新：
+
+- key rotation 首批能力已落地。
+- 后续需要补 key revocation / suspended 治理入口。
+- JWK / JWKS 与 X.509 证书链仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是下一阶段可信性重点。
+
 ## 最新更新：Provider Ed25519 真实验签
 
 更新时间：2026-06-14 22:38:36 +08:00

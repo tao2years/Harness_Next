@@ -1,5 +1,27 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider Key Rotation
+
+更新时间：2026-06-14
+
+Provider Trust Bundle 已支持 key rotation：
+
+- provider record 包含 `keys[]`。
+- 同一 `provider_id` 再次 `trust provider-add --key-id <new>` 会追加或更新 key ring。
+- 顶层 `key_id` 表示 active key。
+- Ed25519 验签按 receipt `signature.key_id` 选择 key。
+- 旧 key 保留后，历史 receipt 仍可验签。
+- key 级 `status`、`valid_from`、`valid_until` 会进入 trust 判定。
+- Audit coverage 可以同时统计多条 cryptographic receipt。
+
+当前仍待深化：
+
+- key revocation / suspended 状态治理入口。
+- JWK / JWKS。
+- X.509 证书链。
+- receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Provider Ed25519 真实验签
 
 更新时间：2026-06-14

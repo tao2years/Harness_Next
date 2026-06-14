@@ -1201,6 +1201,186 @@ test('package registry audit verifies ed25519 signed remote receipts from truste
   }
 });
 
+test('package registry audit keeps historical ed25519 keys during provider rotation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-ed25519-rotation-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-ed25519-rotation',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-ed25519-rotation',
+    '--version',
+    'latest',
+    '--request',
+    'install rotation audited package'
+  ]);
+  const oldPair = generateKeyPairSync('ed25519');
+  const newPair = generateKeyPairSync('ed25519');
+  const oldPublicKeyPem = oldPair.publicKey.export({ type: 'spki', format: 'pem' });
+  const newPublicKeyPem = newPair.publicKey.export({ type: 'spki', format: 'pem' });
+  const requests = [];
+  let port = null;
+  let activeKey = {
+    keyId: 'rotation-old-key',
+    privateKey: oldPair.privateKey
+  };
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    const responseBody = {
+      receipt_id: `rotation-registry-${requests.length}`,
+      anchor_hash: payload.anchor_hash,
+      log_index: requests.length - 1,
+      committed_at: `2026-06-14T12:3${requests.length}:00.000Z`
+    };
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: `http://127.0.0.1:${port}`,
+      endpoint_hash: sha256Hex({
+        protocol: 'http:',
+        host: `127.0.0.1:${port}`,
+        pathname: '/anchors'
+      }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: responseBody.log_index,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signatureValue = signPayload(null, Buffer.from(receiptHash, 'utf8'), activeKey.privateKey).toString('base64');
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      ...responseBody,
+      receipt_hash: receiptHash,
+      signature: {
+        status: 'signed',
+        algorithm: 'ed25519-remote-receipt',
+        signer: 'rotation-provider',
+        key_id: activeKey.keyId,
+        payload_hash: receiptHash,
+        signature_value: signatureValue,
+        signed_at: responseBody.committed_at
+      }
+    }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'rotation-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'rotation-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'rotation-old-key',
+      '--public-key',
+      oldPublicKeyPem,
+      '--actor',
+      'security-admin'
+    ]);
+    const oldAnchor = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    activeKey = {
+      keyId: 'rotation-new-key',
+      privateKey: newPair.privateKey
+    };
+    const rotated = await runCli([
+      'trust',
+      'provider-add',
+      '--root',
+      root,
+      '--provider-id',
+      'rotation-provider',
+      '--endpoint-origin',
+      `http://127.0.0.1:${port}`,
+      '--signer',
+      'rotation-provider',
+      '--algorithm',
+      'ed25519-remote-receipt',
+      '--key-id',
+      'rotation-new-key',
+      '--public-key',
+      newPublicKeyPem,
+      '--actor',
+      'security-admin'
+    ]);
+    const newAnchor = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const trustBundle = JSON.parse(await readFile(join(root, '.harness', 'governance', 'anchor-providers.json'), 'utf8'));
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'rotation-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+    const oldReceipt = report.registry.anchors.find((anchor) => anchor.remote_receipt?.receipt_id === 'rotation-registry-1');
+    const newReceipt = report.registry.anchors.find((anchor) => anchor.remote_receipt?.receipt_id === 'rotation-registry-2');
+
+    assert.equal(rotated.key_id, 'rotation-new-key');
+    assert.equal(rotated.key_count, 2);
+    assert.equal(trustBundle.providers[0].key_id, 'rotation-new-key');
+    assert.equal(trustBundle.providers[0].keys.length, 2);
+    assert.equal(oldAnchor.remote_receipt.signature.key_id, 'rotation-old-key');
+    assert.equal(newAnchor.remote_receipt.signature.key_id, 'rotation-new-key');
+    assert.equal(auditReport.coverage.registry_anchor_receipt_verified_count, 2);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_cryptographic_count, 2);
+    assert.equal(auditReport.coverage.registry_anchor_receipt_trusted_count, 2);
+    assert.equal(oldReceipt.remote_receipt.signature_verification_status, 'verified');
+    assert.equal(oldReceipt.remote_receipt.provider_trust.key_id, 'rotation-old-key');
+    assert.equal(newReceipt.remote_receipt.signature_verification_status, 'verified');
+    assert.equal(newReceipt.remote_receipt.provider_trust.key_id, 'rotation-new-key');
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
 test('package install rejects dependencies denied by graph policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-graph-policy-deny-'));
   const base = await compilePackage({

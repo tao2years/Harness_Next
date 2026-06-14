@@ -1,5 +1,45 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider Key Rotation
+
+更新时间：2026-06-14 23:50:14 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：让 Provider Trust Bundle 支持同一 provider 的多把签名 key，使 key rotation 后新 receipt 能用新 key 验签，历史 receipt 仍能用旧 key 验签。
+
+已完成：
+
+- Provider trust record 新增 `keys[]`。
+- `trust provider-add` 对同一 `provider_id` 再次传入新 `key_id/public_key` 时追加或更新 key ring。
+- Provider 顶层 `key_id/public_key_hash/public_key` 表示当前 active key。
+- Provider 摘要新增 `key_count` 和 key 列表摘要。
+- Ed25519 receipt 验签优先按 `signature.key_id` 查找对应 key。
+- 兼容旧单 key provider 记录。
+- Provider trust 判定纳入 key 级状态和有效期。
+- 历史 key 留存后，历史 receipt 可继续验签。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-provider-key-rotation.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --test test/package-registry.test.mjs --test-name-pattern "ed25519|rotation"
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+```
+
+下一步优先级：
+
+1. key revocation / suspended 状态治理入口。
+2. JWK / JWKS trust material。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口。
+5. 透明日志 inclusion proof。
+
 ## 最新增量：Provider Ed25519 真实验签
 
 更新时间：2026-06-14 22:38:36 +08:00
@@ -1189,6 +1229,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-14-provider-key-rotation.md`
 7. `docs/trace/2026-06-14-provider-ed25519-verification.md`
 7. `docs/trace/2026-06-14-template-registry-governance.md`
 7. `docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md`

@@ -1036,8 +1036,20 @@ export async function upsertAnchorProviderTrust({
   const now = new Date().toISOString();
   const existing = await readJsonFile(trustPath, null);
   const providers = Array.isArray(existing?.providers) ? existing.providers : [];
-  const existingProvider = providers.find((provider) => provider.provider_id === safeProviderId);
+  const existingProvider = normalizeAnchorProviderTrustRecord(providers.find((provider) => provider.provider_id === safeProviderId));
   const normalizedPublicKey = publicKey ? normalizePublicKeyMaterial(publicKey) : existingProvider?.public_key ?? null;
+  const keyRing = upsertProviderKeyRing({
+    existingProvider,
+    algorithm: normalizedAlgorithm,
+    keyId,
+    publicKey: normalizedPublicKey,
+    status: normalizedStatus,
+    validFrom: validFrom ?? now,
+    validUntil,
+    actor,
+    now
+  });
+  const activeKey = selectActiveProviderKey(keyRing.keys, keyId ?? existingProvider?.key_id ?? null) ?? keyRing.keys.at(-1) ?? null;
   const providerRecord = {
     schema_version: 1,
     provider_id: safeProviderId,
@@ -1051,9 +1063,10 @@ export async function upsertAnchorProviderTrust({
       ])
     ],
     status: normalizedStatus,
-    key_id: keyId ?? null,
-    public_key_hash: normalizedPublicKey ? sha256Hex(normalizedPublicKey) : null,
-    public_key: normalizedPublicKey,
+    key_id: activeKey?.key_id ?? keyId ?? null,
+    public_key_hash: activeKey?.public_key_hash ?? (normalizedPublicKey ? sha256Hex(normalizedPublicKey) : null),
+    public_key: activeKey?.public_key ?? normalizedPublicKey,
+    keys: keyRing.keys,
     valid_from: validFrom ?? now,
     valid_until: validUntil ?? null,
     updated_by: actor,
@@ -1076,6 +1089,8 @@ export async function upsertAnchorProviderTrust({
     endpoint_origin: normalizedEndpointOrigin,
     signer: providerRecord.signer,
     algorithms: providerRecord.algorithms,
+    key_id: providerRecord.key_id,
+    key_count: providerRecord.keys.length,
     trust_path: trustPath
   };
 }
@@ -6100,6 +6115,16 @@ function summarizeAnchorProviderTrustBundle(bundle) {
       status: provider.status ?? 'untrusted',
       key_id: provider.key_id ?? null,
       public_key_hash: provider.public_key_hash ?? null,
+      key_count: provider.keys?.length ?? (provider.public_key_hash ? 1 : 0),
+      keys: (provider.keys ?? []).map((key) => ({
+        key_id: key.key_id ?? null,
+        algorithm: key.algorithm ?? null,
+        status: key.status ?? 'trusted',
+        public_key_hash: key.public_key_hash ?? null,
+        valid_from: key.valid_from ?? null,
+        valid_until: key.valid_until ?? null,
+        updated_at: key.updated_at ?? null
+      })),
       valid_from: provider.valid_from ?? null,
       valid_until: provider.valid_until ?? null,
       updated_at: provider.updated_at ?? null
@@ -6122,6 +6147,17 @@ function normalizeAnchorProviderTrustRecord(provider) {
     : typeof provider.algorithm === 'string'
       ? [provider.algorithm]
       : [];
+  const keys = normalizeProviderKeys(provider, {
+    algorithm: algorithms[0] ?? null,
+    keyId: provider.key_id ?? null,
+    publicKey: provider.public_key ?? null,
+    publicKeyHash: provider.public_key_hash ?? null,
+    status: provider.status ?? 'untrusted',
+    validFrom: provider.valid_from ?? null,
+    validUntil: provider.valid_until ?? null,
+    updatedAt: provider.updated_at ?? null
+  });
+  const activeKey = selectActiveProviderKey(keys, provider.key_id ?? null) ?? keys.at(-1) ?? null;
   return {
     ...provider,
     provider_id: providerId,
@@ -6130,8 +6166,94 @@ function normalizeAnchorProviderTrustRecord(provider) {
     signer,
     algorithms,
     status: normalizeAnchorProviderTrustStatus(provider.status ?? 'untrusted'),
-    public_key: provider.public_key ? normalizePublicKeyMaterial(provider.public_key) : null
+    key_id: activeKey?.key_id ?? provider.key_id ?? null,
+    public_key_hash: activeKey?.public_key_hash ?? provider.public_key_hash ?? null,
+    public_key: activeKey?.public_key ?? (provider.public_key ? normalizePublicKeyMaterial(provider.public_key) : null),
+    keys
   };
+}
+
+function upsertProviderKeyRing({
+  existingProvider = null,
+  algorithm,
+  keyId = null,
+  publicKey = null,
+  status = 'trusted',
+  validFrom = null,
+  validUntil = null,
+  actor = 'cli',
+  now = new Date().toISOString()
+}) {
+  const existingKeys = Array.isArray(existingProvider?.keys) ? existingProvider.keys : [];
+  const normalizedKeyId = keyId ?? existingProvider?.key_id ?? (publicKey ? `${algorithm}-${sha256Hex(publicKey).slice(0, 12)}` : null);
+  if (!publicKey) {
+    return { keys: existingKeys };
+  }
+  const normalizedPublicKey = normalizePublicKeyMaterial(publicKey);
+  const keyRecord = {
+    schema_version: 1,
+    key_id: normalizedKeyId,
+    algorithm,
+    status,
+    public_key_hash: sha256Hex(normalizedPublicKey),
+    public_key: normalizedPublicKey,
+    valid_from: validFrom,
+    valid_until: validUntil ?? null,
+    updated_by: actor,
+    updated_at: now
+  };
+  return {
+    keys: [
+      ...existingKeys.filter((key) => key.key_id !== normalizedKeyId),
+      keyRecord
+    ].sort((a, b) => String(a.key_id).localeCompare(String(b.key_id)))
+  };
+}
+
+function normalizeProviderKeys(provider, fallback = {}) {
+  const rawKeys = Array.isArray(provider?.keys) ? provider.keys : [];
+  const keys = rawKeys
+    .filter((key) => key && typeof key === 'object')
+    .map((key) => {
+      const publicKey = key.public_key ? normalizePublicKeyMaterial(key.public_key) : null;
+      return {
+        ...key,
+        key_id: key.key_id ?? null,
+        algorithm: key.algorithm ?? fallback.algorithm ?? null,
+        status: normalizeAnchorProviderTrustStatus(key.status ?? fallback.status ?? 'untrusted'),
+        public_key_hash: key.public_key_hash ?? (publicKey ? sha256Hex(publicKey) : null),
+        public_key: publicKey,
+        valid_from: key.valid_from ?? fallback.validFrom ?? null,
+        valid_until: key.valid_until ?? fallback.validUntil ?? null,
+        updated_at: key.updated_at ?? fallback.updatedAt ?? null
+      };
+    })
+    .filter((key) => key.key_id && key.algorithm);
+  if (keys.length === 0 && (fallback.publicKey || fallback.publicKeyHash)) {
+    const publicKey = fallback.publicKey ? normalizePublicKeyMaterial(fallback.publicKey) : null;
+    keys.push({
+      schema_version: 1,
+      key_id: fallback.keyId ?? (publicKey ? `${fallback.algorithm ?? 'key'}-${sha256Hex(publicKey).slice(0, 12)}` : null),
+      algorithm: fallback.algorithm ?? null,
+      status: normalizeAnchorProviderTrustStatus(fallback.status ?? 'untrusted'),
+      public_key_hash: fallback.publicKeyHash ?? (publicKey ? sha256Hex(publicKey) : null),
+      public_key: publicKey,
+      valid_from: fallback.validFrom ?? null,
+      valid_until: fallback.validUntil ?? null,
+      updated_at: fallback.updatedAt ?? null
+    });
+  }
+  return keys.filter((key) => key.key_id && key.algorithm);
+}
+
+function selectActiveProviderKey(keys, keyId = null) {
+  if (!Array.isArray(keys) || keys.length === 0) {
+    return null;
+  }
+  if (keyId) {
+    return keys.find((key) => key.key_id === keyId) ?? null;
+  }
+  return keys.find((key) => key.status === 'trusted') ?? keys.at(-1) ?? null;
 }
 
 function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
@@ -6160,14 +6282,21 @@ function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
     status: 'trusted',
     reason: 'provider_trusted',
     provider_id: matched.provider_id,
-    key_id: matched.key_id ?? null,
-    public_key_hash: matched.public_key_hash ?? null
+    key_id: matched.selected_key?.key_id ?? matched.key_id ?? null,
+    public_key_hash: matched.selected_key?.public_key_hash ?? matched.public_key_hash ?? null
   };
   if (matched.status !== 'trusted') {
     return {
       ...trusted,
       status: 'untrusted',
       reason: `provider_status_${matched.status}`
+    };
+  }
+  if (matched.selected_key?.status && matched.selected_key.status !== 'trusted') {
+    return {
+      ...trusted,
+      status: 'untrusted',
+      reason: `key_status_${matched.selected_key.status}`
     };
   }
   if (validFrom && Number.isFinite(validFrom) && validFrom > nowMs) {
@@ -6184,13 +6313,29 @@ function evaluateAnchorProviderTrust(receipt, bundle, now = new Date()) {
       reason: 'provider_expired'
     };
   }
+  const keyValidFrom = matched.selected_key?.valid_from ? Date.parse(matched.selected_key.valid_from) : null;
+  const keyValidUntil = matched.selected_key?.valid_until ? Date.parse(matched.selected_key.valid_until) : null;
+  if (keyValidFrom && Number.isFinite(keyValidFrom) && keyValidFrom > nowMs) {
+    return {
+      ...trusted,
+      status: 'untrusted',
+      reason: 'key_not_yet_valid'
+    };
+  }
+  if (keyValidUntil && Number.isFinite(keyValidUntil) && keyValidUntil < nowMs) {
+    return {
+      ...trusted,
+      status: 'untrusted',
+      reason: 'key_expired'
+    };
+  }
   return trusted;
 }
 
 function findAnchorProviderTrustRecord(receipt, bundle) {
   const signature = receipt?.signature ?? null;
   const providers = Array.isArray(bundle?.providers) ? bundle.providers : [];
-  return providers.find((provider) => {
+  for (const provider of providers) {
     const algorithms = Array.isArray(provider.algorithms) ? provider.algorithms : [];
     const endpointMatches = provider.endpoint_origin === receipt.endpoint_origin;
     const endpointHashMatches = !provider.endpoint_hash ||
@@ -6198,8 +6343,31 @@ function findAnchorProviderTrustRecord(receipt, bundle) {
       provider.endpoint_hash === sha256Hex({ endpoint_origin: receipt.endpoint_origin });
     const signerMatches = provider.signer === signature?.signer;
     const algorithmMatches = algorithms.includes(signature?.algorithm);
-    return endpointMatches && endpointHashMatches && signerMatches && algorithmMatches;
-  }) ?? null;
+    if (!endpointMatches || !endpointHashMatches || !signerMatches || !algorithmMatches) {
+      continue;
+    }
+    const keys = normalizeProviderKeys(provider, {
+      algorithm: signature?.algorithm ?? null,
+      keyId: provider.key_id ?? null,
+      publicKey: provider.public_key ?? null,
+      publicKeyHash: provider.public_key_hash ?? null,
+      status: provider.status ?? 'untrusted',
+      validFrom: provider.valid_from ?? null,
+      validUntil: provider.valid_until ?? null,
+      updatedAt: provider.updated_at ?? null
+    }).filter((key) => key.algorithm === signature?.algorithm);
+    const selectedKey = selectActiveProviderKey(keys, signature?.key_id ?? null);
+    if (signature?.key_id && !selectedKey) {
+      continue;
+    }
+    return {
+      ...provider,
+      selected_key: selectedKey,
+      public_key: selectedKey?.public_key ?? provider.public_key ?? null,
+      public_key_hash: selectedKey?.public_key_hash ?? provider.public_key_hash ?? null
+    };
+  }
+  return null;
 }
 
 function verifyDeterministicRemoteReceiptSignature(signature) {
