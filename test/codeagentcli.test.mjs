@@ -251,6 +251,74 @@ test('parseCliArgs dispatches supported harness commands', () => {
   });
   assert.deepEqual(parseCliArgs([
     'template',
+    'promote',
+    '--root',
+    'D:/repo',
+    '--template-id',
+    'custom-template',
+    '--template-version',
+    '1.2.0',
+    '--from-channel',
+    'candidate',
+    '--to-channel',
+    'stable',
+    '--reason',
+    'validated'
+  ]), {
+    command: 'template',
+    subcommand: 'promote',
+    root: 'D:/repo',
+    templateId: 'custom-template',
+    templateVersion: '1.2.0',
+    fromChannel: 'candidate',
+    toChannel: 'stable',
+    reason: 'validated'
+  });
+  assert.deepEqual(parseCliArgs([
+    'template',
+    'rollback',
+    '--root',
+    'D:/repo',
+    '--template-id',
+    'custom-template',
+    '--version',
+    '1.1.0',
+    '--channel',
+    'stable',
+    '--reason',
+    'restore'
+  ]), {
+    command: 'template',
+    subcommand: 'rollback',
+    root: 'D:/repo',
+    templateId: 'custom-template',
+    version: '1.1.0',
+    channel: 'stable',
+    reason: 'restore'
+  });
+  assert.deepEqual(parseCliArgs([
+    'template',
+    'deprecate',
+    '--root',
+    'D:/repo',
+    '--template-id',
+    'custom-template',
+    '--template-version',
+    '1.0.0',
+    '--reason',
+    'unsafe defaults',
+    '--allow-deprecated'
+  ]), {
+    command: 'template',
+    subcommand: 'deprecate',
+    root: 'D:/repo',
+    templateId: 'custom-template',
+    templateVersion: '1.0.0',
+    reason: 'unsafe defaults',
+    allowDeprecated: true
+  });
+  assert.deepEqual(parseCliArgs([
+    'template',
     'instantiate',
     '--root',
     'D:/repo',

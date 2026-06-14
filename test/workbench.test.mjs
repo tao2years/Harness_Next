@@ -172,6 +172,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="template-publish-form"/);
+    assert.match(app, /id="template-govern-form"/);
     assert.match(app, /id="templates"/);
     assert.match(app, /id="instance-wizard-form"/);
     assert.match(app, /name="parameters_json"/);
@@ -181,8 +182,12 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/templates\/create/);
     assert.match(appScript, /api\/templates\/instantiate/);
     assert.match(appScript, /api\/templates\/publish/);
+    assert.match(appScript, /api\/templates\/promote/);
+    assert.match(appScript, /api\/templates\/rollback/);
+    assert.match(appScript, /api\/templates\/deprecate/);
     assert.match(appScript, /parseJsonObjectTextarea/);
     assert.match(appScript, /Template v/);
+    assert.match(appScript, /renderTemplateChannels/);
     assert.match(appScript, /api\/instances\/wizard/);
     assert.match(appScript, /renderTemplates/);
     assert.match(app, /发布 Package/);
@@ -880,6 +885,22 @@ test('workbench template center creates templates and instantiates change worksp
     assert.equal(publishedTemplate.status, 'template_published');
     assert.equal(publishedTemplate.template_version, '1.2.0');
 
+    const promoteTemplateResponse = await fetch(`http://127.0.0.1:${port}/api/templates/promote`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        template_id: 'custom-template',
+        template_version: '1.2.0',
+        from_channel: 'latest',
+        to_channel: 'stable',
+        reason: 'workbench governance promotion'
+      })
+    });
+    const promotedTemplate = await promoteTemplateResponse.json();
+    assert.equal(promoteTemplateResponse.status, 200);
+    assert.equal(promotedTemplate.status, 'promoted');
+    assert.equal(promotedTemplate.to_channel, 'stable');
+
     const instantiateResponse = await fetch(`http://127.0.0.1:${port}/api/templates/instantiate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -938,6 +959,8 @@ test('workbench template center creates templates and instantiates change worksp
     assert.equal(customTemplate.template_version, '1.2.0');
     assert.equal(customTemplate.parameter_count, 1);
     assert.equal(customTemplate.registry.latest, '1.2.0');
+    assert.equal(customTemplate.registry.channel_count, 2);
+    assert.equal(customTemplate.registry.channels.some((channel) => channel.channel === 'stable' && channel.template_version === '1.2.0'), true);
     assert.equal(customTemplate.spec.stage_count, 2);
     assert.equal(change.template_ref.template_id, 'custom-template');
     assert.equal(change.template_ref.source, 'registry');

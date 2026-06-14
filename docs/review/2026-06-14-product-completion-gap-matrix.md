@@ -1,5 +1,28 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Template Registry 治理操作
+
+更新时间：2026-06-14 22:17:38 +08:00
+
+本轮关闭模板中心第三个关键产品缺口：模板版本不再只是可发布记录，而是具备 promote、rollback、deprecate、channel history 和 registry ledger 的受治理对象。
+
+已完成：
+
+- Runtime 支持 `promoteTemplate()`、`rollbackTemplate()`、`deprecateTemplate()`。
+- Runtime 默认拒绝解析已废弃模板版本。
+- Template channel 文件维护 `previous_version` 与 `history[]`。
+- 模板治理动作进入 `registry/events.jsonl`。
+- CLI 支持 `template promote`、`template rollback`、`template deprecate`。
+- Workbench 支持模板治理 API、治理表单和 channel 摘要展示。
+- 测试覆盖多版本发布、channel 提升、channel 回滚、废弃解析门禁、ledger 事件和 Workbench snapshot。
+
+剩余缺口更新：
+
+- 模板治理主链已经从发布通道推进到版本生命周期治理；后续重点转为发布前治理审查、版本详情视图、质量评分、复用统计和 Evolution 回流。
+- 全局控制面可信性下一步优先推进 Provider 真实身份验签：真实公钥 / 证书验签、key rotation、provider identity 和验证失败 finding。
+- 透明日志 inclusion proof 与 receipt 在线重新验证应在 Provider 真实验签之后推进。
+- 远端 Git / CI provider 与长会话 MCP provider 仍需要接入统一 provider identity、policy、evidence 和 trace correlation 模型。
+
 ## 最新更新：Template Registry 与发布通道
 
 更新时间：2026-06-14 21:57:33 +08:00

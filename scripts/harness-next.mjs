@@ -9,6 +9,9 @@ import {
   createTemplate,
   publishTemplate,
   resolveTemplate,
+  deprecateTemplate,
+  rollbackTemplate,
+  promoteTemplate,
   instantiateTemplate,
   publishPackage,
   resolvePackage,
@@ -395,7 +398,38 @@ export async function runCli(argv = process.argv.slice(2)) {
     return resolveTemplate({
       root: args.root,
       templateId: args.templateId,
-      version: args.templateVersion ?? args.version ?? 'latest'
+      version: args.templateVersion ?? args.version ?? 'latest',
+      allowDeprecated: args.allowDeprecated ?? false
+    });
+  }
+  if (command === 'template' && args.subcommand === 'deprecate') {
+    return deprecateTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      version: args.templateVersion ?? args.version,
+      reason: args.reason ?? '',
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'template' && args.subcommand === 'rollback') {
+    return rollbackTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      version: args.templateVersion ?? args.version,
+      channel: args.channel ?? 'latest',
+      reason: args.reason ?? '',
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'template' && args.subcommand === 'promote') {
+    return promoteTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      version: args.templateVersion ?? args.version,
+      fromChannel: args.fromChannel ?? null,
+      toChannel: args.toChannel ?? 'stable',
+      reason: args.reason ?? '',
+      actor: args.actor ?? 'cli'
     });
   }
   if (command === 'template' && args.subcommand === 'instantiate') {

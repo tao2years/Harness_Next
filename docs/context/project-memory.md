@@ -1,5 +1,30 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Template Registry 治理操作
+
+更新时间：2026-06-14
+
+模板 registry 已经具备受治理版本生命周期：
+
+- Runtime 提供 `promoteTemplate()`、`rollbackTemplate()`、`deprecateTemplate()`。
+- `resolveTemplate()` 默认拒绝已废弃模板版本，显式 `allowDeprecated` 才能读取。
+- 模板 channel 文件维护 `previous_version` 与 `history[]`。
+- `publishTemplate()`、`promoteTemplate()`、`rollbackTemplate()` 都会维护 channel history。
+- 模板治理动作进入 `registry/events.jsonl`：
+  - `template.promoted`
+  - `template.rolled_back`
+  - `template.deprecated`
+- CLI 提供 `template promote`、`template rollback`、`template deprecate`。
+- Workbench 提供模板治理 API 和模板中心治理表单。
+- Workbench snapshot 的 `templates[].registry` 暴露 channel 数量、channel 列表和历史计数。
+
+当前仍待深化：
+
+- 模板发布前治理审查。
+- 模板版本详情和签名 / channel 历史视图。
+- 模板质量评分、复用统计和 Evolution 回流。
+- 根据审视代理结论，下一条全局优先主线是 Provider 真实公钥 / 证书验签、key rotation 和 provider identity。
+
 ## 最新记忆：Template Registry 与发布通道
 
 更新时间：2026-06-14

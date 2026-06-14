@@ -14,6 +14,9 @@ import {
   createTemplate,
   publishTemplate,
   resolveTemplate,
+  deprecateTemplate,
+  rollbackTemplate,
+  promoteTemplate,
   instantiateTemplate,
   startRun,
   statusRun,
@@ -371,6 +374,119 @@ test('template registry publishes resolves and instantiates channel versions', a
   assert.equal(change.template_ref.requested_version, 'latest');
   assert.equal(change.template_ref.resolved_version, '1.2.0');
   assert.equal(change.template_ref.channel, 'latest');
+});
+
+test('template registry governs promote rollback deprecate and channel history', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-template-governance-'));
+  const baseSpec = {
+    package_id: 'governed-template-flow',
+    version: '1.0.0',
+    entry_stage: 'implementation',
+    stages: [{ stage_id: 'implementation', gates: ['tests'], capabilities: ['bash_command'] }],
+    gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }],
+    capability_bindings: [
+      { capability_id: 'bash_command', adapter_id: 'codeagentcli', operation: 'execute', enforceability: 'enforced' }
+    ],
+    policy: {
+      rules: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }]
+    }
+  };
+  await createTemplate({
+    root,
+    templateId: 'governed-template',
+    templateVersion: '1.0.0',
+    name: 'Governed Template',
+    spec: baseSpec
+  });
+  await publishTemplate({
+    root,
+    templateId: 'governed-template',
+    channel: 'latest',
+    source: 'test',
+    actor: 'architect'
+  });
+  await createTemplate({
+    root,
+    templateId: 'governed-template',
+    templateVersion: '2.0.0',
+    name: 'Governed Template',
+    spec: {
+      ...baseSpec,
+      version: '2.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm run verify' }] }]
+    }
+  });
+  await publishTemplate({
+    root,
+    templateId: 'governed-template',
+    channel: 'candidate',
+    source: 'test',
+    actor: 'architect'
+  });
+  const promoted = await promoteTemplate({
+    root,
+    templateId: 'governed-template',
+    version: '2.0.0',
+    fromChannel: 'candidate',
+    toChannel: 'stable',
+    reason: 'validated in template center',
+    actor: 'architect'
+  });
+  const stable = await resolveTemplate({
+    root,
+    templateId: 'governed-template',
+    version: 'stable'
+  });
+  const rolledBack = await rollbackTemplate({
+    root,
+    templateId: 'governed-template',
+    version: '1.0.0',
+    channel: 'stable',
+    reason: 'restore proven template',
+    actor: 'architect'
+  });
+  const stableChannel = JSON.parse(await readFile(
+    join(root, '.harness', 'registry', 'templates', 'governed-template', 'channels', 'stable.json'),
+    'utf8'
+  ));
+  const deprecated = await deprecateTemplate({
+    root,
+    templateId: 'governed-template',
+    version: '1.0.0',
+    reason: 'superseded by policy coverage',
+    actor: 'architect'
+  });
+  const allowedDeprecated = await resolveTemplate({
+    root,
+    templateId: 'governed-template',
+    version: 'stable',
+    allowDeprecated: true
+  });
+  const registryEvents = await readEvents(join(root, '.harness', 'registry', 'events.jsonl'));
+
+  assert.equal(promoted.status, 'promoted');
+  assert.equal(promoted.from_channel, 'candidate');
+  assert.equal(promoted.to_channel, 'stable');
+  assert.equal(stable.resolved_version, '2.0.0');
+  assert.equal(rolledBack.status, 'rolled_back');
+  assert.equal(rolledBack.previous_version, '2.0.0');
+  assert.equal(stableChannel.template_version, '1.0.0');
+  assert.equal(stableChannel.previous_version, '2.0.0');
+  assert.equal(stableChannel.history.length, 2);
+  assert.equal(deprecated.status, 'deprecated');
+  assert.equal(allowedDeprecated.status, 'deprecated');
+  assert.equal(allowedDeprecated.resolved_version, '1.0.0');
+  assert.equal(registryEvents.some((event) => event.type === 'template.promoted'), true);
+  assert.equal(registryEvents.some((event) => event.type === 'template.rolled_back'), true);
+  assert.equal(registryEvents.some((event) => event.type === 'template.deprecated'), true);
+  await assert.rejects(
+    () => resolveTemplate({ root, templateId: 'governed-template', version: 'stable' }),
+    /Template version is deprecated/
+  );
+  await assert.rejects(
+    () => rollbackTemplate({ root, templateId: 'governed-template', version: '1.0.0', channel: 'latest' }),
+    /Cannot rollback channel to deprecated template version/
+  );
 });
 
 test('startRun writes events, checkpoint and readable status projection', async () => {

@@ -24,6 +24,9 @@ import {
   governPromotedContext,
   installPackage,
   initWorkspace,
+  deprecateTemplate,
+  rollbackTemplate,
+  promoteTemplate,
   promoteEvolutionCandidate,
   promoteContext,
   publishPackage,
@@ -152,6 +155,54 @@ export function createWorkbenchServer({ root }) {
           root,
           templateId: body.template_id,
           version: body.template_version ?? body.version ?? 'latest'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/templates/deprecate') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await deprecateTemplate({
+          root,
+          templateId: body.template_id,
+          version: body.template_version ?? body.version,
+          reason: body.reason ?? '',
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/templates/rollback') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await rollbackTemplate({
+          root,
+          templateId: body.template_id,
+          version: body.template_version ?? body.version,
+          channel: body.channel ?? 'latest',
+          reason: body.reason ?? '',
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/templates/promote') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await promoteTemplate({
+          root,
+          templateId: body.template_id,
+          version: body.template_version ?? body.version,
+          fromChannel: body.from_channel ?? null,
+          toChannel: body.to_channel ?? 'stable',
+          reason: body.reason ?? '',
+          actor: body.actor ?? 'workbench'
         }));
         return;
       }
@@ -782,6 +833,16 @@ function appHtml() {
           <label>发布通道<input name="channel" value="latest" autocomplete="off"></label>
           <button class="secondary-button" type="submit">发布模板</button>
           <p id="template-publish-status" class="muted full" role="status"></p>
+        </form>
+        <form id="template-govern-form" class="form-grid compact">
+          <label>Template ID<input name="template_id" value="custom-delivery-template" autocomplete="off" required></label>
+          <label>版本 / 通道<input name="template_version" value="latest" autocomplete="off" required></label>
+          <label>目标通道<input name="to_channel" value="stable" autocomplete="off"></label>
+          <label>治理理由<input name="reason" value="govern template release" autocomplete="off"></label>
+          <button class="secondary-button" name="action" value="promote" type="submit">提升模板</button>
+          <button class="secondary-button" name="action" value="rollback" type="submit">回滚通道</button>
+          <button class="secondary-button" name="action" value="deprecate" type="submit">废弃版本</button>
+          <p id="template-govern-status" class="muted full" role="status"></p>
         </form>
         <div id="templates" class="stack"></div>
       </div>
@@ -2224,10 +2285,19 @@ function renderTemplates(templates) {
       return '<span class="badge event">' + escapeHtml(field.name) + ':' + escapeHtml(field.type) + required + '</span>';
     }).join(' ');
     const registry = template.registry
-      ? '<div class="muted">Registry latest ' + escapeHtml(template.registry.latest ?? 'none') + ' / versions ' + escapeHtml(template.registry.version_count ?? 0) + '</div>'
+      ? '<div class="muted">Registry latest ' + escapeHtml(template.registry.latest ?? 'none') + ' / versions ' + escapeHtml(template.registry.version_count ?? 0) + ' / channels ' + escapeHtml(template.registry.channel_count ?? 0) + '</div>' + renderTemplateChannels(template.registry.channels ?? [])
       : '';
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(template.template_id) + '</div><div class="muted">' + escapeHtml(template.name ?? '') + '</div></div><span class="badge ' + className(template.source) + '">' + escapeHtml(template.source ?? 'workspace') + '</span></div><div class="muted">' + escapeHtml(template.description ?? '') + '</div><div class="muted">Template v' + escapeHtml(template.template_version ?? '1.0.0') + ' / Parameters ' + escapeHtml(template.parameter_count ?? 0) + ' / Required ' + escapeHtml(template.required_parameter_count ?? 0) + '</div>' + registry + '<div class="muted">Package ' + escapeHtml(spec.package_id ?? 'none') + '@' + escapeHtml(spec.version ?? 'none') + ' / Entry ' + escapeHtml(spec.entry_stage ?? 'none') + '</div><div class="muted">Stage ' + escapeHtml(spec.stage_count ?? validation.stage_count ?? 0) + ' / Gate ' + escapeHtml(spec.gate_count ?? validation.gate_count ?? 0) + ' / Capability ' + escapeHtml(spec.capability_count ?? validation.capability_count ?? 0) + ' / Hash ' + escapeHtml(shortHash(template.template_hash)) + '</div><div>' + tags + (tags && parameters ? ' ' : '') + parameters + '</div></article>';
   }).join('');
+}
+
+function renderTemplateChannels(channels) {
+  if (!channels || channels.length === 0) {
+    return '';
+  }
+  return '<div class="stage-list">' + channels.slice(0, 6).map((channel) => {
+    return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(channel.channel) + '</strong><span class="badge event">' + escapeHtml(channel.template_version ?? 'none') + '</span></div><div class="muted">上一版本 ' + escapeHtml(channel.previous_version ?? 'none') + ' / 历史 ' + escapeHtml(channel.history_count ?? 0) + '</div></div>';
+  }).join('') + '</div>';
 }
 
 function renderChanges(changes) {
@@ -3165,6 +3235,7 @@ document.getElementById('template-create-form').addEventListener('submit', async
   status.textContent = '已保存模板 ' + result.template_id;
   document.querySelector('#template-instantiate-form [name="template_id"]').value = result.template_id;
   document.querySelector('#template-publish-form [name="template_id"]').value = result.template_id;
+  document.querySelector('#template-govern-form [name="template_id"]').value = result.template_id;
   await load();
 });
 document.getElementById('template-publish-form').addEventListener('submit', async (event) => {
@@ -3189,6 +3260,44 @@ document.getElementById('template-publish-form').addEventListener('submit', asyn
   status.textContent = '已发布模板 ' + result.template_id + '@' + result.template_version + ' -> ' + result.channel;
   document.querySelector('#template-instantiate-form [name="template_id"]').value = result.template_id;
   document.querySelector('#template-instantiate-form [name="template_version"]').value = result.channel;
+  document.querySelector('#template-govern-form [name="template_id"]').value = result.template_id;
+  document.querySelector('#template-govern-form [name="template_version"]').value = result.template_version;
+  await load();
+});
+document.getElementById('template-govern-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submitter = event.submitter;
+  const action = submitter?.value || 'promote';
+  const status = document.getElementById('template-govern-status');
+  const data = new FormData(event.currentTarget);
+  const channel = data.get('to_channel') || 'stable';
+  const payload = {
+    template_id: data.get('template_id'),
+    template_version: data.get('template_version'),
+    reason: data.get('reason') || 'govern template release'
+  };
+  if (action === 'promote') {
+    payload.to_channel = channel;
+  } else if (action === 'rollback') {
+    payload.channel = channel;
+  }
+  status.textContent = '模板治理执行中';
+  const endpoints = {
+    promote: '/api/templates/promote',
+    rollback: '/api/templates/rollback',
+    deprecate: '/api/templates/deprecate'
+  };
+  const response = await fetch(endpoints[action] || endpoints.promote, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '模板治理失败';
+    return;
+  }
+  status.textContent = result.status + ' ' + result.template_id + '@' + (result.template_version || payload.template_version);
   await load();
 });
 document.getElementById('change-form').addEventListener('submit', async (event) => {

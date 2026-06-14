@@ -1,5 +1,51 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Template Registry 治理操作
+
+更新时间：2026-06-14 22:17:38 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Template Registry 从“可发布、可解析”推进到“可治理、可回滚、可废弃、可审计”，让模板版本和 channel 具备与 Package Registry 一致的治理语义。
+
+已完成：
+
+- Runtime 新增 `promoteTemplate()`。
+- Runtime 新增 `rollbackTemplate()`。
+- Runtime 新增 `deprecateTemplate()`。
+- Runtime `resolveTemplate()` 默认拒绝已废弃模板版本，并支持显式 `allowDeprecated`。
+- Template channel 文件新增 `previous_version` 与 `history[]`。
+- `publishTemplate()`、`promoteTemplate()`、`rollbackTemplate()` 会持续维护 channel history。
+- 模板治理动作写入 `registry/events.jsonl`：`template.promoted`、`template.rolled_back`、`template.deprecated`。
+- `listTemplates()` 的 registry 摘要新增 channel 数量、channel 列表、上一版本和历史计数。
+- CLI 新增 `template promote`、`template rollback`、`template deprecate`。
+- Workbench 新增 `/api/templates/promote`、`/api/templates/rollback`、`/api/templates/deprecate`。
+- Workbench 模板中心新增治理表单和 channel 摘要展示。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-template-registry-governance.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/server.mjs
+node --test test/kernel.test.mjs --test-name-pattern "template registry"
+node --test test/codeagentcli.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "app shell|template"
+```
+
+下一步优先级：
+
+1. Provider 真实身份验签：真实公钥 / 证书验签、key rotation、provider identity 和失败 finding。
+2. 透明日志 inclusion proof 与 receipt 在线重新验证。
+3. 模板发布前治理审查：参数 schema、证据契约、policy coverage、实例化预检和 Governance Audit 联动。
+4. 模板版本详情视图、签名视图、channel 历史和复用统计。
+5. 远端 Git / CI provider 与长会话 MCP provider 生命周期。
+
 ## 最新增量：Template Registry 与发布通道
 
 更新时间：2026-06-14 21:57:33 +08:00
@@ -1099,6 +1145,7 @@ console_errors: []
 4. `docs/design/harness-next-product-architecture.md`
 5. `docs/implementation/harness-next-delivery-plan.md`
 6. `docs/context/project-memory.md`
+7. `docs/trace/2026-06-14-template-registry-governance.md`
 7. `docs/trace/2026-06-14-recovery-checkpoint-artifact-rollback.md`
 8. `docs/trace/2026-06-14-adapter-manifest-registry.md`
 9. `docs/trace/2026-06-14-workbench-adapter-registry.md`

@@ -583,8 +583,17 @@ export async function publishTemplate({
     template_version: templateVersion,
     template_hash: signedRecord.template_hash,
     registry_record_path: recordPath,
+    previous_version: currentChannel?.template_version ?? null,
     updated_by: actor,
-    updated_at: publishedAt
+    updated_at: publishedAt,
+    history: appendTemplateChannelHistory(currentChannel, {
+      type: 'publish',
+      from_version: currentChannel?.template_version ?? null,
+      to_version: templateVersion,
+      reason: source,
+      actor,
+      at: publishedAt
+    })
   };
   await writeJsonFile(join(channelsDir, `${channelId}.json`), channelRecord);
   await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
@@ -610,12 +619,16 @@ export async function publishTemplate({
 export async function resolveTemplate({
   root,
   templateId,
-  version = 'latest'
+  version = 'latest',
+  allowDeprecated = false
 }) {
   await initWorkspace({ root });
   const safeTemplateId = safeIdSegment(templateId, 'template id');
   const requested = safeIdSegment(version, 'template version or channel');
-  const resolved = await resolveTemplateRecordFromRegistry(root, safeTemplateId, requested, { required: false });
+  const resolved = await resolveTemplateRecordFromRegistry(root, safeTemplateId, requested, {
+    required: false,
+    allowDeprecated
+  });
   if (resolved) {
     return {
       ...resolved.record,
@@ -635,6 +648,184 @@ export async function resolveTemplate({
     resolved_version: fallback.template_version ?? '1.0.0',
     channel: null,
     registry_record_path: null
+  };
+}
+
+export async function deprecateTemplate({
+  root,
+  templateId,
+  version,
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const recordInfo = await readTemplateVersionRecord({ root, templateId, version });
+  const deprecatedAt = new Date().toISOString();
+  const record = {
+    ...recordInfo.record,
+    status: 'deprecated',
+    deprecation: {
+      reason,
+      deprecated_by: actor,
+      deprecated_at: recordInfo.record.deprecation?.deprecated_at ?? deprecatedAt
+    }
+  };
+  const signedRecord = signRegistryRecord(record);
+  await writeJsonFile(recordInfo.recordPath, signedRecord);
+  await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
+    type: 'template.deprecated',
+    actor: { actor_id: actor, actor_type: 'agent' },
+    template_id: recordInfo.templateId,
+    template_version: recordInfo.version,
+    template_hash: signedRecord.template_hash,
+    reason,
+    deprecated_at: deprecatedAt
+  });
+  return {
+    status: 'deprecated',
+    template_id: recordInfo.templateId,
+    template_version: recordInfo.version,
+    template_hash: signedRecord.template_hash,
+    reason,
+    registry_record_path: recordInfo.recordPath
+  };
+}
+
+export async function rollbackTemplate({
+  root,
+  templateId,
+  version,
+  channel = 'latest',
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const channelId = safeIdSegment(channel, 'template channel');
+  const recordInfo = await readTemplateVersionRecord({ root, templateId: safeTemplateId, version });
+  if (recordInfo.record.status === 'deprecated') {
+    throw new Error(`Cannot rollback channel to deprecated template version: ${safeTemplateId}@${recordInfo.version}`);
+  }
+  const channelPath = templateChannelPath(root, safeTemplateId, channelId);
+  const currentChannel = await readJsonFile(channelPath, null);
+  if (!currentChannel) {
+    throw new Error(`Template channel not found: ${safeTemplateId}@${channelId}`);
+  }
+  const updatedAt = new Date().toISOString();
+  const channelRecord = {
+    schema_version: 1,
+    template_id: safeTemplateId,
+    channel: channelId,
+    template_version: recordInfo.version,
+    template_hash: recordInfo.record.template_hash,
+    registry_record_path: recordInfo.recordPath,
+    previous_version: currentChannel.template_version,
+    rolled_back_from: currentChannel.template_version,
+    rollback_reason: reason,
+    updated_by: actor,
+    updated_at: updatedAt,
+    history: appendTemplateChannelHistory(currentChannel, {
+      type: 'rollback',
+      from_version: currentChannel.template_version,
+      to_version: recordInfo.version,
+      reason,
+      actor,
+      at: updatedAt
+    })
+  };
+  await writeJsonFile(channelPath, channelRecord);
+  await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
+    type: 'template.rolled_back',
+    actor: { actor_id: actor, actor_type: 'agent' },
+    template_id: safeTemplateId,
+    template_version: recordInfo.version,
+    template_hash: recordInfo.record.template_hash,
+    channel: channelId,
+    previous_version: currentChannel.template_version,
+    reason,
+    rolled_back_at: updatedAt
+  });
+  return {
+    status: 'rolled_back',
+    template_id: safeTemplateId,
+    channel: channelId,
+    template_version: recordInfo.version,
+    previous_version: currentChannel.template_version,
+    template_hash: recordInfo.record.template_hash,
+    registry_record_path: recordInfo.recordPath
+  };
+}
+
+export async function promoteTemplate({
+  root,
+  templateId,
+  version,
+  fromChannel = null,
+  toChannel = 'stable',
+  reason = '',
+  actor = 'system'
+}) {
+  await initWorkspace({ root });
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const targetChannel = safeIdSegment(toChannel, 'template channel');
+  const recordInfo = await readTemplateVersionRecord({ root, templateId: safeTemplateId, version });
+  if (recordInfo.record.status === 'deprecated') {
+    throw new Error(`Cannot promote deprecated template version: ${safeTemplateId}@${recordInfo.version}`);
+  }
+  const sourceChannel = fromChannel ? safeIdSegment(fromChannel, 'template channel') : null;
+  if (sourceChannel) {
+    const source = await readJsonFile(templateChannelPath(root, safeTemplateId, sourceChannel), null);
+    if (!source || source.template_version !== recordInfo.version) {
+      throw new Error(`Template source channel does not point to version: ${safeTemplateId}@${sourceChannel}`);
+    }
+  }
+  const channelPath = templateChannelPath(root, safeTemplateId, targetChannel);
+  const currentChannel = await readJsonFile(channelPath, null);
+  const promotedAt = new Date().toISOString();
+  const channelRecord = {
+    schema_version: 1,
+    template_id: safeTemplateId,
+    channel: targetChannel,
+    template_version: recordInfo.version,
+    template_hash: recordInfo.record.template_hash,
+    registry_record_path: recordInfo.recordPath,
+    promoted_from_channel: sourceChannel,
+    previous_version: currentChannel?.template_version ?? null,
+    promotion_reason: reason,
+    updated_by: actor,
+    updated_at: promotedAt,
+    history: appendTemplateChannelHistory(currentChannel, {
+      type: 'promote',
+      from_channel: sourceChannel,
+      from_version: currentChannel?.template_version ?? null,
+      to_version: recordInfo.version,
+      reason,
+      actor,
+      at: promotedAt
+    })
+  };
+  await writeJsonFile(channelPath, channelRecord);
+  await appendEvent(join(harnessPath(root), 'registry', 'events.jsonl'), {
+    type: 'template.promoted',
+    actor: { actor_id: actor, actor_type: 'agent' },
+    template_id: safeTemplateId,
+    template_version: recordInfo.version,
+    template_hash: recordInfo.record.template_hash,
+    from_channel: sourceChannel,
+    to_channel: targetChannel,
+    previous_version: currentChannel?.template_version ?? null,
+    reason,
+    promoted_at: promotedAt
+  });
+  return {
+    status: 'promoted',
+    template_id: safeTemplateId,
+    template_version: recordInfo.version,
+    template_hash: recordInfo.record.template_hash,
+    from_channel: sourceChannel,
+    to_channel: targetChannel,
+    previous_version: currentChannel?.template_version ?? null,
+    registry_record_path: recordInfo.recordPath
   };
 }
 
@@ -4835,7 +5026,12 @@ async function readTemplateRecord(root, templateId, versionOrChannel = null) {
   throw new Error(`Harness template not found: ${safeTemplateId}`);
 }
 
-async function resolveTemplateRecordFromRegistry(root, templateId, versionOrChannel, { required = true } = {}) {
+async function resolveTemplateRecordFromRegistry(
+  root,
+  templateId,
+  versionOrChannel,
+  { required = true, allowDeprecated = false } = {}
+) {
   const safeTemplateId = safeIdSegment(templateId, 'template id');
   const requested = safeIdSegment(versionOrChannel, 'template version or channel');
   const templateDir = join(harnessPath(root), 'registry', 'templates', safeTemplateId);
@@ -4855,6 +5051,9 @@ async function resolveTemplateRecordFromRegistry(root, templateId, versionOrChan
     throw new Error(`Template not found in registry: ${safeTemplateId}@${requested}`);
   }
   assertRegistryRecordSignature(record);
+  if (record.status === 'deprecated' && !allowDeprecated) {
+    throw new Error(`Template version is deprecated: ${safeTemplateId}@${resolvedVersion}`);
+  }
   return {
     templateId: safeTemplateId,
     requested,
@@ -4863,6 +5062,22 @@ async function resolveTemplateRecordFromRegistry(root, templateId, versionOrChan
     recordPath,
     record
   };
+}
+
+function appendTemplateChannelHistory(currentChannel, entry) {
+  const previous = Array.isArray(currentChannel?.history) ? currentChannel.history : [];
+  return [
+    ...previous,
+    {
+      type: entry.type,
+      from_channel: entry.from_channel ?? null,
+      from_version: entry.from_version ?? null,
+      to_version: entry.to_version,
+      reason: entry.reason ?? '',
+      actor: entry.actor ?? 'system',
+      at: entry.at
+    }
+  ];
 }
 
 async function listRegistryTemplateSummaries(root) {
@@ -4885,16 +5100,41 @@ async function listRegistryTemplateSummaries(root) {
         status: record.status ?? 'published'
       });
     }
+    const channelFiles = (await listFileNames(channelDir)).filter((name) => name.endsWith('.json'));
+    const channels = [];
+    for (const fileName of channelFiles) {
+      const channel = await readJsonFile(join(channelDir, fileName), null);
+      if (!channel) {
+        continue;
+      }
+      channels.push({
+        channel: channel.channel,
+        template_version: channel.template_version,
+        previous_version: channel.previous_version ?? null,
+        updated_at: channel.updated_at ?? null,
+        history_count: Array.isArray(channel.history) ? channel.history.length : 0
+      });
+    }
     const latest = await readJsonFile(join(channelDir, 'latest.json'), null);
     const latestRecord = latest
       ? await readJsonFile(templateVersionPath(root, templateId, latest.template_version), null)
       : null;
-    const selected = latestRecord ?? (versions.length > 0 ? await readJsonFile(join(versionsDir, `${versions.sort((a, b) => a.template_version.localeCompare(b.template_version)).at(-1).template_version}.json`), null) : null);
+    const selected = latestRecord ?? (versions.length > 0
+      ? await readJsonFile(
+        join(
+          versionsDir,
+          `${versions.sort((a, b) => a.template_version.localeCompare(b.template_version)).at(-1).template_version}.json`
+        ),
+        null
+      )
+      : null);
     if (selected) {
       summaries.push({
         ...summarizeTemplateRecord(selected, 'registry'),
         registry: {
           latest: latest?.template_version ?? null,
+          channel_count: channels.length,
+          channels: channels.sort((a, b) => a.channel.localeCompare(b.channel)),
           version_count: versions.length,
           versions: versions.sort((a, b) => a.template_version.localeCompare(b.template_version))
         }
@@ -5287,6 +5527,23 @@ async function readPackageVersionRecord({ root, packageId, version }) {
   }
   return {
     packageId: safePackageId,
+    version: safeVersion,
+    recordPath,
+    record
+  };
+}
+
+async function readTemplateVersionRecord({ root, templateId, version }) {
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const safeVersion = safeIdSegment(version, 'template version');
+  const recordPath = templateVersionPath(root, safeTemplateId, safeVersion);
+  const record = await readJsonFile(recordPath, null);
+  if (!record) {
+    throw new Error(`Template not found in registry: ${safeTemplateId}@${safeVersion}`);
+  }
+  assertRegistryRecordSignature(record);
+  return {
+    templateId: safeTemplateId,
     version: safeVersion,
     recordPath,
     record

@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-14-template-registry-governance.md`
+   Template Registry 治理操作、promote、rollback、deprecate、channel history、ledger 事件和 Workbench 治理入口记录。
 2. `docs/trace/2026-06-14-template-registry-channel.md`
    Template Registry、模板发布通道、版本签名、channel 解析和 requested/resolved 实例化记录。
 3. `docs/trace/2026-06-14-template-parameters-versioning.md`
