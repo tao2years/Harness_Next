@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Remote Anchor Provider
+
+更新时间：2026-06-14 21:30:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 registry audit anchor 和 Governance Audit Report anchor 接入远端 append-only provider，形成“本地 anchor chain + 远端 receipt”的双层治理事实。
+
+已完成：
+
+- Runtime 的 `anchorRegistryAuditLog()` 支持 `providerUrl`。
+- Runtime 的 `anchorGovernanceAuditReport()` 支持 `providerUrl`。
+- CLI 新增通用参数 `--provider-url`。
+- 可通过 `HARNESS_ANCHOR_PROVIDER_URL` 提供默认远端 endpoint。
+- Runtime 向远端 provider POST anchor payload，并校验远端返回的 `anchor_hash`。
+- 远端 receipt 写回 registry anchor、report anchor、latest pointer 和 report 文件。
+- receipt 摘要只保存 endpoint origin / hash、receipt id/hash、log index、签名摘要，不保存完整 URL、query token 或远端原始响应。
+- Workbench report anchor 表单新增 `Provider URL`。
+- Workbench snapshot 和治理审计 UI 展示 registry/report anchor 的 remote receipt。
+- 发布前治理审查的 `checks.audit_report.latest_anchor` 可携带 remote receipt。
+- 测试覆盖 registry CLI 远端 receipt、Workbench report anchor 远端 receipt、snapshot、report detail 和发布前审查。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-14-remote-anchor-provider.md
+```
+
+下一步优先级：
+1. 外部签名验证：provider 公钥/证书、receipt signature verify、失败 finding。
+2. Report anchor chain drilldown 和 receipt 重新验证入口。
+3. 远端 Git / CI provider 与长会话 MCP provider。
+4. Contract Editor 图形化编排和策略模板。
+
 ## 最新增量：Governance Audit Report Hash 锁定
 
 更新时间：2026-06-14 20:45:00 +08:00
@@ -27,10 +59,10 @@ docs/trace/2026-06-14-governance-report-anchor.md
 ```
 
 下一步优先级：
-1. Remote provider：补齐远端 append-only audit anchor provider、远端 Git / CI provider 和长会话 MCP provider。
-2. Contract Editor 图形化编排和策略模板。
-3. Context 聚焦 Trace Graph 与历史审计报告对比。
-4. Report anchor chain drilldown 与外部签名验证。
+1. 外部签名验证：provider 公钥/证书、receipt signature verify、失败 finding。
+2. Report anchor chain drilldown 与 receipt 重新验证入口。
+3. 远端 Git / CI provider 与长会话 MCP provider。
+4. Contract Editor 图形化编排和策略模板。
 
 ## 最新增量：Workbench Context 详情联动
 
@@ -624,7 +656,7 @@ docs/trace/2026-06-14-instance-scope-freeze.md
 | MOCO Dogfood | 已完成首轮真实项目验证 | 在 MOCO 副本完成多阶段 run、evidence、validation、completion。 |
 | Assembler | 已产品化 | 可将多阶段 Spec 编译为稳定 PackageLock，并校验 Adapter coverage。 |
 | Package Registry | 已具备治理能力 | 支持 publish、resolve、list、deprecate、rollback、promote、pin、unpin、多级 scope resolution、compatibility check、install、签名、直接依赖、递归依赖图、循环依赖检测、dependency graph policy validation、安装事件账本和 audit anchor。 |
-| Governance / Audit | 已具备首批治理能力 | 支持 Registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、Workbench 展示和发布前审查门；远端 append-only provider 与外部签名仍需深化。 |
+| Governance / Audit | 已具备首批治理能力 | 支持 Registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、远端 append-only receipt、Workbench 展示和发布前审查门；外部签名验证和 receipt drilldown 仍需深化。 |
 | Instance Lock | 已深化冻结范围 | InstanceLock 已冻结 repo set、branch、workspace、target path、environment、actor、approver、permission、adapter binding、secret profile、policy override 和 delivery setting，并纳入 `instance_hash`。 |
 | Workbench UI | 已进入可操作阶段 | 支持中文主文案、Design Studio、Contract Editor、Package publish/install、Run actions、Stage Graph、Evidence、Evidence Detail、Event Detail、Recovery、Recovery action detail、Recovery approval decision、Evolution、Trace、Trace Detail、Trace 图谱、Trace 图谱节点联动、Trace 图谱视图控制、Recovery action 图谱节点、Adapter Registry、Adapter invoke、真实 Adapter execute 输入和 record 级 detail correlation。 |
 | Evolution Governance | 已闭环 | candidate/review/promotion 已接入 Runtime 和 Workbench。 |
@@ -817,13 +849,14 @@ console_errors: []
 43. Context Lifecycle 曾停留在设计层，已进入 PackageLock 和 Run event ledger，并生成 frozen context hash。
 44. Context Lifecycle 曾只能展示状态和执行动作，已新增 Context Detail，并联动 Event、Evidence、Trace、Recovery 和 Governance Audit finding。
 45. Governance Audit Report 曾只有 `report_hash`，已新增 report anchor chain、CLI / Workbench 锁定入口和发布前审查门校验。
-46. InstanceLock 曾只冻结 request、environment、actor、approver 和 adapter 摘要，已扩展为 repo/workspace/target/permission/adapter/secret/policy/delivery 的完整运行边界。
+46. Registry / Report anchor 曾只有本地文件链，已新增 remote append-only provider receipt。
+47. InstanceLock 曾只冻结 request、environment、actor、approver 和 adapter 摘要，已扩展为 repo/workspace/target/permission/adapter/secret/policy/delivery 的完整运行边界。
 
 ## 8. 下一批执行顺序
 
-1. 深化远端 provider，把 registry audit anchor 和 report anchor 接入远端 append-only store、外部签名和组织级验证。
-2. 深化 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
-3. 深化 Policy validation 对 Instance 权限、target path、adapter binding 和 secret profile 的执行时校验。
+1. 深化外部签名验证，把 remote receipt 的 signer / algorithm / public key verify 接入 Governance Audit finding。
+2. 深化 report anchor chain drilldown 和 receipt 重新验证入口。
+3. 深化远端 Git / CI provider 与长会话 MCP provider。
 
 ## 9. 阅读顺序
 

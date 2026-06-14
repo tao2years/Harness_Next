@@ -1,5 +1,24 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Remote Anchor Provider
+
+更新时间：2026-06-14
+
+Registry audit anchor 和 Governance Audit Report anchor 已支持远端 append-only provider receipt：
+
+- `anchorRegistryAuditLog()` 支持 `providerUrl`。
+- `anchorGovernanceAuditReport()` 支持 `providerUrl`。
+- CLI 通用参数为 `--provider-url`。
+- 默认 endpoint 可通过 `HARNESS_ANCHOR_PROVIDER_URL` 注入。
+- Runtime POST anchor payload 到远端 provider，并校验返回的 `anchor_hash`。
+- receipt 写回 anchor 文件、latest pointer 和 Governance Audit Report 文件。
+- receipt 摘要只保存 endpoint origin / hash、receipt id/hash、log index、签名摘要，不保存完整 URL、query token 或远端原始响应。
+- Workbench report anchor 表单支持 `Provider URL`。
+- Workbench snapshot 和治理审计 UI 展示 remote receipt。
+- 发布前治理审查可看到 `checks.audit_report.latest_anchor.remote_receipt`。
+
+当前仍待深化：provider 公钥/证书验证、receipt signature verify、receipt 重新验证入口、report anchor chain drilldown、远端 Git / CI provider 和长会话 MCP provider。
+
 ## 最新记忆：Governance Audit Report Hash 锁定
 
 更新时间：2026-06-14
@@ -17,7 +36,7 @@ Governance Audit Report 已经进入 report anchor 锁定链：
 - Workbench snapshot 暴露 latest report anchor、report anchor chain 和 report anchor count。
 - 发布前治理审查已检查 report anchor：缺失为 warning，hash 不匹配为 error。
 
-当前仍待深化：远端 append-only audit anchor provider、外部签名验证、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
+当前仍待深化：外部签名验证、receipt 重新验证入口、Contract Editor 图形化编排和策略模板、Context 聚焦 Trace Graph 与历史审计报告对比。
 
 ## 最新记忆：Workbench Context 详情联动
 

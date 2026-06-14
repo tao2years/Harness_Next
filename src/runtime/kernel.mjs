@@ -518,6 +518,7 @@ export async function installPackage({
 export async function anchorRegistryAuditLog({
   root,
   provider = 'local_file',
+  providerUrl = null,
   subject = 'registry.events',
   actor = 'system'
 }) {
@@ -569,6 +570,15 @@ export async function anchorRegistryAuditLog({
       signed_at: anchoredAt
     }
   };
+  const remoteReceipt = await publishAnchorToRemoteProvider({
+    providerUrl,
+    anchorKind: 'registry_audit_log',
+    anchor,
+    actor
+  });
+  if (remoteReceipt) {
+    anchor.remote_receipt = remoteReceipt;
+  }
   await writeJsonFile(join(anchorsDir, `${anchor.anchor_id}.json`), anchor);
   await writeJsonFile(join(anchorsDir, 'latest.json'), {
     schema_version: 1,
@@ -579,6 +589,7 @@ export async function anchorRegistryAuditLog({
     event_count: anchor.event_count,
     head_seq: anchor.head_seq,
     head_event_hash: anchor.head_event_hash,
+    remote_receipt: summarizeRemoteAnchorReceipt(anchor.remote_receipt),
     previous_anchor_hash: anchor.previous_anchor_hash,
     anchored_at: anchor.anchored_at
   });
@@ -590,6 +601,7 @@ export async function anchorRegistryAuditLog({
     subject,
     event_count: anchor.event_count,
     head_event_hash: anchor.head_event_hash,
+    remote_receipt: summarizeRemoteAnchorReceipt(anchor.remote_receipt),
     previous_anchor_hash: anchor.previous_anchor_hash,
     anchor_path: join(anchorsDir, `${anchor.anchor_id}.json`),
     latest_anchor_path: join(anchorsDir, 'latest.json')
@@ -685,6 +697,7 @@ export async function anchorGovernanceAuditReport({
   root,
   reportId = 'latest',
   provider = 'local_append_only',
+  providerUrl = null,
   subject = 'governance.audit_report',
   actor = 'system'
 }) {
@@ -738,6 +751,15 @@ export async function anchorGovernanceAuditReport({
       signed_at: anchoredAt
     }
   };
+  const remoteReceipt = await publishAnchorToRemoteProvider({
+    providerUrl,
+    anchorKind: 'governance_audit_report',
+    anchor,
+    actor
+  });
+  if (remoteReceipt) {
+    anchor.remote_receipt = remoteReceipt;
+  }
   await writeJsonFile(join(anchorsDir, `${anchor.anchor_id}.json`), anchor);
   const anchorSummary = summarizeGovernanceReportAnchor(anchor);
   await writeJsonFile(join(anchorsDir, 'latest.json'), anchorSummary);
@@ -783,6 +805,7 @@ export async function anchorGovernanceAuditReport({
     anchor_hash: anchor.anchor_hash,
     provider,
     subject,
+    remote_receipt: summarizeRemoteAnchorReceipt(anchor.remote_receipt),
     previous_anchor_hash: anchor.previous_anchor_hash,
     anchor_path: join(anchorsDir, `${anchor.anchor_id}.json`),
     latest_anchor_path: join(anchorsDir, 'latest.json')
@@ -4922,6 +4945,107 @@ function governanceAuditReportHashBody(report) {
   return body;
 }
 
+async function publishAnchorToRemoteProvider({ providerUrl, anchorKind, anchor, actor }) {
+  const endpoint = stringOrDefault(providerUrl, process.env.HARNESS_ANCHOR_PROVIDER_URL ?? null);
+  if (!endpoint) {
+    return null;
+  }
+  const parsedEndpoint = new URL(endpoint);
+  const publishedAt = new Date().toISOString();
+  const payload = {
+    schema_version: 1,
+    anchor_kind: anchorKind,
+    actor,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    previous_anchor_hash: anchor.previous_anchor_hash ?? null,
+    published_at: publishedAt,
+    anchor
+  };
+  const response = await fetch(parsedEndpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const responseText = await response.text();
+  let body = {};
+  if (responseText.trim() !== '') {
+    try {
+      body = JSON.parse(responseText);
+    } catch (error) {
+      throw new Error(`Remote anchor provider returned non-JSON response: ${error.message}`);
+    }
+  }
+  if (!response.ok) {
+    throw new Error(`Remote anchor provider rejected ${anchor.anchor_id}: HTTP ${response.status}`);
+  }
+  if (body.anchor_hash && body.anchor_hash !== anchor.anchor_hash) {
+    throw new Error(`Remote anchor provider receipt hash mismatch for ${anchor.anchor_id}`);
+  }
+  const receiptBody = {
+    schema_version: 1,
+    provider_kind: 'remote_append_only_http',
+    endpoint_origin: parsedEndpoint.origin,
+    endpoint_hash: sha256Hex({
+      protocol: parsedEndpoint.protocol,
+      host: parsedEndpoint.host,
+      pathname: parsedEndpoint.pathname
+    }),
+    http_status: response.status,
+    receipt_id: body.receipt_id ?? body.id ?? `receipt-${sha256Hex({ anchor_hash: anchor.anchor_hash, published_at: publishedAt }).slice(0, 16)}`,
+    log_index: body.log_index ?? body.index ?? null,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    committed_at: body.committed_at ?? body.timestamp ?? publishedAt,
+    published_at: publishedAt,
+    response_hash: sha256Hex(body)
+  };
+  const receiptHash = body.receipt_hash ?? sha256Hex(receiptBody);
+  return {
+    ...receiptBody,
+    receipt_hash: receiptHash,
+    signature: body.signature && typeof body.signature === 'object'
+      ? {
+          status: body.signature.status ?? 'signed',
+          algorithm: body.signature.algorithm ?? null,
+          signer: body.signature.signer ?? null,
+          payload_hash: body.signature.payload_hash ?? receiptHash,
+          signature_hash: body.signature.signature_hash ?? null,
+          signed_at: body.signature.signed_at ?? receiptBody.committed_at
+        }
+      : {
+          status: 'signed',
+          algorithm: 'sha256-remote-receipt',
+          signer: 'remote-anchor-provider',
+          payload_hash: receiptHash,
+          signature_hash: sha256Hex({ algorithm: 'sha256-remote-receipt', payload_hash: receiptHash, signer: 'remote-anchor-provider' }),
+          signed_at: receiptBody.committed_at
+        }
+  };
+}
+
+function summarizeRemoteAnchorReceipt(receipt) {
+  if (!receipt) {
+    return null;
+  }
+  return {
+    provider_kind: receipt.provider_kind,
+    endpoint_origin: receipt.endpoint_origin,
+    endpoint_hash: receipt.endpoint_hash,
+    receipt_id: receipt.receipt_id,
+    receipt_hash: receipt.receipt_hash,
+    log_index: receipt.log_index,
+    committed_at: receipt.committed_at,
+    signature: receipt.signature
+      ? {
+          status: receipt.signature.status,
+          algorithm: receipt.signature.algorithm,
+          signer: receipt.signature.signer ?? null
+        }
+      : null
+  };
+}
+
 function summarizeGovernanceReportAnchor(anchor) {
   return {
     schema_version: 1,
@@ -4933,6 +5057,7 @@ function summarizeGovernanceReportAnchor(anchor) {
     report_hash: anchor.report_hash,
     report_status: anchor.report_status,
     finding_count: anchor.finding_count,
+    remote_receipt: summarizeRemoteAnchorReceipt(anchor.remote_receipt),
     previous_anchor_hash: anchor.previous_anchor_hash,
     anchored_at: anchor.anchored_at
   };

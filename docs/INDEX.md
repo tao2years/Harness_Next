@@ -4,15 +4,17 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
-2. `docs/trace/2026-06-14-governance-report-anchor.md`
+2. `docs/trace/2026-06-14-remote-anchor-provider.md`
+   Remote Anchor Provider、registry/report anchor 远端 receipt、Workbench Provider URL 和发布前审查 receipt 记录。
+3. `docs/trace/2026-06-14-governance-report-anchor.md`
    Governance Audit Report Hash 锁定、report anchor chain、Workbench 锁定入口和发布前审查门记录。
-3. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
+4. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
    Workbench Context 详情联动、Context 到 Event / Evidence / Trace / Recovery / Audit finding 的追溯链路记录。
-4. `docs/trace/2026-06-14-contract-review-explainability.md`
+5. `docs/trace/2026-06-14-contract-review-explainability.md`
    Contract Review Explainability、字段级 PackageLock diff、review / audit finding 展示和从 change 卡片跳到 Governance Audit Report Detail 的记录。
-5. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+6. `docs/trace/2026-06-14-contract-publication-governance-review.md`
    Contract Editor 发布前治理审查门、`publish.review.json`、PackageLock diff / Policy / Context / Governance Audit Report 合并审查和发布阻断记录。
-6. `docs/trace/2026-06-14-governance-audit-drilldown.md`
+7. `docs/trace/2026-06-14-governance-audit-drilldown.md`
    Governance Audit Report 详情、finding_id、typed refs、Workbench drilldown 和发布前审查证据层记录。
 7. `docs/trace/2026-06-14-promoted-context-governance.md`
    Promoted Context Governance、结构化评审、规则库晋升、drift 门禁和审计报告联动记录。

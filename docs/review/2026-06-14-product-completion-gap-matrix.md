@@ -1,5 +1,26 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Remote Anchor Provider
+
+更新时间：2026-06-14 21:30:00 +08:00
+
+本轮已把 registry audit anchor 和 Governance Audit Report anchor 接入远端 append-only provider receipt：
+
+- Runtime 两条 anchor API 均支持 `providerUrl`。
+- CLI 新增 `--provider-url`。
+- 支持 `HARNESS_ANCHOR_PROVIDER_URL` 默认 endpoint。
+- Runtime 向远端 provider POST anchor payload，并校验 receipt 中的 `anchor_hash`。
+- remote receipt 写回 anchor 文件、latest pointer、report 文件、Workbench snapshot 和发布前审查检查项。
+- Workbench report anchor 表单新增 `Provider URL`。
+- receipt 摘要不保存完整 URL、query token 或远端原始响应。
+
+剩余缺口更新：
+
+- 远端 append-only receipt 已完成首批能力；后续重点转为外部签名验证、receipt 重新验证、透明日志查询和组织级留存策略。
+- 远端 Git / CI provider 和长会话 MCP provider 仍需补齐。
+- Contract Editor 仍需图形化编排和策略模板。
+- Context 仍需专用 Trace Graph 聚焦视图和历史审计报告对比。
+
 ## 最新更新：Governance Audit Report Hash 锁定
 
 更新时间：2026-06-14 20:45:00 +08:00
@@ -14,8 +35,8 @@
 - 发布前治理审查已检查 report anchor：缺失为 warning，hash 不匹配为 error。
 
 剩余缺口更新：
-- Report hash 本地 append-only 锁定已完成首批能力；后续重点转为远端 append-only provider、外部签名验证和完整 anchor chain drilldown。
-- Remote provider 仍需补齐。
+- Report hash 本地 append-only 锁定和远端 receipt 已完成首批能力；后续重点转为外部签名验证和完整 anchor chain drilldown。
+- Remote Git / CI / MCP provider 仍需补齐。
 - Contract Editor 仍需图形化编排和策略模板。
 - Context 仍需专用 Trace Graph 聚焦视图和历史审计报告对比。
 
@@ -296,14 +317,14 @@ Evolution 是经审查的经验提升机制
 | CodeAgentCLI Adapter | 已满足首批 | plugin validate、hook bridge、真实宿主验证 |
 | 多 Adapter Runtime | 已满足首批 | CodeAgentCLI、Git、CI、MCP、Human Approval manifest 和 Runtime executor 已接入 |
 | Context Lifecycle | 已满足首批 | `context_plan`、context.loaded、context.injected、context.frozen、context.distilled、context.unloaded、context.promoted、context.drift_validated、context.governed、Context Detail、Evidence / Trace / Recovery / Audit finding 联动已进入运行事实与 Workbench 详情链路；Context 聚焦 Trace Graph 与历史审计对比仍需深化 |
-| Governance / Audit | 已满足首批 | registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、Workbench 展示和发布前审查门已接入；远端 append-only provider、外部签名和完整 anchor chain drilldown 仍需深化 |
+| Governance / Audit | 已满足首批 | registry audit anchor、Governance Audit Report、finding drilldown、report hash 本地 append-only anchor、远端 append-only receipt、Workbench 展示和发布前审查门已接入；外部签名验证、receipt 重新验证和完整 anchor chain drilldown 仍需深化 |
 
 ## 3. 成品系统缺口
 
 | 缺口 | 影响 | 下一步可验证动作 |
 |---|---|---|
 | Adapter Runtime 仍需外部 provider 深化 | GitHub、远端 CI、长期 MCP session 尚未形成 provider 生命周期治理 | 增加远端 provider adapter、session lifecycle 和 provider policy |
-| Package Registry / Report Anchor 仍需远端 provider | 当前 registry audit anchor 和 report anchor 已有本地 append-only 文件链，组织级不可抵赖仍需远端 append-only provider | 增加 remote audit anchor provider、report anchor provider 和外部签名 provider |
+| Anchor receipt 仍需外部签名验证 | 当前 registry/report anchor 已有本地链和远端 receipt，但尚未校验 provider 公钥/证书 | 增加 receipt signature verify、透明日志查询和验证失败 finding |
 | Workbench Contract Editor 需深化 | 结构化 stage、transition、gate、capability binding、显式 Policy JSON、编译预览、section-level PackageLock diff preview、发布前治理审查门、字段级 diff 和审查 finding 跳转已完成；图形化编排、策略模板和更高层审查解释文案仍需增强 | 增加流程图编辑、策略模板和审查解释文案 |
 | Trace Explorer 仍需跨 run 与审计联动 | API 关联详情、evidence / trace 页面内点击加载、Trace 图谱、evidence / trace / trace_record / event 节点联动、recovery action 节点、筛选、边关系折叠、节点摘要展开和缩放已完成；跨 run 对比、按 correlation 聚焦和审计查询联动仍需增强 | 增加跨 run trace 对比、correlation 聚焦视图和 audit report 联动 |
 | Workbench 详情交互仍需增强 | Runtime 与 Workbench 已有 stage graph、replay / rollback 事实、动作详情、evidence / trace 点击详情、adapter result 归一化详情、recovery approval 联动和首批 Trace 图谱；recovery graph 与图谱节点详情编排仍需补齐 | 增加 recovery graph view 和图谱节点详情联动 |
@@ -312,17 +333,17 @@ Evolution 是经审查的经验提升机制
 | Git / CI Adapter 仍需 provider 扩展 | 本地 git commit 和本地 ci check 已有，远端 review / CI provider 还需补齐 | 增加 Git diff evidence、远端 CI check evidence 和 policy coverage |
 | Governance Console 缺失 | 组织策略、审计和留存无法产品化查看 | 增加 governance policy snapshot、audit report API |
 | Policy 与 Instance 边界联动仍需深化 | Instance 已冻结 permission、target path、adapter binding 和 secret profile，但运行时 mutation 判定还需读取这些实例边界 | 增加 Instance-aware policy validation 和 violation evidence |
-| Tamper-proof 远端存储缺失 | 当前本地 hash chain、registry audit anchor 和 report anchor 可验篡改，但不是不可篡改远端存储 | 增加远端 append-only store adapter、透明日志适配和外部签名验证 |
+| Tamper-proof 远端存储仍需深化 | 当前本地 hash chain、registry audit anchor、report anchor 和远端 receipt 可验关联，但还缺透明日志查询与公钥验证 | 增加透明日志查询、receipt 重新验证和外部签名验证 |
 
 ## 4. 下一步优先级
 
 优先级按“推动完整控制平面”排序：
 
-1. 远端 provider：remote append-only audit/report anchor provider、远端 Git / CI provider 和长期 MCP session lifecycle。
-2. Workbench Contract Editor 后续产品化：流程图编辑、策略模板和更高层审查解释文案。
-3. Context Lifecycle：补齐 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
-4. Governance / Audit：补齐 report anchor chain drilldown、外部签名验证和组织级留存策略。
-5. Policy 与 Instance 边界联动：继续深化 permission、target path、adapter binding 和 secret profile 的运行时校验。
+1. 外部签名验证：provider 公钥/证书、receipt signature verify、验证失败 finding。
+2. Governance / Audit：补齐 report anchor chain drilldown、receipt 重新验证和组织级留存策略。
+3. 远端 provider：远端 Git / CI provider 和长期 MCP session lifecycle。
+4. Workbench Contract Editor 后续产品化：流程图编辑、策略模板和更高层审查解释文案。
+5. Context Lifecycle：补齐 Context 聚焦 Trace Graph、历史 Governance Audit Report 对比和跨 run context 关联。
 
 ## 5. 当前选择
 

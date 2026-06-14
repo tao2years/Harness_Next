@@ -170,6 +170,9 @@ export function parseCliArgs(argv) {
     } else if (token === '--provider') {
       parsed.provider = requireOptionValue(args, index, token);
       index += 1;
+    } else if (token === '--provider-url') {
+      parsed.providerUrl = requireOptionValue(args, index, token);
+      index += 1;
     } else if (token === '--from') {
       parsed.from = requireOptionValue(args, index, token);
       index += 1;
@@ -306,6 +309,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     return anchorRegistryAuditLog({
       root: args.root,
       provider: args.provider ?? 'local_file',
+      providerUrl: args.providerUrl ?? null,
       subject: args.subject ?? 'registry.events',
       actor: args.actor ?? 'system'
     });
@@ -435,6 +439,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       root: args.root,
       reportId: args.reportId ?? 'latest',
       provider: args.provider ?? 'local_append_only',
+      providerUrl: args.providerUrl ?? null,
       subject: args.subject ?? 'governance.audit_report',
       actor: args.actor ?? 'cli'
     });

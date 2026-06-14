@@ -182,6 +182,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="governance-audit"/);
     assert.match(app, /id="audit-report-form"/);
     assert.match(app, /id="audit-report-anchor-form"/);
+    assert.match(app, /Provider URL/);
     assert.match(app, /id="audit-report-detail"/);
     assert.match(app, /生成审计报告/);
     assert.match(app, /id="context-lifecycle"/);
@@ -253,16 +254,43 @@ test('workbench anchors governance audit report hashes with an append-only chain
     '--actor',
     'report-anchor-test'
   ]);
+  const remoteRequests = [];
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    remoteRequests.push(payload);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      receipt_id: `remote-report-${remoteRequests.length}`,
+      anchor_hash: payload.anchor_hash,
+      log_index: remoteRequests.length - 1,
+      committed_at: '2026-06-14T12:10:00.000Z',
+      signature: {
+        status: 'signed',
+        algorithm: 'test-remote-sha256',
+        signer: 'test-remote-provider',
+        payload_hash: payload.anchor_hash,
+        signature_hash: `sig-${payload.anchor_hash.slice(0, 16)}`,
+        signed_at: '2026-06-14T12:10:00.000Z'
+      }
+    }));
+  });
+  await listen(remote);
   const server = createWorkbenchServer({ root });
   await listen(server);
   const port = server.address().port;
+  const remotePort = remote.address().port;
   try {
     const anchorResponse = await fetch(`http://127.0.0.1:${port}/api/audit/report/anchor`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         report_id: 'latest',
-        provider: 'local_append_only'
+        provider: 'remote_append_only_http',
+        provider_url: `http://127.0.0.1:${remotePort}/anchors`
       })
     });
     const anchor = await anchorResponse.json();
@@ -274,7 +302,9 @@ test('workbench anchors governance audit report hashes with an append-only chain
       '--report-id',
       report.report_id,
       '--provider',
-      'local_append_only',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${remotePort}/anchors`,
       '--actor',
       'cli-anchor-test'
     ]);
@@ -327,19 +357,30 @@ test('workbench anchors governance audit report hashes with an append-only chain
     assert.equal(anchor.report_id, report.report_id);
     assert.equal(anchor.report_hash, report.report_hash);
     assert.match(anchor.anchor_id, /^gara-[a-f0-9]{16}$/);
+    assert.equal(remoteRequests.length, 2);
+    assert.equal(remoteRequests[0].anchor_kind, 'governance_audit_report');
+    assert.equal(remoteRequests[0].anchor_id, anchor.anchor_id);
+    assert.equal(remoteRequests[1].anchor_id, secondAnchor.anchor_id);
+    assert.equal(anchor.remote_receipt.receipt_id, 'remote-report-1');
+    assert.equal(secondAnchor.remote_receipt.receipt_id, 'remote-report-2');
     assert.equal(secondAnchor.previous_anchor_hash, anchor.anchor_hash);
     assert.equal(reportFile.anchors.latest.anchor_id, secondAnchor.anchor_id);
     assert.equal(reportFile.anchors.anchor_count, 2);
+    assert.equal(reportFile.anchors.latest.remote_receipt.receipt_id, 'remote-report-2');
     assert.equal(latest.latest_anchor.anchor_id, secondAnchor.anchor_id);
+    assert.equal(latest.latest_anchor.remote_receipt.receipt_id, 'remote-report-2');
     assert.equal(snapshot.governance.audit.latest_report.latest_anchor.anchor_id, secondAnchor.anchor_id);
     assert.equal(snapshot.governance.audit.latest_report.latest_anchor.report_hash, report.report_hash);
+    assert.equal(snapshot.governance.audit.latest_report.latest_anchor.remote_receipt.receipt_id, 'remote-report-2');
     assert.equal(snapshot.governance.audit.report_anchor_chain.length, 2);
     assert.equal(snapshot.governance.audit.coverage.report_anchor_count, 2);
     assert.equal(reviewResponse.status, 200);
     assert.equal(review.checks.audit_report.latest_anchor.anchor_id, secondAnchor.anchor_id);
+    assert.equal(review.checks.audit_report.latest_anchor.remote_receipt.receipt_id, 'remote-report-2');
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_anchor_missing'), false);
   } finally {
     await close(server);
+    await close(remote);
   }
 });
 

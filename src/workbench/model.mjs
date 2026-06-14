@@ -315,6 +315,7 @@ function summarizeAuditAnchor(anchor) {
     head_seq: anchor.head_seq ?? null,
     head_event_hash: anchor.head_event_hash,
     previous_anchor_hash: anchor.previous_anchor_hash ?? null,
+    remote_receipt: summarizeRemoteAnchorReceipt(anchor.remote_receipt),
     anchored_at: anchor.anchored_at,
     signature: anchor.signature
       ? {
@@ -355,12 +356,35 @@ function summarizeGovernanceReportAnchor(anchor) {
     report_status: anchor.report_status ?? null,
     finding_count: anchor.finding_count ?? null,
     previous_anchor_hash: anchor.previous_anchor_hash ?? null,
+    remote_receipt: summarizeRemoteAnchorReceipt(anchor.remote_receipt),
     anchored_at: anchor.anchored_at,
     signature: anchor.signature
       ? {
           status: anchor.signature.status,
           algorithm: anchor.signature.algorithm,
           signer: anchor.signature.signer ?? null
+        }
+      : null
+  };
+}
+
+function summarizeRemoteAnchorReceipt(receipt) {
+  if (!receipt) {
+    return null;
+  }
+  return {
+    provider_kind: receipt.provider_kind,
+    endpoint_origin: receipt.endpoint_origin,
+    endpoint_hash: receipt.endpoint_hash,
+    receipt_id: receipt.receipt_id,
+    receipt_hash: receipt.receipt_hash,
+    log_index: receipt.log_index ?? null,
+    committed_at: receipt.committed_at,
+    signature: receipt.signature
+      ? {
+          status: receipt.signature.status,
+          algorithm: receipt.signature.algorithm,
+          signer: receipt.signature.signer ?? null
         }
       : null
   };

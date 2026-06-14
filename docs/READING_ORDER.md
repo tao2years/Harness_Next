@@ -3,21 +3,22 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-14-governance-report-anchor.md`
-3. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
-4. `docs/trace/2026-06-14-contract-review-explainability.md`
-5. `docs/trace/2026-06-14-contract-publication-governance-review.md`
-6. `docs/trace/2026-06-14-governance-audit-drilldown.md`
-7. `docs/trace/2026-06-14-promoted-context-governance.md`
-8. `docs/trace/2026-06-14-governance-audit-report.md`
-9. `docs/trace/2026-06-14-context-drift-validation.md`
-10. `docs/trace/2026-06-14-context-lifecycle-actions.md`
-11. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
-12. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
-13. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
-14. `docs/trace/2026-06-14-workbench-governance-audit.md`
-15. `docs/review/2026-06-14-product-completion-gap-matrix.md`
-16. `docs/design/harness-next-product-architecture.md`
+2. `docs/trace/2026-06-14-remote-anchor-provider.md`
+3. `docs/trace/2026-06-14-governance-report-anchor.md`
+4. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
+5. `docs/trace/2026-06-14-contract-review-explainability.md`
+6. `docs/trace/2026-06-14-contract-publication-governance-review.md`
+7. `docs/trace/2026-06-14-governance-audit-drilldown.md`
+8. `docs/trace/2026-06-14-promoted-context-governance.md`
+9. `docs/trace/2026-06-14-governance-audit-report.md`
+10. `docs/trace/2026-06-14-context-drift-validation.md`
+11. `docs/trace/2026-06-14-context-lifecycle-actions.md`
+12. `docs/trace/2026-06-14-workbench-contract-policy-diff.md`
+13. `docs/trace/2026-06-14-instance-aware-policy-violation.md`
+14. `docs/trace/2026-06-14-workbench-context-lifecycle.md`
+15. `docs/trace/2026-06-14-workbench-governance-audit.md`
+16. `docs/review/2026-06-14-product-completion-gap-matrix.md`
+17. `docs/design/harness-next-product-architecture.md`
 
 ## 核心路径
 
@@ -69,6 +70,7 @@
 38. `docs/trace/2026-06-14-contract-review-explainability.md`
 39. `docs/trace/2026-06-14-workbench-context-detail-linkage.md`
 40. `docs/trace/2026-06-14-governance-report-anchor.md`
+41. `docs/trace/2026-06-14-remote-anchor-provider.md`
 28. `docs/trace/2026-06-13-package-registry.md`
 29. `docs/trace/2026-06-13-package-registry-governance.md`
 30. `docs/trace/2026-06-14-package-registry-signature-dependencies.md`

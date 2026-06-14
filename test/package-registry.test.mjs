@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -938,6 +939,87 @@ test('package registry anchors the registry event ledger for audit', async () =>
   assert.equal(latest.previous_anchor_hash, first.anchor_hash);
 });
 
+test('package registry audit anchors can publish remote append-only receipts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-remote-anchor-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-remote-anchor',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'registry-remote-anchor',
+    '--version',
+    'latest',
+    '--request',
+    'install remote audited package'
+  ]);
+  const requests = [];
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      receipt_id: `remote-registry-${requests.length}`,
+      anchor_hash: payload.anchor_hash,
+      log_index: requests.length - 1,
+      committed_at: '2026-06-14T12:00:00.000Z',
+      signature: {
+        status: 'signed',
+        algorithm: 'test-remote-sha256',
+        signer: 'test-remote-provider',
+        payload_hash: payload.anchor_hash,
+        signature_hash: `sig-${payload.anchor_hash.slice(0, 16)}`,
+        signed_at: '2026-06-14T12:00:00.000Z'
+      }
+    }));
+  });
+  await listenHttp(remote);
+  try {
+    const port = remote.address().port;
+    const anchored = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const anchor = JSON.parse(await readFile(anchored.anchor_path, 'utf8'));
+    const latest = JSON.parse(await readFile(join(root, '.harness', 'registry', 'audit-anchors', 'latest.json'), 'utf8'));
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].anchor_kind, 'registry_audit_log');
+    assert.equal(requests[0].anchor_id, anchored.anchor_id);
+    assert.equal(requests[0].anchor_hash, anchored.anchor_hash);
+    assert.equal(anchor.remote_receipt.receipt_id, 'remote-registry-1');
+    assert.equal(anchor.remote_receipt.log_index, 0);
+    assert.equal(anchor.remote_receipt.signature.algorithm, 'test-remote-sha256');
+    assert.equal(latest.remote_receipt.receipt_id, 'remote-registry-1');
+    assert.equal(anchored.remote_receipt.receipt_id, 'remote-registry-1');
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
 test('package install rejects dependencies denied by graph policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-graph-policy-deny-'));
   const base = await compilePackage({
@@ -1092,3 +1174,25 @@ test('package install rejects deprecated and incompatible package versions', asy
     /Package version is deprecated/
   );
 });
+
+function listenHttp(server) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+}
+
+function closeHttp(server) {
+  return new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
