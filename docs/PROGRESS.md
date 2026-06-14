@@ -1,5 +1,46 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Governance Trace Graph
+
+更新时间：2026-06-15 05:50:45 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Provider Trust、Receipt 在线重验、X.509、Pin Policy、Provider Refresh / Recovery 和 Audit Finding 从列表式治理视图推进到可导航图谱事实链。
+
+已完成：
+
+- Workbench snapshot 新增 `governance` 图谱。
+- 原有 run 级 Trace 图谱保持不变。
+- 新增 `governance`、`provider`、`provider_key`、`receipt_verification`、`x509_verification`、`pin_policy`、`provider_refresh`、`provider_recovery`、`audit_finding` 节点类型。
+- 新增 `governs_provider`、`provider_key`、`online_receipt_verification`、`x509_verification`、`pin_policy`、`provider_key_refresh`、`provider_refresh_recovery`、`audit_finding` 边关系。
+- Workbench Trace 图谱过滤器新增治理节点类型开关。
+- 治理图谱节点进入 Trace 图谱节点详情时只展示治理摘要，不调用 run 级详情 API。
+- Provider trust / pin policy / refresh / recovery 测试覆盖 governance graph 节点和边。
+- Receipt online verification 测试覆盖 `receipt_verification` 节点与 `online_receipt_verification` 边。
+- Snapshot 与 verification ledger 继续保证 publish / verify URL token 不落盘。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-governance-trace-graph.md
+```
+
+已通过验证：
+```text
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check test/workbench.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "receipt online verification|provider trust|app shell|trace graph"
+npm test
+codeagentcli plugin validate .
+git diff --check
+Workbench browser smoke: title=Harness_Next Workbench, governance/provider/receipt_verification/provider_recovery/audit_finding Trace filters visible
+```
+
+下一步优先级：
+1. Evolution 从连续 receipt verification failure、provider trust failure、pin mismatch 和 inclusion proof failure 中生成治理候选。
+2. Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+3. Context 聚焦 Trace Graph 与历史 Governance Audit Report 对比继续深化。
+
 ## 最新增量：Receipt 在线重验与透明日志 Inclusion Proof
 
 更新时间：2026-06-15 05:32:38 +08:00

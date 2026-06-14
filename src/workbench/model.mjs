@@ -14,13 +14,13 @@ export async function buildWorkbenchSnapshot({ root }) {
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
   const traces = await readTraces(harnessRoot);
-  const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces);
   const adapters = await readAdapters();
   const runs = await readRuns(harnessRoot, evidence, traces);
   const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
   const governance = await readGovernanceAudit(harnessRoot, instances, runs, evidence);
+  const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces, governance.audit);
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -1127,6 +1127,13 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
     status: latest.status ?? latest.coverage?.status ?? null,
     scope: latest.scope ?? null,
     finding_count: latest.finding_count ?? latest.coverage?.finding_count ?? 0,
+    findings: (latest.findings ?? []).map((finding) => ({
+      finding_id: finding.finding_id ?? null,
+      severity: finding.severity,
+      subject: finding.subject,
+      reason: finding.reason,
+      refs: finding.refs ?? {}
+    })),
     coverage: latest.coverage ?? {},
     latest_anchor: latest.latest_anchor ? summarizeGovernanceReportAnchor(latest.latest_anchor) : null
   };
@@ -1916,7 +1923,7 @@ async function readTraces(harnessRoot) {
   return traces.sort((a, b) => a.run_id.localeCompare(b.run_id));
 }
 
-async function readTraceGraphs(harnessRoot, evidenceGroups = [], traceGroups = []) {
+async function readTraceGraphs(harnessRoot, evidenceGroups = [], traceGroups = [], governanceAudit = null) {
   const evidenceByRun = new Map(evidenceGroups.map((group) => [group.run_id, group.records ?? []]));
   const tracesByRun = new Map(traceGroups.map((group) => [group.run_id, group.bundles ?? []]));
   const allRunIds = await listDirNames(join(harnessRoot, 'runs'));
@@ -1932,6 +1939,10 @@ async function readTraceGraphs(harnessRoot, evidenceGroups = [], traceGroups = [
     if (graph.nodes.length > 1) {
       graphs.push(graph);
     }
+  }
+  const governanceGraph = buildGovernanceTraceGraph(governanceAudit);
+  if (governanceGraph.nodes.length > 1) {
+    graphs.push(governanceGraph);
   }
   return graphs;
 }
@@ -2097,6 +2108,154 @@ function buildTraceGraph({ runId, events = [], evidence = [], traces = [], recov
   };
 }
 
+function buildGovernanceTraceGraph(audit) {
+  const nodes = new Map();
+  const edges = new Map();
+  addGraphNode(nodes, {
+    id: 'governance:control-plane',
+    type: 'governance',
+    ref: 'control-plane',
+    label: 'Governance Control Plane',
+    summary: 'provider trust / receipt verification / audit findings'
+  });
+  const providers = audit?.anchor_providers?.providers ?? [];
+  for (const provider of providers) {
+    const providerId = `provider:${provider.provider_id}`;
+    addGraphNode(nodes, {
+      id: providerId,
+      type: 'provider',
+      ref: provider.provider_id,
+      label: provider.endpoint_origin ?? provider.provider_id,
+      summary: `${provider.status ?? 'unknown'} · keys ${provider.key_count ?? 0} · trusted ${provider.trusted_key_count ?? 0}`,
+      status: provider.status ?? null
+    });
+    addGraphEdge(edges, {
+      from: 'governance:control-plane',
+      to: providerId,
+      kind: 'governs_provider'
+    });
+    for (const key of provider.keys ?? []) {
+      const keyId = `provider_key:${provider.provider_id}:${key.key_id}`;
+      addGraphNode(nodes, {
+        id: keyId,
+        type: 'provider_key',
+        ref: key.key_id,
+        label: provider.provider_id,
+        summary: `${key.status ?? 'unknown'} · ${key.algorithm ?? 'provider-default'} · ${shortHash(key.public_key_hash)}`,
+        status: key.status ?? null
+      });
+      addGraphEdge(edges, {
+        from: providerId,
+        to: keyId,
+        kind: 'provider_key'
+      });
+    }
+  }
+  for (const verification of audit?.anchor_receipt_verifications?.verifications ?? []) {
+    const nodeId = `receipt_verification:${verification.event_hash ?? verification.receipt_id}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'receipt_verification',
+      ref: verification.receipt_id ?? verification.anchor_id,
+      label: verification.anchor_kind ?? 'anchor_receipt',
+      summary: `${verification.status ?? 'unknown'} · inclusion ${verification.inclusion_proof?.status ?? 'unknown'} · ${shortHash(verification.anchor_hash)}`,
+      status: verification.status ?? null
+    });
+    addGraphEdge(edges, {
+      from: 'governance:control-plane',
+      to: nodeId,
+      kind: 'online_receipt_verification'
+    });
+  }
+  for (const verification of audit?.provider_x509_verifications?.verifications ?? []) {
+    const nodeId = `x509_verification:${verification.event_hash ?? `${verification.provider_id}:${verification.key_id}`}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'x509_verification',
+      ref: verification.key_id ?? verification.provider_id,
+      label: verification.provider_id ?? 'provider_x509',
+      summary: `${verification.status ?? 'unknown'} · leaf ${shortHash(verification.leaf_fingerprint_sha256)} · root ${shortHash(verification.root_fingerprint_sha256)}`,
+      status: verification.status ?? null
+    });
+    addGraphEdge(edges, {
+      from: `provider:${verification.provider_id}`,
+      to: nodeId,
+      kind: 'x509_verification'
+    });
+  }
+  for (const rule of audit?.provider_jwks_pin_policies?.rules ?? []) {
+    const nodeId = `pin_policy:${rule.rule_id ?? `${rule.provider_id}:${rule.key_id}`}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'pin_policy',
+      ref: rule.rule_id ?? rule.key_id,
+      label: rule.provider_id ?? 'provider_pin_policy',
+      summary: `${rule.status ?? 'unknown'} · key ${rule.key_id ?? 'none'} · pin ${shortHash(rule.pin_hash)}`,
+      status: rule.status ?? null
+    });
+    addGraphEdge(edges, {
+      from: `provider:${rule.provider_id}`,
+      to: nodeId,
+      kind: 'pin_policy'
+    });
+  }
+  for (const refresh of audit?.provider_key_refreshes?.refreshes ?? []) {
+    const nodeId = `provider_refresh:${refresh.event_hash ?? `${refresh.provider_id}:${refresh.key_id}:${refresh.seq}`}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'provider_refresh',
+      ref: refresh.key_id ?? refresh.provider_id,
+      label: refresh.provider_id ?? 'provider_refresh',
+      summary: `${refresh.status ?? 'unknown'}${refresh.reason ? ` · ${refresh.reason}` : ''}`,
+      status: refresh.status ?? null
+    });
+    addGraphEdge(edges, {
+      from: `provider:${refresh.provider_id}`,
+      to: nodeId,
+      kind: 'provider_key_refresh'
+    });
+  }
+  for (const recovery of audit?.provider_key_refresh_recoveries?.recoveries ?? []) {
+    const nodeId = `provider_refresh_recovery:${recovery.event_hash ?? recovery.plan_id}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'provider_recovery',
+      ref: recovery.plan_id ?? recovery.provider_id,
+      label: recovery.provider_id ?? 'provider_refresh_recovery',
+      summary: `${recovery.status ?? 'unknown'} · actions ${recovery.action_count ?? 0} · executed ${recovery.executed_action_count ?? 0}`,
+      status: recovery.status ?? null
+    });
+    addGraphEdge(edges, {
+      from: `provider:${recovery.provider_id}`,
+      to: nodeId,
+      kind: 'provider_refresh_recovery'
+    });
+  }
+  for (const finding of audit?.latest_report?.findings ?? []) {
+    const findingId = finding.finding_id ?? `${finding.reason}:${finding.subject}`;
+    const nodeId = `audit_finding:${findingId}`;
+    addGraphNode(nodes, {
+      id: nodeId,
+      type: 'audit_finding',
+      ref: findingId,
+      label: finding.reason ?? 'audit_finding',
+      summary: `${finding.severity ?? 'unknown'} · ${finding.subject ?? 'unknown'}`,
+      status: finding.severity ?? null
+    });
+    addGraphEdge(edges, {
+      from: 'governance:control-plane',
+      to: nodeId,
+      kind: 'audit_finding'
+    });
+  }
+  return {
+    run_id: 'governance',
+    graph_kind: 'governance',
+    nodes: Array.from(nodes.values()).sort((a, b) => a.id.localeCompare(b.id)),
+    edges: Array.from(edges.values()).sort((a, b) => `${a.from}:${a.to}:${a.kind}`.localeCompare(`${b.from}:${b.to}:${b.kind}`))
+  };
+}
+
 function addGraphNode(nodes, node) {
   if (!node.id || nodes.has(node.id)) {
     return;
@@ -2116,6 +2275,13 @@ function addMapList(map, key, value) {
     map.set(key, []);
   }
   map.get(key).push(value);
+}
+
+function shortHash(value) {
+  if (!value) {
+    return 'none';
+  }
+  return String(value).slice(0, 12);
 }
 
 async function readRunTraceBundles(runDir) {

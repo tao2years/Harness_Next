@@ -1,5 +1,26 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Governance Trace Graph
+
+更新时间：2026-06-15
+
+治理事实已经进入 Workbench Trace 图谱：
+
+- Workbench snapshot 会额外生成 `graph_kind: governance` 的图谱。
+- run 级 Trace 图谱保持原语义，不把全局治理事实归属到单个 run。
+- 新增节点类型为 `governance`、`provider`、`provider_key`、`receipt_verification`、`x509_verification`、`pin_policy`、`provider_refresh`、`provider_recovery`、`audit_finding`。
+- 新增边关系为 `governs_provider`、`provider_key`、`online_receipt_verification`、`x509_verification`、`pin_policy`、`provider_key_refresh`、`provider_refresh_recovery`、`audit_finding`。
+- 图谱数据来自 provider trust、receipt verification、X.509 verification、pin policy、key refresh、refresh recovery 和 latest audit report finding。
+- Workbench Trace 图谱过滤器已支持治理节点类型。
+- 治理节点详情只展示摘要，不调用 run 级 detail API。
+- Snapshot 和 ledger 继续不保存 provider 原始响应、JWKS query token、receipt verification URL query 或 raw trace body。
+
+当前仍待深化：
+
+- Evolution 从连续 receipt verification failure、provider trust failure、pin mismatch 和 inclusion proof failure 中生成治理候选。
+- Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+- Context 聚焦 Trace Graph 与历史 Governance Audit Report 对比继续深化。
+
 ## 最新记忆：Receipt 在线重验与透明日志 Inclusion Proof
 
 更新时间：2026-06-15

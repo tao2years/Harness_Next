@@ -1216,6 +1216,15 @@ tests|command_result|npm test</textarea></label>
             <label><input type="checkbox" name="trace_node_type" value="trace_record" checked> Record</label>
             <label><input type="checkbox" name="trace_node_type" value="recovery_execution" checked> Recovery Execution</label>
             <label><input type="checkbox" name="trace_node_type" value="recovery_action" checked> Recovery Action</label>
+            <label><input type="checkbox" name="trace_node_type" value="governance" checked> Governance</label>
+            <label><input type="checkbox" name="trace_node_type" value="provider" checked> Provider</label>
+            <label><input type="checkbox" name="trace_node_type" value="provider_key" checked> Provider Key</label>
+            <label><input type="checkbox" name="trace_node_type" value="receipt_verification" checked> Receipt Verification</label>
+            <label><input type="checkbox" name="trace_node_type" value="x509_verification" checked> X.509</label>
+            <label><input type="checkbox" name="trace_node_type" value="pin_policy" checked> Pin Policy</label>
+            <label><input type="checkbox" name="trace_node_type" value="provider_refresh" checked> Provider Refresh</label>
+            <label><input type="checkbox" name="trace_node_type" value="provider_recovery" checked> Provider Recovery</label>
+            <label><input type="checkbox" name="trace_node_type" value="audit_finding" checked> Audit Finding</label>
           </div>
           <label class="switch-control"><input id="trace-graph-show-edges" type="checkbox" checked> 显示边关系</label>
           <label class="switch-control"><input id="trace-graph-expanded" type="checkbox" checked> 展开节点摘要</label>
@@ -2298,7 +2307,7 @@ h2 { font-size: 15px; letter-spacing: 0; }
 }
 
 function appJs() {
-  return `const TRACE_GRAPH_NODE_TYPES = ['run', 'event', 'evidence', 'trace', 'trace_record', 'recovery_execution', 'recovery_action'];
+  return `const TRACE_GRAPH_NODE_TYPES = ['run', 'event', 'evidence', 'trace', 'trace_record', 'recovery_execution', 'recovery_action', 'governance', 'provider', 'provider_key', 'receipt_verification', 'x509_verification', 'pin_policy', 'provider_refresh', 'provider_recovery', 'audit_finding'];
 const state = {
   snapshot: null,
   traceGraphFilters: {

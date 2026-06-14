@@ -1,5 +1,27 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Governance Trace Graph
+
+更新时间：2026-06-15 05:50:45 +08:00
+
+本轮关闭 provider / receipt / audit 治理事实只能在列表卡片中查看、不能进入 Trace 图谱关系视图的缺口：Workbench snapshot 现在会生成 `governance` 图谱，把 Provider、Provider Key、Receipt Online Verification、X.509、Pin Policy、Provider Refresh、Provider Recovery 和 Audit Finding 组织成节点与边。
+
+已完成：
+
+- Workbench snapshot 新增 `graph_kind: governance` 图谱。
+- 原有 run 级 Trace 图谱保持不变。
+- 新增治理节点类型与过滤器开关。
+- 新增 provider、receipt verification、pin policy、refresh recovery 和 audit finding 边关系。
+- Provider governance 测试覆盖 governance graph 节点与边。
+- Receipt online verification 测试覆盖 `receipt_verification` 节点和 `online_receipt_verification` 边。
+- 图谱继续遵守脱敏边界，不保存 URL token 或 provider 原始响应。
+
+剩余缺口更新：
+
+- Trace 图谱已接入 provider trust、receipt online verification、pin policy、refresh recovery 等治理事实。
+- Evolution 仍需把连续 provider / receipt / inclusion failure 转化为治理候选。
+- Provider identity 仍需扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新更新：Receipt 在线重验与透明日志 Inclusion Proof
 
 更新时间：2026-06-15 05:32:38 +08:00

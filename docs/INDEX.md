@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-governance-trace-graph.md`
+   Governance Trace Graph、provider / receipt / audit 治理节点、图谱边关系和 Workbench 过滤器。
 2. `docs/trace/2026-06-15-receipt-online-verification.md`
    Receipt 在线重验、透明日志 inclusion proof、verification ledger、Governance Audit coverage 和 Workbench 在线重验入口。
 2. `docs/trace/2026-06-15-provider-x509-certificate-chain.md`

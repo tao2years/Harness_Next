@@ -238,6 +238,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /Receipt Online Verification/);
     assert.match(appScript, /api\/audit\/receipt\/verify/);
     assert.match(appScript, /receipt-online-verification-form/);
+    assert.match(appScript, /receipt_verification/);
+    assert.match(appScript, /provider_recovery/);
+    assert.match(appScript, /audit_finding/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -461,6 +464,16 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_failed_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_recovery_planned_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 1);
+    const governanceGraph = snapshot.trace_graphs.find((graph) => graph.graph_kind === 'governance');
+    assert.equal(governanceGraph.run_id, 'governance');
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'provider' && node.ref === 'workbench-provider'), true);
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'provider_key' && node.ref === 'workbench-provider-key'), true);
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'pin_policy' && node.ref === pinPolicy.rule_id), true);
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'provider_refresh' && node.status === 'failed'), true);
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'provider_recovery' && node.ref === recovery.plan_id), true);
+    assert.equal(governanceGraph.edges.some((edge) => edge.kind === 'governs_provider'), true);
+    assert.equal(governanceGraph.edges.some((edge) => edge.kind === 'pin_policy'), true);
+    assert.equal(governanceGraph.edges.some((edge) => edge.kind === 'provider_refresh_recovery'), true);
     assert.equal(JSON.stringify(snapshot).includes('secret-token'), false);
     const server = createWorkbenchServer({ root });
     await listen(server);
@@ -496,6 +509,130 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     } finally {
       await close(server);
     }
+  } finally {
+    await close(remote);
+  }
+});
+
+test('workbench governance trace graph includes receipt online verification facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-receipt-graph-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-receipt-graph',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-receipt-graph',
+    '--version',
+    'latest',
+    '--request',
+    'install package for receipt graph'
+  ]);
+  const receipts = new Map();
+  const remote = createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (request.method === 'GET') {
+      const receipt = receipts.get(url.searchParams.get('receipt_id'));
+      sendJson(response, receipt ? 200 : 404, receipt ? {
+        receipt,
+        inclusion_proof: singleReceiptInclusionProof(receipt)
+      } : { error: 'not found' });
+      return;
+    }
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    const endpointOrigin = `http://127.0.0.1:${remote.address().port}`;
+    const responseBody = {
+      receipt_id: 'workbench-receipt-graph-1',
+      anchor_hash: payload.anchor_hash,
+      log_index: 0,
+      committed_at: '2026-06-15T06:10:00.000Z'
+    };
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: endpointOrigin,
+      endpoint_hash: sha256Hex({
+        protocol: 'http:',
+        host: `127.0.0.1:${remote.address().port}`,
+        pathname: '/anchors'
+      }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: 0,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signature = {
+      status: 'signed',
+      algorithm: 'sha256-remote-receipt',
+      signer: 'remote-anchor-provider',
+      payload_hash: receiptHash,
+      signature_hash: sha256Hex({ algorithm: 'sha256-remote-receipt', payload_hash: receiptHash, signer: 'remote-anchor-provider' }),
+      signed_at: responseBody.committed_at
+    };
+    receipts.set(responseBody.receipt_id, { ...receiptBody, receipt_hash: receiptHash, signature });
+    sendJson(response, 200, { ...responseBody, receipt_hash: receiptHash, signature });
+  });
+  await listen(remote);
+  try {
+    const port = remote.address().port;
+    const anchored = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors?token=publish-secret`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const verified = await runCli([
+      'audit',
+      'verify-receipt',
+      '--root',
+      root,
+      '--anchor-kind',
+      'registry_audit_log',
+      '--anchor-id',
+      anchored.anchor_id,
+      '--provider-url',
+      `http://127.0.0.1:${port}/receipts?token=verify-secret`,
+      '--actor',
+      'auditor'
+    ]);
+    const snapshot = await buildWorkbenchSnapshot({ root });
+    const governanceGraph = snapshot.trace_graphs.find((graph) => graph.graph_kind === 'governance');
+    const ledgerText = await readFile(join(root, '.harness', 'governance', 'anchor-receipt-verifications.jsonl'), 'utf8');
+
+    assert.equal(verified.status, 'verified');
+    assert.equal(snapshot.governance.audit.anchor_receipt_verifications.verification_count, 1);
+    assert.equal(governanceGraph.nodes.some((node) => node.type === 'receipt_verification' && node.ref === 'workbench-receipt-graph-1'), true);
+    assert.equal(governanceGraph.edges.some((edge) => edge.kind === 'online_receipt_verification'), true);
+    assert.equal(JSON.stringify(snapshot).includes('publish-secret'), false);
+    assert.equal(JSON.stringify(snapshot).includes('verify-secret'), false);
+    assert.equal(ledgerText.includes('publish-secret'), false);
+    assert.equal(ledgerText.includes('verify-secret'), false);
   } finally {
     await close(remote);
   }
@@ -3409,6 +3546,17 @@ function close(server) {
       resolve();
     });
   });
+}
+
+function singleReceiptInclusionProof(receipt) {
+  const leafHash = sha256Hex({ receipt_hash: receipt.receipt_hash });
+  return {
+    tree_size: 1,
+    leaf_index: receipt.log_index ?? 0,
+    leaf_hash: leafHash,
+    root_hash: leafHash,
+    audit_path: []
+  };
 }
 
 function createWorkbenchCcrtRestServer() {
