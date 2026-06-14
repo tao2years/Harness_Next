@@ -19,6 +19,7 @@ import {
   distillContext,
   executeRecovery,
   extractEvolutionCandidates,
+  extractGovernanceEvolutionCandidates,
   anchorGovernanceAuditReport,
   generateGovernanceAuditReport,
   governPromotedContext,
@@ -593,6 +594,24 @@ export function createWorkbenchServer({ root }) {
         }
         const body = await readRequestJson(request);
         sendJson(response, 200, await extractEvolutionCandidates({ root, runId: body.run_id ?? 'latest' }));
+        return;
+      }
+      if (url.pathname === '/api/evolution/extract-governance') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await extractGovernanceEvolutionCandidates({
+            root,
+            reportId: body.report_id ?? 'latest',
+            minOccurrences: body.min_occurrences ?? 2,
+            reasons: Array.isArray(body.reasons) ? body.reasons : parseCsv(body.reasons)
+          })
+        );
         return;
       }
       if (url.pathname === '/api/evolution/review') {
@@ -1171,6 +1190,13 @@ tests|command_result|npm test</textarea></label>
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
           <button class="primary-button" type="submit">提取经验</button>
           <p id="evolution-extract-status" class="muted full" role="status"></p>
+        </form>
+        <form id="evolution-governance-extract-form" class="form-grid compact">
+          <label>Governance Report<input name="report_id" value="latest" autocomplete="off" required></label>
+          <label>连续次数<input name="min_occurrences" value="2" inputmode="numeric"></label>
+          <label class="full">Finding Reasons<input name="reasons" autocomplete="off" placeholder="auto"></label>
+          <button class="secondary-button" type="submit">提取治理候选</button>
+          <p id="evolution-governance-extract-status" class="muted full" role="status"></p>
         </form>
         <form id="evolution-review-form" class="form-grid compact">
           <label>候选 ID<input name="candidate_id" autocomplete="off" required></label>
@@ -3107,13 +3133,23 @@ function renderEvolution(evolution) {
     return;
   }
   const candidates = inbox.candidates.map((candidate) => {
-    const source = candidate.source ? candidate.source.run_id + ' · ' + candidate.source.status : '未知来源';
+    const source = evolutionSourceLabel(candidate.source);
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(candidate.candidate_id) + '</div><div class="muted">' + escapeHtml(candidate.summary) + '</div></div><span class="badge ' + className(candidate.status) + '">' + escapeHtml(candidate.status) + '</span></div><div class="muted">' + escapeHtml(candidate.type) + ' · ' + escapeHtml(source) + ' · Evidence ' + escapeHtml((candidate.evidence_refs ?? []).length) + '</div></article>';
   }).join('');
   const promoted = inbox.promoted.map((item) => {
     return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(item.candidate_id) + '</div><div class="muted">' + escapeHtml(item.target) + ' · ' + escapeHtml(item.artifact_path) + '</div></div><span class="badge promoted">已提升</span></div></article>';
   }).join('');
   target.innerHTML = candidates + promoted;
+}
+
+function evolutionSourceLabel(source) {
+  if (!source) {
+    return '未知来源';
+  }
+  if (source.kind === 'governance_audit') {
+    return 'Governance Audit ' + (source.report_id ?? 'latest') + ' · ' + (source.finding_reason ?? source.status ?? 'unknown') + ' · ' + (source.finding_count ?? 0);
+  }
+  return (source.run_id ?? source.kind ?? 'unknown') + ' · ' + (source.status ?? 'unknown');
 }
 
 function className(value) {
@@ -4047,6 +4083,34 @@ document.getElementById('evolution-extract-form').addEventListener('submit', asy
     document.querySelector('#evolution-promote-form [name="candidate_id"]').value = first;
   }
   status.textContent = '已提取 ' + (result.candidates?.length ?? 0) + ' 个候选';
+  await load();
+});
+document.getElementById('evolution-governance-extract-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('evolution-governance-extract-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    report_id: data.get('report_id') || 'latest',
+    min_occurrences: Number(data.get('min_occurrences') || 2),
+    reasons: data.get('reasons') || ''
+  };
+  status.textContent = '提取中';
+  const response = await fetch('/api/evolution/extract-governance', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '提取失败';
+    return;
+  }
+  const first = result.candidates?.[0]?.candidate_id;
+  if (first) {
+    document.querySelector('#evolution-review-form [name="candidate_id"]').value = first;
+    document.querySelector('#evolution-promote-form [name="candidate_id"]').value = first;
+  }
+  status.textContent = '已提取 ' + (result.candidates?.length ?? 0) + ' 个治理候选';
   await load();
 });
 document.getElementById('evolution-review-form').addEventListener('submit', async (event) => {

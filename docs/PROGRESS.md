@@ -1,5 +1,55 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Governance Evolution Candidates
+
+更新时间：2026-06-15 06:07:03 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Governance Audit Report 中连续出现的 receipt verification failure、provider trust failure、pin mismatch 和 inclusion proof failure 推进到 Evolution Inbox，形成可审查、可晋升、可回溯的治理经验候选。
+
+已完成：
+
+- Runtime 新增 `extractGovernanceEvolutionCandidates()`。
+- Workbench 新增 `POST /api/evolution/extract-governance`。
+- Evolution 收件箱新增“提取治理候选”入口。
+- Governance candidate 类型为 `governance`，状态从 `proposed` 开始。
+- 默认连续阈值为 `min_occurrences = 2`。
+- 候选按 reason、subject 和治理 scope 聚合，scope 覆盖 provider/key、endpoint hash、pin、certificate chain、receipt 和 anchor。
+- candidate 写入 `.harness/evo/candidates/{candidate_id}.json`。
+- candidate source 记录 `governance_audit`、report id、report hash、finding reason、finding scope 和 finding count。
+- candidate 摘要新增 `finding_refs` 和 `recommendation`。
+- 重复提取同一 report / finding group 不会重复生成 candidate，也不会重复写入 `.harness/evo/events.jsonl`。
+- promotion Markdown 已兼容 Governance Audit 来源，并保留 finding refs。
+- Workbench snapshot 和 Evolution UI 已兼容非 run 来源 candidate。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-governance-evolution-candidates.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/server.mjs
+node --check src/workbench/model.mjs
+node --check test/evolution.test.mjs
+node --check test/workbench.test.mjs
+node --test test/evolution.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "evolution inbox|app shell"
+npm test
+codeagentcli plugin validate .
+git diff --check
+Workbench browser smoke: title=Harness_Next Workbench, governance evolution form visible, report_id=latest, min_occurrences=2
+```
+
+下一步优先级：
+
+1. Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+2. Evolution promotion 从 pitfalls/patterns 继续扩展到受审查的 rule、template、policy 草案。
+3. Governance candidate 在 Workbench 中增加详情抽屉，展示 finding refs、recommendation 和晋升影响面。
+
 ## 最新增量：Governance Trace Graph
 
 更新时间：2026-06-15 05:50:45 +08:00

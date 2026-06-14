@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-governance-evolution-candidates.md`
+   Governance Audit 连续治理失败进入 Evolution candidate、review / promotion 边界和 Workbench 提取入口。
 2. `docs/trace/2026-06-15-governance-trace-graph.md`
    Governance Trace Graph、provider / receipt / audit 治理节点、图谱边关系和 Workbench 过滤器。
 2. `docs/trace/2026-06-15-receipt-online-verification.md`

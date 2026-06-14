@@ -1,5 +1,30 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Governance Evolution Candidates
+
+更新时间：2026-06-15
+
+Governance Audit Report 中的连续治理失败已经可以进入 Evolution Inbox：
+
+- Runtime 入口为 `extractGovernanceEvolutionCandidates()`。
+- Workbench API 为 `POST /api/evolution/extract-governance`。
+- Workbench Evolution 收件箱新增治理候选提取表单。
+- 默认连续阈值为 `min_occurrences = 2`。
+- 当前治理候选覆盖 receipt online verification failure、provider untrusted、anchor receipt invalid、JWKS pin mismatch、pin policy mismatch 和 X.509 certificate chain invalid。
+- 候选类型为 `governance`，初始状态为 `proposed`。
+- 候选 source 使用 `kind: governance_audit`，记录 report id、report hash、finding reason、finding scope 和 finding count。
+- 候选保留 `finding_refs` 与 `recommendation`。
+- 稳定 candidate id 由 report hash、reason、subject、scope 和 finding ids 生成。
+- 重复提取不会重复创建 candidate，也不会重复写入 `.harness/evo/events.jsonl`。
+- promotion Markdown 已兼容 Governance Audit 来源并记录 finding refs。
+- 治理边界保持不变：candidate 必须 review 为 accepted 后才能 promotion，不会自动修改正式规则、模板、包或策略。
+
+当前仍待深化：
+
+- Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+- Evolution promotion 从 pitfalls/patterns 扩展到受审查的 rule、template、policy 草案。
+- Workbench candidate 详情抽屉展示 finding refs、recommendation 和晋升影响面。
+
 ## 最新记忆：Governance Trace Graph
 
 更新时间：2026-06-15

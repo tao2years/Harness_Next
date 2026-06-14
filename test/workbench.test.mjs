@@ -241,6 +241,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /receipt_verification/);
     assert.match(appScript, /provider_recovery/);
     assert.match(appScript, /audit_finding/);
+    assert.match(appScript, /api\/evolution\/extract-governance/);
+    assert.match(appScript, /evolution-governance-extract-form/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -2599,6 +2601,83 @@ test('workbench evolution inbox extracts reviews and promotes lessons', async ()
     assert.equal(snapshot.evolution.reviewed.length, 1);
     assert.equal(snapshot.evolution.promoted.length, 1);
     assert.equal(snapshot.evolution.patterns[0].candidate_id, candidate.candidate_id);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench evolution inbox extracts governance audit candidates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-governance-evolution-'));
+  await mkdir(join(root, '.harness', 'reports', 'governance-audit'), { recursive: true });
+  const reportPath = join(root, '.harness', 'reports', 'governance-audit', 'gar-workbench-governance-evolution.json');
+  const report = {
+    schema_version: 1,
+    report_type: 'governance_audit',
+    report_id: 'gar-workbench-governance-evolution',
+    report_hash: 'hash-workbench-governance-evolution',
+    coverage: { status: 'failed' },
+    findings: [
+      {
+        finding_id: 'af-pin-1',
+        severity: 'critical',
+        subject: 'anchor_provider_key_refresh',
+        reason: 'jwks_pin_mismatch',
+        detail: 'pin mismatch',
+        refs: {
+          provider_id: 'provider-a',
+          key_id: 'key-a',
+          endpoint_hash: 'endpoint-a',
+          pin_hash: 'pin-a'
+        }
+      },
+      {
+        finding_id: 'af-pin-2',
+        severity: 'critical',
+        subject: 'anchor_provider_key_refresh',
+        reason: 'jwks_pin_mismatch',
+        detail: 'pin mismatch again',
+        refs: {
+          provider_id: 'provider-a',
+          key_id: 'key-a',
+          endpoint_hash: 'endpoint-a',
+          pin_hash: 'pin-a'
+        }
+      }
+    ]
+  };
+  await writeFile(reportPath, JSON.stringify(report, null, 2), 'utf8');
+  await writeFile(
+    join(root, '.harness', 'reports', 'governance-audit', 'latest.json'),
+    JSON.stringify({
+      schema_version: 1,
+      report_id: report.report_id,
+      report_hash: report.report_hash,
+      report_path: reportPath,
+      status: 'failed',
+      finding_count: 2
+    }, null, 2),
+    'utf8'
+  );
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const extractResponse = await fetch(`http://127.0.0.1:${port}/api/evolution/extract-governance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ report_id: 'latest', min_occurrences: 2 })
+    });
+    const extraction = await extractResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(extractResponse.status, 200);
+    assert.equal(extraction.candidate_count, 1);
+    assert.equal(extraction.candidates[0].type, 'governance');
+    assert.equal(extraction.candidates[0].failure.reason, 'jwks_pin_mismatch');
+    assert.equal(snapshot.evolution.candidates.length, 1);
+    assert.equal(snapshot.evolution.candidates[0].source.kind, 'governance_audit');
+    assert.equal(snapshot.evolution.candidates[0].finding_refs.length, 2);
+    assert.match(snapshot.evolution.candidates[0].recommendation, /pin policy/);
   } finally {
     await close(server);
   }

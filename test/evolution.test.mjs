@@ -9,12 +9,14 @@ import {
   compilePackage,
   createInstance,
   extractEvolutionCandidates,
+  extractGovernanceEvolutionCandidates,
   promoteEvolutionCandidate,
   recordCommandEvidence,
   reviewEvolutionCandidate,
   startRun,
   validateRunById
 } from '../src/runtime/kernel.mjs';
+import { writeJsonFile } from '../src/core/fs.mjs';
 import { readEvents } from '../src/runtime/events.mjs';
 
 test('extractEvolutionCandidates creates a reviewed-before-promotion pattern candidate from a completed run', async () => {
@@ -89,6 +91,90 @@ test('extractEvolutionCandidates creates a pitfall candidate from a blocked run'
   assert.equal(candidate.failure.reason, 'missing_required_evidence');
   assert.match(candidate.summary, /blocked run/);
   assert.equal(existsSync(join(root, '.harness', 'evo', 'candidates', `${candidate.candidate_id}.json`)), true);
+});
+
+test('extractGovernanceEvolutionCandidates creates a governance candidate from repeated audit findings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-evolution-governance-'));
+  const reportPath = join(root, '.harness', 'reports', 'governance-audit', 'gar-governance-evolution.json');
+  const report = {
+    schema_version: 1,
+    report_type: 'governance_audit',
+    report_id: 'gar-governance-evolution',
+    report_hash: 'hash-governance-evolution',
+    coverage: { status: 'failed' },
+    scope: { run_id: null, run_count: 0 },
+    findings: [
+      {
+        finding_id: 'af-1',
+        severity: 'error',
+        subject: 'anchor_receipt_verification',
+        reason: 'anchor_receipt_online_verification_failed',
+        detail: 'receipt inclusion proof failed',
+        refs: {
+          anchor_kind: 'registry_audit_log',
+          anchor_id: 'anchor-1',
+          receipt_id: 'receipt-1',
+          endpoint_hash: 'endpoint-hash-1',
+          failures: ['receipt.inclusion_root_hash_mismatch']
+        }
+      },
+      {
+        finding_id: 'af-2',
+        severity: 'error',
+        subject: 'anchor_receipt_verification',
+        reason: 'anchor_receipt_online_verification_failed',
+        detail: 'receipt inclusion proof failed again',
+        refs: {
+          anchor_kind: 'registry_audit_log',
+          anchor_id: 'anchor-2',
+          receipt_id: 'receipt-2',
+          endpoint_hash: 'endpoint-hash-1',
+          failures: ['receipt.inclusion_leaf_hash_mismatch']
+        }
+      }
+    ]
+  };
+  await writeJsonFile(reportPath, report);
+  await writeJsonFile(join(root, '.harness', 'reports', 'governance-audit', 'latest.json'), {
+    schema_version: 1,
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    report_path: reportPath,
+    status: 'failed',
+    finding_count: 2
+  });
+
+  const extraction = await extractGovernanceEvolutionCandidates({ root, minOccurrences: 2 });
+  const secondExtraction = await extractGovernanceEvolutionCandidates({ root, minOccurrences: 2 });
+  const candidate = extraction.candidates[0];
+  const review = await reviewEvolutionCandidate({
+    root,
+    candidateId: candidate.candidate_id,
+    decision: 'accept',
+    reviewer: 'security-architect',
+    reason: 'repeated inclusion proof failure requires provider governance'
+  });
+  const promotion = await promoteEvolutionCandidate({ root, candidateId: candidate.candidate_id });
+  const promotedMarkdown = await readFile(promotion.artifact_path, 'utf8');
+  const events = await readEvents(join(root, '.harness', 'evo', 'events.jsonl'));
+
+  assert.equal(extraction.status, 'extracted');
+  assert.equal(extraction.candidate_count, 1);
+  assert.equal(secondExtraction.candidates[0].candidate_id, candidate.candidate_id);
+  assert.equal(events.filter((event) => event.type === 'lesson.governance_candidate.created').length, 1);
+  assert.equal(candidate.type, 'governance');
+  assert.equal(candidate.status, 'proposed');
+  assert.equal(candidate.source.kind, 'governance_audit');
+  assert.equal(candidate.source.report_id, report.report_id);
+  assert.equal(candidate.failure.reason, 'anchor_receipt_online_verification_failed');
+  assert.equal(candidate.failure.occurrence_count, 2);
+  assert.equal(candidate.failure.refs.endpoint_hash[0], 'endpoint-hash-1');
+  assert.equal(candidate.finding_refs.length, 2);
+  assert.match(candidate.summary, /inclusion proof failure/);
+  assert.equal(review.status, 'accepted');
+  assert.equal(promotion.target, 'pitfalls');
+  assert.match(promotedMarkdown, /Governance Report: gar-governance-evolution/);
+  assert.match(promotedMarkdown, /af-1 anchor_receipt_online_verification_failed/);
 });
 
 async function startCompletedRun({ root, runId }) {

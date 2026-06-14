@@ -4994,6 +4994,59 @@ export async function extractEvolutionCandidates({ root, runId }) {
   };
 }
 
+export async function extractGovernanceEvolutionCandidates({
+  root,
+  reportId = 'latest',
+  minOccurrences = 2,
+  reasons = null
+}) {
+  await initWorkspace({ root });
+  const report = await readGovernanceAuditReportForEvolution(root, reportId);
+  const threshold = Math.max(1, Number.parseInt(String(minOccurrences ?? 2), 10) || 2);
+  const reasonFilter = Array.isArray(reasons) && reasons.length > 0
+    ? new Set(reasons.map((reason) => String(reason).trim()).filter(Boolean))
+    : null;
+  const groups = collectGovernanceEvolutionFindingGroups(report, reasonFilter)
+    .filter((group) => group.findings.length >= threshold);
+  const candidates = groups.map((group) => createGovernanceEvolutionCandidate({ report, group }));
+  const written = [];
+  let appended = false;
+  for (const candidate of candidates) {
+    const candidatePath = evolutionCandidatePath(root, candidate.candidate_id);
+    const existing = await readJsonFile(candidatePath, null);
+    if (existing) {
+      written.push(existing);
+      continue;
+    }
+    await writeJsonFile(candidatePath, candidate);
+    await appendEvent(join(harnessPath(root), 'evo', 'events.jsonl'), {
+      type: 'lesson.governance_candidate.created',
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'proposed',
+        candidate_id: candidate.candidate_id,
+        candidate_type: candidate.type,
+        report_id: report.report_id,
+        report_hash: report.report_hash,
+        finding_reason: candidate.failure.reason,
+        finding_count: candidate.failure.occurrence_count
+      }
+    });
+    appended = true;
+    written.push(candidate);
+  }
+  return {
+    status: 'extracted',
+    report_id: report.report_id,
+    report_hash: report.report_hash,
+    min_occurrences: threshold,
+    group_count: groups.length,
+    candidate_count: written.length,
+    event_appended: appended,
+    candidates: written
+  };
+}
+
 export async function reviewEvolutionCandidate({
   root,
   candidateId,
@@ -5065,13 +5118,17 @@ export async function promoteEvolutionCandidate({ root, candidateId, target = nu
     [
       `# ${candidate.type}: ${candidate.summary}`,
       '',
-      `Run: ${candidate.source.run_id}`,
-      `Status: ${candidate.source.status}`,
+      ...evolutionPromotionSourceLines(candidate),
       `Reason: ${review?.reason ?? ''}`,
       '',
       '## Evidence',
       ...(candidate.evidence_refs.length > 0
         ? candidate.evidence_refs.map((evidenceId) => `- ${evidenceId}`)
+        : ['- none']),
+      '',
+      '## Governance Findings',
+      ...((candidate.finding_refs ?? []).length > 0
+        ? candidate.finding_refs.map((finding) => `- ${finding.finding_id ?? 'unknown'} ${finding.reason ?? 'unknown'}`)
         : ['- none'])
     ].join('\n') + '\n'
   );
@@ -5500,6 +5557,235 @@ function createEvolutionCandidate({
   };
 }
 
+async function readGovernanceAuditReportForEvolution(root, reportId) {
+  const reportsDir = join(harnessPath(root), 'reports', 'governance-audit');
+  const requested = String(reportId ?? 'latest').trim() || 'latest';
+  if (requested === 'latest') {
+    const latest = await readJsonFile(join(reportsDir, 'latest.json'), null);
+    if (!latest?.report_path) {
+      throw new Error('Governance audit report is required before extracting governance evolution candidates');
+    }
+    const report = await readJsonFile(latest.report_path, null);
+    if (!report) {
+      throw new Error(`Governance audit report not found: ${latest.report_path}`);
+    }
+    return report;
+  }
+  const safeReportId = safeIdSegment(requested, 'report id');
+  const report = await readJsonFile(join(reportsDir, `${safeReportId}.json`), null);
+  if (!report) {
+    throw new Error(`Governance audit report not found: ${safeReportId}`);
+  }
+  return report;
+}
+
+function collectGovernanceEvolutionFindingGroups(report, reasonFilter) {
+  const groups = new Map();
+  for (const finding of report.findings ?? []) {
+    if (!governanceFindingIsEvolutionWorthy(finding, reasonFilter)) {
+      continue;
+    }
+    const groupKey = governanceFindingGroupKey(finding);
+    const existing = groups.get(groupKey) ?? {
+      reason: finding.reason,
+      subject: finding.subject,
+      scope: governanceFindingScope(finding),
+      findings: []
+    };
+    existing.findings.push(finding);
+    groups.set(groupKey, existing);
+  }
+  return [...groups.values()].sort((a, b) => {
+    const severityDelta = maxSeverityRank(b.findings) - maxSeverityRank(a.findings);
+    if (severityDelta !== 0) {
+      return severityDelta;
+    }
+    return b.findings.length - a.findings.length;
+  });
+}
+
+function governanceFindingIsEvolutionWorthy(finding, reasonFilter) {
+  if (!finding?.reason || !finding?.subject) {
+    return false;
+  }
+  if (reasonFilter && !reasonFilter.has(finding.reason)) {
+    return false;
+  }
+  return new Set([
+    'anchor_receipt_online_verification_failed',
+    'registry_anchor_provider_untrusted',
+    'report_anchor_provider_untrusted',
+    'registry_anchor_receipt_invalid',
+    'report_anchor_receipt_invalid',
+    'jwks_pin_mismatch',
+    'jwks_pin_policy_mismatch',
+    'x509_certificate_chain_invalid'
+  ]).has(finding.reason);
+}
+
+function governanceFindingGroupKey(finding) {
+  return [
+    finding.reason,
+    finding.subject,
+    governanceFindingScope(finding)
+  ].join('|');
+}
+
+function governanceFindingScope(finding) {
+  const refs = finding.refs && typeof finding.refs === 'object' ? finding.refs : {};
+  const providerScope = [refs.provider_id, refs.key_id].filter(Boolean).join('/');
+  if (providerScope) {
+    return `provider:${providerScope}`;
+  }
+  if (refs.endpoint_hash) {
+    return `endpoint:${refs.endpoint_hash}`;
+  }
+  if (refs.endpoint_origin) {
+    return `endpoint:${refs.endpoint_origin}`;
+  }
+  if (refs.pin_policy_rule_hash) {
+    return `pin_policy:${refs.pin_policy_rule_hash}`;
+  }
+  if (refs.pin_hash) {
+    return `pin:${refs.pin_hash}`;
+  }
+  if (refs.certificate_chain_hash) {
+    return `x509:${refs.certificate_chain_hash}`;
+  }
+  if (refs.receipt_id) {
+    return `receipt:${refs.receipt_id}`;
+  }
+  if (refs.anchor_id) {
+    return `anchor:${refs.anchor_id}`;
+  }
+  return 'global';
+}
+
+function createGovernanceEvolutionCandidate({ report, group }) {
+  const findingRefs = group.findings.map((finding) => ({
+    finding_id: finding.finding_id ?? null,
+    severity: finding.severity ?? 'unknown',
+    subject: finding.subject,
+    reason: finding.reason,
+    refs: finding.refs ?? {}
+  }));
+  const topSeverity = highestSeverity(group.findings);
+  const body = {
+    schema_version: 1,
+    type: 'governance',
+    status: 'proposed',
+    summary: governanceEvolutionSummary(group),
+    source: {
+      kind: 'governance_audit',
+      report_id: report.report_id,
+      report_hash: report.report_hash,
+      status: report.coverage?.status ?? 'unknown',
+      finding_reason: group.reason,
+      finding_subject: group.subject,
+      finding_scope: group.scope,
+      finding_count: group.findings.length
+    },
+    evidence_refs: [],
+    finding_refs: findingRefs,
+    failure: {
+      reason: group.reason,
+      subject: group.subject,
+      severity: topSeverity,
+      occurrence_count: group.findings.length,
+      scope: group.scope,
+      refs: mergeGovernanceFindingRefs(group.findings)
+    },
+    recommendation: governanceEvolutionRecommendation(group),
+    created_at: new Date().toISOString()
+  };
+  const stable = {
+    type: body.type,
+    report_hash: report.report_hash,
+    reason: group.reason,
+    subject: group.subject,
+    scope: group.scope,
+    finding_ids: findingRefs.map((finding) => finding.finding_id).sort()
+  };
+  return {
+    ...body,
+    candidate_id: `lc-${sha256Hex(stable).slice(0, 16)}`
+  };
+}
+
+function governanceEvolutionSummary(group) {
+  if (group.reason === 'anchor_receipt_online_verification_failed') {
+    const inclusionFailures = group.findings.filter((finding) =>
+      (finding.refs?.failures ?? []).some((failure) => String(failure).includes('inclusion'))
+    ).length;
+    if (inclusionFailures > 0) {
+      return `governance audit found ${inclusionFailures} receipt inclusion proof failure(s) in ${group.scope}`;
+    }
+    return `governance audit found ${group.findings.length} receipt online verification failure(s) in ${group.scope}`;
+  }
+  if (group.reason === 'jwks_pin_mismatch' || group.reason === 'jwks_pin_policy_mismatch') {
+    return `governance audit found repeated provider pin mismatch in ${group.scope}`;
+  }
+  if (group.reason === 'registry_anchor_provider_untrusted' || group.reason === 'report_anchor_provider_untrusted') {
+    return `governance audit found repeated untrusted provider receipts in ${group.scope}`;
+  }
+  return `governance audit found repeated ${group.reason} in ${group.scope}`;
+}
+
+function governanceEvolutionRecommendation(group) {
+  if (group.reason === 'anchor_receipt_online_verification_failed') {
+    return 'Review the remote anchor provider receipt endpoint, inclusion proof source, and receipt signing trust before relying on this provider for audit anchoring.';
+  }
+  if (group.reason === 'jwks_pin_mismatch' || group.reason === 'jwks_pin_policy_mismatch') {
+    return 'Review the provider JWKS pin policy and rotate or approve the pinned key through governance before refreshing trust material.';
+  }
+  if (group.reason === 'registry_anchor_provider_untrusted' || group.reason === 'report_anchor_provider_untrusted') {
+    return 'Review provider identity, key status, and trust bundle membership before accepting anchored receipts from this provider.';
+  }
+  if (group.reason === 'x509_certificate_chain_invalid') {
+    return 'Review certificate chain roots, validity window, and host binding before using the X.509-derived provider key.';
+  }
+  return 'Review the repeated governance finding and promote an accepted lesson into rules, pitfalls, or provider maintenance policy.';
+}
+
+function mergeGovernanceFindingRefs(findings) {
+  const merged = {};
+  for (const finding of findings) {
+    const refs = finding.refs && typeof finding.refs === 'object' ? finding.refs : {};
+    for (const [key, value] of Object.entries(refs)) {
+      if (value == null) {
+        continue;
+      }
+      const values = Array.isArray(value) ? value : [value];
+      const existing = new Set(merged[key] ?? []);
+      for (const item of values) {
+        if (item != null) {
+          existing.add(String(item));
+        }
+      }
+      merged[key] = [...existing].sort();
+    }
+  }
+  return merged;
+}
+
+function highestSeverity(findings) {
+  return findings.reduce((highest, finding) =>
+    severityRank(finding.severity) > severityRank(highest) ? finding.severity : highest, 'info');
+}
+
+function maxSeverityRank(findings) {
+  return severityRank(highestSeverity(findings));
+}
+
+function severityRank(severity) {
+  return {
+    critical: 4,
+    error: 3,
+    warning: 2,
+    info: 1
+  }[severity] ?? 0;
+}
+
 function firstValidationFailure(validation) {
   if (!Array.isArray(validation?.failures) || validation.failures.length === 0) {
     return null;
@@ -5524,6 +5810,22 @@ function defaultEvolutionPromotionTarget(type) {
     return 'patterns';
   }
   return 'pitfalls';
+}
+
+function evolutionPromotionSourceLines(candidate) {
+  const source = candidate.source ?? {};
+  if (source.kind === 'governance_audit') {
+    return [
+      `Governance Report: ${source.report_id ?? 'unknown'}`,
+      `Status: ${source.status ?? 'unknown'}`,
+      `Finding Reason: ${source.finding_reason ?? 'unknown'}`,
+      `Finding Count: ${source.finding_count ?? 0}`
+    ];
+  }
+  return [
+    `Run: ${source.run_id ?? 'unknown'}`,
+    `Status: ${source.status ?? 'unknown'}`
+  ];
 }
 
 function evolutionCandidatePath(root, candidateId) {

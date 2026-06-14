@@ -1,5 +1,29 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Governance Evolution Candidates
+
+更新时间：2026-06-15 06:07:03 +08:00
+
+本轮关闭 Governance Audit Report 中连续治理失败只能停留在 audit finding、不能进入 Lessons / Evolution 候选池的缺口：Runtime 现在可以从连续 receipt verification failure、provider trust failure、pin mismatch、inclusion proof failure 等治理事实中提取 `governance` candidate，并进入现有 review / promotion 闭环。
+
+已完成：
+
+- Runtime 新增 `extractGovernanceEvolutionCandidates()`。
+- Workbench 新增 `POST /api/evolution/extract-governance`。
+- Evolution 收件箱新增治理候选提取入口。
+- 默认以 `min_occurrences = 2` 判断连续治理失败。
+- candidate source 记录 Governance Audit Report id/hash、finding reason、finding scope 和 finding count。
+- candidate 保留 `finding_refs` 与 `recommendation`。
+- 重复提取同一 finding group 不重复生成 candidate。
+- promotion Markdown 已兼容 Governance Audit 来源。
+- 治理边界保持不变：candidate 不会自动修改正式规则、模板、包或策略。
+
+剩余缺口更新：
+
+- Evolution 已能从连续治理失败生成候选。
+- Evolution promotion 仍需从 pitfalls/patterns 扩展到受审查的 rule、template、policy 草案。
+- Provider identity 仍需扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新更新：Governance Trace Graph
 
 更新时间：2026-06-15 05:50:45 +08:00
