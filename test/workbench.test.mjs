@@ -229,6 +229,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /renderGovernanceAudit/);
     assert.match(appScript, /renderProviderManagement/);
     assert.match(appScript, /Provider Trust Summary/);
+    assert.match(appScript, /Provider Key Status/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -253,7 +254,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
     assert.equal(snapshot.governance.audit.anchor_providers.provider_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_refreshes.refresh_count, 0);
+    assert.equal(snapshot.governance.audit.provider_key_statuses.status_change_count, 0);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 0);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 0);
     assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.coverage.package_policy_count, 1);
     assert.deepEqual(snapshot.contexts, []);
@@ -343,14 +346,32 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
         ]),
       /JWKS public key pin hash mismatch/
     );
+    const statusChange = await runCli([
+      'trust',
+      'key-status',
+      '--root',
+      root,
+      '--provider-id',
+      'workbench-provider',
+      '--key-id',
+      'workbench-provider-key',
+      '--status',
+      'suspended',
+      '--reason',
+      'browser governance review',
+      '--actor',
+      'security-admin'
+    ]);
 
     const snapshot = await buildWorkbenchSnapshot({ root });
     const providers = snapshot.governance.audit.anchor_providers;
     const provider = providers.providers[0];
     const key = provider.keys[0];
     const refreshes = snapshot.governance.audit.provider_key_refreshes;
+    const statuses = snapshot.governance.audit.provider_key_statuses;
 
     assert.equal(jwksRequests, 2);
+    assert.match(statusChange.status_event_hash, /^[a-f0-9]{64}$/);
     assert.equal(providers.provider_count, 1);
     assert.equal(providers.trusted_provider_count, 1);
     assert.equal(providers.key_count, 1);
@@ -363,13 +384,23 @@ test('workbench snapshot surfaces provider trust and key refresh governance', as
     assert.equal(key.public_key_source.endpoint_origin, `http://127.0.0.1:${port}`);
     assert.equal(key.public_key_source.selected_kid, 'workbench-provider-key');
     assert.equal(key.public_key_source.pin_hash, pinHash);
+    assert.equal(key.status, 'suspended');
+    assert.equal(key.status_reason, 'browser governance review');
     assert.equal(refreshes.event_log.status, 'valid');
     assert.equal(refreshes.refresh_count, 2);
     assert.equal(refreshes.refreshed_count, 1);
     assert.equal(refreshes.failed_count, 1);
     assert.equal(refreshes.failures[0].reason, 'jwks_pin_mismatch');
+    assert.equal(statuses.event_log.status, 'valid');
+    assert.equal(statuses.status_change_count, 1);
+    assert.equal(statuses.suspended_count, 1);
+    assert.equal(statuses.changes[0].provider_id, 'workbench-provider');
+    assert.equal(statuses.changes[0].key_id, 'workbench-provider-key');
+    assert.equal(statuses.changes[0].status, 'suspended');
+    assert.equal(statuses.changes[0].reason, 'browser governance review');
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 1);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_refresh_failed_count, 1);
+    assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 1);
     assert.equal(JSON.stringify(snapshot).includes('secret-token'), false);
   } finally {
     await close(remote);

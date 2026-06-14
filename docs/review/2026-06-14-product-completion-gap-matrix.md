@@ -1,5 +1,31 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Provider Key Status Ledger
+
+更新时间：2026-06-15 01:08:32 +08:00
+
+本轮关闭 Provider key 状态变更缺少独立治理账本的缺口：key lifecycle 操作现在有 hash-chained ledger、审计报告摘要、coverage 和 Workbench 展示。
+
+已完成：
+
+- 新增 provider key status ledger。
+- `trust key-status` 写入 `anchor_provider_key.status_changed` 事件。
+- 事件记录 previous status、previous active key、active key 和 reason。
+- CLI 返回 `status_event_hash`。
+- Governance Audit Report 新增 `anchor_provider_key_statuses`。
+- Governance Audit coverage 新增 status change 与各状态计数。
+- status ledger 链损坏会生成 critical finding。
+- Workbench Provider 管理视图新增 Provider Key Status 卡片。
+
+剩余缺口更新：
+
+- Provider key 状态变更独立账本已落地。
+- stale cache 自动刷新策略仍未完成。
+- refresh failure recovery policy 仍未完成。
+- pin policy 与团队规则集联动仍未完成。
+- X.509 证书链验证仍未完成。
+- Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
+
 ## 最新更新：Workbench Provider 管理视图
 
 更新时间：2026-06-15 00:55:41 +08:00
@@ -20,6 +46,7 @@
 剩余缺口更新：
 
 - Provider 管理视图首批能力已落地。
+- Provider key 状态变更独立账本已落地。
 - stale cache 自动刷新策略仍未完成。
 - refresh failure recovery policy 仍未完成。
 - pin policy 与团队规则集联动仍未完成。
@@ -72,7 +99,7 @@
 - JWKS missing kid 和 pin mismatch 的 finding 首批能力已落地。
 - stale cache / refresh failure recovery policy 仍未完成。
 - pin policy 与团队规则集联动仍未完成。
-- Workbench Provider 管理视图仍未完成。
+- Workbench Provider 管理视图首批能力已落地。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。
 
@@ -93,7 +120,7 @@
 剩余缺口更新：
 
 - 远程 JWKS 拉取、刷新和 pinning 首批能力已落地。
-- JWKS missing kid finding、stale cache finding 仍未完成。
+- JWKS missing kid finding 与 stale cache finding 已在后续增量落地。
 - pin policy 与团队规则集联动仍未完成。
 - X.509 证书链验证仍未完成。
 - Receipt 在线重新验证与透明日志 inclusion proof 仍是可信性主线重点。

@@ -66,8 +66,6 @@ node --test test/package-registry.test.mjs --test-name-pattern "rotation"
 
 ## 后续缺口
 
-1. JWK / JWKS trust material。
-2. X.509 证书链验证。
-3. Receipt 在线重新验证入口。
-4. 透明日志 inclusion proof。
-5. Provider key 状态变更进入独立治理 ledger，并在 Workbench Provider 管理视图中展示。
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口。
+3. 透明日志 inclusion proof。

@@ -2502,6 +2502,7 @@ function renderProviderManagement(audit) {
   }
   const providers = audit.anchor_providers ?? {};
   const refreshes = audit.provider_key_refreshes ?? {};
+  const statuses = audit.provider_key_statuses ?? {};
   const providerItems = (providers.providers ?? []).map((provider) => {
     const algorithms = (provider.algorithms ?? []).join(', ') || 'none';
     const keys = (provider.keys ?? []).map(renderProviderKeyLine).join('');
@@ -2509,9 +2510,11 @@ function renderProviderManagement(audit) {
   }).join('');
   const failureItems = (refreshes.failures ?? []).slice(-5).map(renderProviderRefreshLine).join('');
   const recentRefreshItems = (refreshes.refreshes ?? []).slice(-6).map(renderProviderRefreshLine).join('');
+  const recentStatusItems = (statuses.changes ?? []).slice(-6).map(renderProviderStatusLine).join('');
   target.innerHTML =
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust Summary</div><div class="muted">' + escapeHtml(providers.path ?? '') + '</div></div><span class="badge published">' + escapeHtml(providers.provider_count ?? 0) + '</span></div><div class="muted">trusted providers ' + escapeHtml(providers.trusted_provider_count ?? 0) + ' · keys ' + escapeHtml(providers.key_count ?? 0) + ' · trusted keys ' + escapeHtml(providers.trusted_key_count ?? 0) + ' · remote JWKS keys ' + escapeHtml(providers.remote_jwks_key_count ?? 0) + ' · stale keys ' + escapeHtml(providers.stale_key_count ?? 0) + '</div><div class="muted">updated ' + escapeHtml(providers.updated_at ?? 'none') + ' · by ' + escapeHtml(providers.updated_by ?? 'unknown') + '</div></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Refresh</div><div class="muted">' + escapeHtml(refreshes.event_log?.path ?? '') + '</div></div><span class="badge ' + className(refreshes.event_log?.status) + '">' + escapeHtml(refreshes.event_log?.status ?? 'unknown') + '</span></div><div class="muted">refreshes ' + escapeHtml(refreshes.refresh_count ?? 0) + ' · success ' + escapeHtml(refreshes.refreshed_count ?? 0) + ' · failed ' + escapeHtml(refreshes.failed_count ?? 0) + ' · chain failures ' + escapeHtml(refreshes.event_log?.failure_count ?? 0) + '</div>' + (failureItems ? '<div class="muted">失败记录</div><div class="stage-list">' + failureItems + '</div>' : '') + (recentRefreshItems ? '<div class="muted">最近刷新</div><div class="stage-list">' + recentRefreshItems + '</div>' : '<div class="empty">暂无 Provider key refresh</div>') + '</article>' +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Key Status</div><div class="muted">' + escapeHtml(statuses.event_log?.path ?? '') + '</div></div><span class="badge ' + className(statuses.event_log?.status) + '">' + escapeHtml(statuses.event_log?.status ?? 'unknown') + '</span></div><div class="muted">changes ' + escapeHtml(statuses.status_change_count ?? 0) + ' · trusted ' + escapeHtml(statuses.trusted_count ?? 0) + ' · revoked ' + escapeHtml(statuses.revoked_count ?? 0) + ' · suspended ' + escapeHtml(statuses.suspended_count ?? 0) + ' · untrusted ' + escapeHtml(statuses.untrusted_count ?? 0) + ' · disabled ' + escapeHtml(statuses.disabled_count ?? 0) + ' · chain failures ' + escapeHtml(statuses.event_log?.failure_count ?? 0) + '</div>' + (recentStatusItems ? '<div class="muted">最近状态变更</div><div class="stage-list">' + recentStatusItems + '</div>' : '<div class="empty">暂无 Provider key status</div>') + '</article>' +
     (providerItems || '<article class="item-card"><div class="item-head"><div><div class="item-title">Provider Trust</div><div class="muted">暂无可信 Provider</div></div><span class="badge unknown">none</span></div></article>');
 }
 
@@ -2537,6 +2540,11 @@ function renderProviderRefreshLine(refresh) {
   ].filter(Boolean).join(' · ') || 'no source';
   const reason = refresh.reason ? ' · ' + refresh.reason : '';
   return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(refresh.seq ?? 'n/a') + ' · ' + escapeHtml(refresh.provider_id ?? 'unknown') + '</strong><span class="badge ' + className(refresh.status) + '">' + escapeHtml(refresh.status ?? 'unknown') + '</span></div><div class="muted">key ' + escapeHtml(refresh.key_id ?? 'none') + reason + ' · hash ' + escapeHtml(shortHash(refresh.public_key_hash)) + '</div><div class="muted">' + escapeHtml(sourceParts) + '</div></div>';
+}
+
+function renderProviderStatusLine(change) {
+  const reason = change.reason ? ' · ' + change.reason : '';
+  return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(change.seq ?? 'n/a') + ' · ' + escapeHtml(change.provider_id ?? 'unknown') + '</strong><span class="badge ' + className(change.status) + '">' + escapeHtml(change.status ?? 'unknown') + '</span></div><div class="muted">key ' + escapeHtml(change.key_id ?? 'none') + ' · previous ' + escapeHtml(change.previous_status ?? 'unknown') + ' · active ' + escapeHtml(change.active_key_id ?? 'none') + reason + '</div><div class="muted">hash ' + escapeHtml(shortHash(change.public_key_hash)) + ' · ' + escapeHtml(change.timestamp ?? '') + '</div></div>';
 }
 
 async function loadAuditReportDetail(reportId, findingIndex = null, findingId = null) {

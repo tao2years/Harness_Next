@@ -1,5 +1,50 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Provider Key Status Ledger
+
+更新时间：2026-06-15 01:08:32 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Provider key 状态变更写入独立治理账本，并接入 Governance Audit 与 Workbench Provider 管理视图。
+
+已完成：
+
+- 新增 `.harness/governance/anchor-provider-key-statuses.jsonl`。
+- `trust key-status` 更新 trust bundle 后追加 `anchor_provider_key.status_changed` 事件。
+- status 事件记录 provider、key、status、reason、previous status、previous active key、active key 和 public key hash。
+- CLI 返回 `status_event_hash`，便于追踪本次 key lifecycle 治理动作。
+- Governance Audit Report 新增 `anchor_provider_key_statuses`。
+- Governance Audit coverage 新增 key status change 与各状态计数。
+- status ledger hash chain 损坏时生成 `anchor_provider_key_status_log_invalid` critical finding。
+- Workbench Provider 管理视图新增 `Provider Key Status` 卡片。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-provider-key-status-ledger.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/package-registry.test.mjs --test-name-pattern "rotation"
+node --test test/workbench.test.mjs --test-name-pattern "app shell|provider trust"
+npm test
+codeagentcli plugin validate .
+浏览器冒烟：http://127.0.0.1:4792 页面存在 Provider Key Status
+```
+
+下一步优先级：
+
+1. stale cache 自动刷新策略。
+2. refresh failure recovery policy。
+3. pin policy 与团队规则集联动。
+4. X.509 证书链验证。
+5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+
 ## 最新增量：Workbench Provider 管理视图
 
 更新时间：2026-06-15 00:55:41 +08:00
@@ -120,9 +165,8 @@ node --test test/package-registry.test.mjs --test-name-pattern "remote JWKS|miss
 
 1. JWKS stale cache / refresh failure recovery policy。
 2. pin policy 与团队规则集联动。
-3. Workbench Provider 管理视图。
-4. X.509 证书链验证。
-5. Receipt 在线重新验证入口与透明日志 inclusion proof。
+3. X.509 证书链验证。
+4. Receipt 在线重新验证入口与透明日志 inclusion proof。
 
 ## 最新增量：Provider JWKS Pinning
 
@@ -283,11 +327,9 @@ node --test test/package-registry.test.mjs --test-name-pattern "rotation"
 
 下一步优先级：
 
-1. JWK / JWKS trust material。
-2. X.509 证书链验证。
-3. Receipt 在线重新验证入口。
-4. 透明日志 inclusion proof。
-5. Provider key 状态变更进入独立治理 ledger 和 Workbench Provider 管理视图。
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口。
+3. 透明日志 inclusion proof。
 
 ## 最新增量：Provider Key Rotation
 
@@ -323,11 +365,9 @@ node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
 
 下一步优先级：
 
-1. key revocation / suspended 状态治理入口。
-2. JWK / JWKS trust material。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口。
-5. 透明日志 inclusion proof。
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口。
+3. 透明日志 inclusion proof。
 
 ## 最新增量：Provider Ed25519 真实验签
 

@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Provider Key Status Ledger
+
+更新时间：2026-06-15
+
+Provider key 生命周期状态变更已经进入独立治理账本：
+
+- 账本路径为 `.harness/governance/anchor-provider-key-statuses.jsonl`。
+- `trust key-status` 会追加 `anchor_provider_key.status_changed` 事件。
+- 事件记录 provider、key、status、reason、previous status、previous active key、active key 和 public key hash。
+- CLI 返回 `status_event_hash`。
+- Governance Audit Report 暴露 `anchor_provider_key_statuses`。
+- Governance Audit coverage 暴露 status change 与各状态计数。
+- status ledger hash chain 损坏时生成 `anchor_provider_key_status_log_invalid`。
+- Workbench Provider 管理视图展示 `Provider Key Status`。
+
+当前仍待深化：
+
+- stale cache 自动刷新策略。
+- refresh failure recovery policy。
+- pin policy 与团队规则集联动。
+- X.509 证书链。
+- Receipt 在线重新验证。
+- 透明日志 inclusion proof。
+
 ## 最新记忆：Workbench Provider 管理视图
 
 更新时间：2026-06-15
@@ -157,11 +181,9 @@ Provider Trust Bundle 已支持单把 key 的治理状态变更：
 
 当前仍待深化：
 
-- JWK / JWKS。
 - X.509 证书链。
 - Receipt 在线重新验证。
 - 透明日志 inclusion proof。
-- Provider key 状态变更进入独立治理 ledger 和 Workbench 管理视图。
 
 ## 最新记忆：Provider Key Rotation
 

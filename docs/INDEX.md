@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-provider-key-status-ledger.md`
+   Provider Key Status Ledger、key lifecycle 状态变更账本、Governance Audit coverage 和 Workbench Provider Key Status 记录。
 2. `docs/trace/2026-06-15-workbench-provider-management.md`
    Workbench Provider 管理视图、Provider Trust Summary、key refresh ledger、remote JWKS source 和脱敏展示记录。
 2. `docs/trace/2026-06-15-provider-jwks-stale-cache-policy.md`

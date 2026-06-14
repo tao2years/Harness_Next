@@ -1158,6 +1158,8 @@ export async function updateAnchorProviderKeyStatus({
     throw new Error(`Anchor provider key not found: ${safeProviderId}/${normalizedKeyId}`);
   }
   const now = new Date().toISOString();
+  const previousKey = existingProvider.keys.find((key) => key.key_id === normalizedKeyId);
+  const previousActiveKeyId = existingProvider.key_id ?? null;
   const nextKeys = existingProvider.keys.map((key) => {
     if (key.key_id !== normalizedKeyId) {
       return key;
@@ -1195,6 +1197,18 @@ export async function updateAnchorProviderKeyStatus({
     updated_by: actor,
     providers: nextProviders
   });
+  const statusEvent = await recordAnchorProviderKeyStatus({
+    root,
+    providerId: safeProviderId,
+    keyId: normalizedKeyId,
+    actor,
+    status: normalizedStatus,
+    reason,
+    previousStatus: previousKey?.status ?? null,
+    previousActiveKeyId,
+    activeKeyId: providerRecord.key_id,
+    publicKeyHash: selectedKey?.public_key_hash ?? null
+  });
   return {
     status: 'provider_key_status_updated',
     provider_id: safeProviderId,
@@ -1202,6 +1216,7 @@ export async function updateAnchorProviderKeyStatus({
     key_status: normalizedStatus,
     active_key_id: providerRecord.key_id,
     key_count: providerRecord.keys.length,
+    status_event_hash: statusEvent.event_hash,
     trust_path: trustPath
   };
 }
@@ -1402,6 +1417,7 @@ export async function generateGovernanceAuditReport({
   const registry = await collectRegistryAuditReport(harnessRoot, anchorProviderTrust);
   const reportAnchors = await collectGovernanceReportAnchorAuditReport(harnessRoot, anchorProviderTrust);
   const providerKeyRefreshes = await collectAnchorProviderKeyRefreshAuditReport(harnessRoot);
+  const providerKeyStatuses = await collectAnchorProviderKeyStatusAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -1414,6 +1430,7 @@ export async function generateGovernanceAuditReport({
     registry,
     reportAnchors,
     providerKeyRefreshes,
+    providerKeyStatuses,
     anchorProviderTrust,
     runs
   }));
@@ -1435,10 +1452,20 @@ export async function generateGovernanceAuditReport({
     report_anchors: reportAnchors,
     anchor_provider_trust: summarizeAnchorProviderTrustBundle(anchorProviderTrust),
     anchor_provider_key_refreshes: providerKeyRefreshes,
+    anchor_provider_key_statuses: providerKeyStatuses,
     instances,
     runs,
     findings,
-    coverage: summarizeAuditReportCoverage({ registry, reportAnchors, providerKeyRefreshes, anchorProviderTrust, instances, runs, findings })
+    coverage: summarizeAuditReportCoverage({
+      registry,
+      reportAnchors,
+      providerKeyRefreshes,
+      providerKeyStatuses,
+      anchorProviderTrust,
+      instances,
+      runs,
+      findings
+    })
   };
   const reportHash = sha256Hex(body);
   const report = {
@@ -5614,6 +5641,10 @@ function anchorProviderKeyRefreshEventsPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-provider-key-refreshes.jsonl');
 }
 
+function anchorProviderKeyStatusEventsPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-provider-key-statuses.jsonl');
+}
+
 async function recordAnchorProviderKeyRefresh({
   root,
   providerId,
@@ -5635,6 +5666,32 @@ async function recordAnchorProviderKeyRefresh({
     detail,
     public_key_hash: publicKeyHash,
     public_key_source: summarizePublicKeySource(source)
+  });
+}
+
+async function recordAnchorProviderKeyStatus({
+  root,
+  providerId,
+  keyId,
+  actor = 'cli',
+  status,
+  reason = '',
+  previousStatus = null,
+  previousActiveKeyId = null,
+  activeKeyId = null,
+  publicKeyHash = null
+}) {
+  return appendEvent(anchorProviderKeyStatusEventsPath(root), {
+    type: 'anchor_provider_key.status_changed',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    provider_id: providerId,
+    key_id: keyId,
+    status,
+    reason: String(reason ?? '').trim() || null,
+    previous_status: previousStatus,
+    previous_active_key_id: previousActiveKeyId,
+    active_key_id: activeKeyId,
+    public_key_hash: publicKeyHash
   });
 }
 
@@ -6205,6 +6262,45 @@ async function collectAnchorProviderKeyRefreshAuditReport(harnessRoot) {
       public_key_source: summarizePublicKeySource(event.public_key_source ?? null),
       timestamp: event.timestamp ?? null
     }))
+  };
+}
+
+async function collectAnchorProviderKeyStatusAuditReport(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-statuses.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const changes = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    provider_id: event.provider_id ?? null,
+    key_id: event.key_id ?? null,
+    status: event.status ?? 'unknown',
+    previous_status: event.previous_status ?? null,
+    previous_active_key_id: event.previous_active_key_id ?? null,
+    active_key_id: event.active_key_id ?? null,
+    reason: event.reason ?? null,
+    public_key_hash: event.public_key_hash ?? null,
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    status_change_count: events.length,
+    revoked_count: events.filter((event) => event.status === 'revoked').length,
+    suspended_count: events.filter((event) => event.status === 'suspended').length,
+    untrusted_count: events.filter((event) => event.status === 'untrusted').length,
+    disabled_count: events.filter((event) => event.status === 'disabled').length,
+    trusted_count: events.filter((event) => event.status === 'trusted').length,
+    changes
   };
 }
 
@@ -7045,7 +7141,7 @@ function summarizeEventTypes(events) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, anchorProviderTrust, runs }) {
+function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes, providerKeyStatuses, anchorProviderTrust, runs }) {
   const findings = [];
   if (registry.event_log.status === 'invalid') {
     findings.push({
@@ -7097,6 +7193,18 @@ function summarizeAuditFindings({ registry, reportAnchors, providerKeyRefreshes,
         endpoint_origin: failure.public_key_source?.endpoint_origin ?? null,
         endpoint_hash: failure.public_key_source?.endpoint_hash ?? null,
         pin_hash: failure.public_key_source?.pin_hash ?? null
+      }
+    });
+  }
+  if (providerKeyStatuses?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'anchor_provider_key_status.event_log',
+      reason: 'anchor_provider_key_status_log_invalid',
+      detail: providerKeyStatuses.event_log.failures[0]?.message ?? 'Anchor provider key status log validation failed',
+      refs: {
+        event_log_path: providerKeyStatuses.event_log.path ?? null,
+        head_event_hash: providerKeyStatuses.event_log.head_event_hash ?? null
       }
     });
   }
@@ -7491,7 +7599,16 @@ function summarizeGovernanceReportAnchor(anchor) {
   };
 }
 
-function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 }, providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 }, anchorProviderTrust = defaultAnchorProviderTrustBundle(), instances, runs, findings }) {
+function summarizeAuditReportCoverage({
+  registry,
+  reportAnchors = { anchor_count: 0, verified_receipt_count: 0, failed_receipt_count: 0, unsupported_receipt_count: 0, cryptographic_receipt_count: 0 },
+  providerKeyRefreshes = { refresh_count: 0, refreshed_count: 0, failed_count: 0 },
+  providerKeyStatuses = { status_change_count: 0 },
+  anchorProviderTrust = defaultAnchorProviderTrustBundle(),
+  instances,
+  runs,
+  findings
+}) {
   const severityCounts = {
     critical: findings.filter((finding) => finding.severity === 'critical').length,
     error: findings.filter((finding) => finding.severity === 'error').length,
@@ -7518,6 +7635,12 @@ function summarizeAuditReportCoverage({ registry, reportAnchors = { anchor_count
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_success_count: providerKeyRefreshes.refreshed_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
+    anchor_provider_key_status_change_count: providerKeyStatuses.status_change_count ?? 0,
+    anchor_provider_key_status_revoked_count: providerKeyStatuses.revoked_count ?? 0,
+    anchor_provider_key_status_suspended_count: providerKeyStatuses.suspended_count ?? 0,
+    anchor_provider_key_status_untrusted_count: providerKeyStatuses.untrusted_count ?? 0,
+    anchor_provider_key_status_disabled_count: providerKeyStatuses.disabled_count ?? 0,
+    anchor_provider_key_status_trusted_count: providerKeyStatuses.trusted_count ?? 0,
     anchor_provider_remote_jwks_stale_key_count: collectStaleRemoteJwksKeys(anchorProviderTrust).length,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,

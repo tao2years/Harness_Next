@@ -1877,8 +1877,18 @@ test('package registry audit keeps historical ed25519 keys during provider rotat
 
     assert.equal(revoked.key_status, 'revoked');
     assert.equal(revoked.active_key_id, 'rotation-new-key');
+    assert.match(revoked.status_event_hash, /^[a-f0-9]{64}$/);
     assert.equal(revokedOldKey.status, 'revoked');
     assert.equal(revokedOldKey.status_reason, 'old signing key retired after rotation');
+    assert.equal(revokedAuditReport.coverage.anchor_provider_key_status_change_count, 1);
+    assert.equal(revokedAuditReport.coverage.anchor_provider_key_status_revoked_count, 1);
+    assert.equal(revokedReport.anchor_provider_key_statuses.event_log.status, 'valid');
+    assert.equal(revokedReport.anchor_provider_key_statuses.status_change_count, 1);
+    assert.equal(revokedReport.anchor_provider_key_statuses.changes[0].provider_id, 'rotation-provider');
+    assert.equal(revokedReport.anchor_provider_key_statuses.changes[0].key_id, 'rotation-old-key');
+    assert.equal(revokedReport.anchor_provider_key_statuses.changes[0].status, 'revoked');
+    assert.equal(revokedReport.anchor_provider_key_statuses.changes[0].previous_status, 'trusted');
+    assert.equal(revokedReport.anchor_provider_key_statuses.changes[0].active_key_id, 'rotation-new-key');
     assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_verified_count, 2);
     assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_cryptographic_count, 2);
     assert.equal(revokedAuditReport.coverage.registry_anchor_receipt_trusted_count, 1);

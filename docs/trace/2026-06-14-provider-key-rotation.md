@@ -75,8 +75,10 @@ node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
 
 ## 后续优先级
 
-1. key revocation 与暂停状态的治理入口。
-2. JWK / JWKS trust material。
-3. X.509 证书链验证。
-4. Receipt 在线重新验证入口。
-5. 透明日志 inclusion proof。
+后续增量已关闭 key revocation / suspended 状态治理入口，以及 JWK / JWKS trust material。
+
+仍需继续推进：
+
+1. X.509 证书链验证。
+2. Receipt 在线重新验证入口。
+3. 透明日志 inclusion proof。

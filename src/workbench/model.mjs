@@ -62,6 +62,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const reportAnchors = await readGovernanceReportAnchors(harnessRoot);
   const anchorProviders = await readAnchorProviderTrust(harnessRoot);
   const providerKeyRefreshes = await readAnchorProviderKeyRefreshes(harnessRoot);
+  const providerKeyStatuses = await readAnchorProviderKeyStatuses(harnessRoot);
   return {
     audit: {
       registry_event_log: registryEvents.log,
@@ -72,6 +73,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       report_anchor_chain: reportAnchors.chain,
       anchor_providers: anchorProviders,
       provider_key_refreshes: providerKeyRefreshes,
+      provider_key_statuses: providerKeyStatuses,
       package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
       policy_snapshots: policySnapshots,
       instance_scopes: instanceScopes,
@@ -84,6 +86,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
         reportAnchors,
         anchorProviders,
         providerKeyRefreshes,
+        providerKeyStatuses,
         policySnapshots,
         instanceScopes,
         runScopes,
@@ -525,6 +528,49 @@ async function readAnchorProviderKeyRefreshes(harnessRoot) {
   };
 }
 
+async function readAnchorProviderKeyStatuses(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-provider-key-statuses.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const changes = events.map(summarizeAnchorProviderKeyStatusChange);
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    status_change_count: events.length,
+    revoked_count: changes.filter((event) => event.status === 'revoked').length,
+    suspended_count: changes.filter((event) => event.status === 'suspended').length,
+    untrusted_count: changes.filter((event) => event.status === 'untrusted').length,
+    disabled_count: changes.filter((event) => event.status === 'disabled').length,
+    trusted_count: changes.filter((event) => event.status === 'trusted').length,
+    changes
+  };
+}
+
+function summarizeAnchorProviderKeyStatusChange(event) {
+  return {
+    seq: event.seq,
+    event_hash: event.event_hash,
+    provider_id: event.provider_id ?? null,
+    key_id: event.key_id ?? null,
+    status: event.status ?? 'unknown',
+    previous_status: event.previous_status ?? null,
+    previous_active_key_id: event.previous_active_key_id ?? null,
+    active_key_id: event.active_key_id ?? null,
+    reason: event.reason ?? null,
+    public_key_hash: event.public_key_hash ?? null,
+    timestamp: event.timestamp ?? null
+  };
+}
+
 function summarizeAnchorProviderKeyRefresh(event) {
   return {
     seq: event.seq,
@@ -660,6 +706,7 @@ function summarizeGovernanceCoverage({
   reportAnchors = { latest: null, chain: [] },
   anchorProviders = { provider_count: 0, key_count: 0, remote_jwks_key_count: 0, stale_key_count: 0 },
   providerKeyRefreshes = { refresh_count: 0, failed_count: 0 },
+  providerKeyStatuses = { status_change_count: 0 },
   policySnapshots,
   instanceScopes,
   runScopes,
@@ -679,6 +726,12 @@ function summarizeGovernanceCoverage({
     anchor_provider_stale_key_count: anchorProviders.stale_key_count ?? 0,
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
+    anchor_provider_key_status_change_count: providerKeyStatuses.status_change_count ?? 0,
+    anchor_provider_key_status_revoked_count: providerKeyStatuses.revoked_count ?? 0,
+    anchor_provider_key_status_suspended_count: providerKeyStatuses.suspended_count ?? 0,
+    anchor_provider_key_status_untrusted_count: providerKeyStatuses.untrusted_count ?? 0,
+    anchor_provider_key_status_disabled_count: providerKeyStatuses.disabled_count ?? 0,
+    anchor_provider_key_status_trusted_count: providerKeyStatuses.trusted_count ?? 0,
     package_policy_count: policySnapshots.length,
     package_policy_rule_count: policySnapshots.reduce((sum, policy) => sum + (policy.rule_count ?? 0), 0),
     instance_scope_count: instanceScopes.length,
