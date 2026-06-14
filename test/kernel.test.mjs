@@ -18,6 +18,7 @@ import {
   rollbackTemplate,
   promoteTemplate,
   instantiateTemplate,
+  startLifecycleRun,
   startRun,
   statusRun,
   validateRunById,
@@ -26,7 +27,7 @@ import {
   recordAdapterInvocation,
   recordCommandEvidence
 } from '../src/runtime/kernel.mjs';
-import { readEvents } from '../src/runtime/events.mjs';
+import { readEvents, validateEventChain } from '../src/runtime/events.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -35,7 +36,7 @@ test('initWorkspace creates Harness project directories', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-init-'));
   await initWorkspace({ root });
 
-  for (const dir of ['rules', 'specs', 'packages', 'instances', 'runs', 'evo']) {
+  for (const dir of ['rules', 'specs', 'packages', 'instances', 'runs', 'lifecycle', 'evo']) {
     assert.equal(existsSync(join(root, '.harness', dir)), true);
   }
   assert.equal(existsSync(join(root, '.harness', 'index.md')), true);
@@ -230,6 +231,96 @@ test('instance wizard creates a runnable instance from a template change workspa
   assert.equal(wizardRecord.instance_id, wizard.instanceId);
   assert.equal(changeWizard.instance_id, wizard.instanceId);
   assert.equal(run.runId, 'run-instance-wizard');
+});
+
+test('lifecycle orchestrator compiles publishes instantiates and starts a traceable run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-lifecycle-'));
+  await mkdir(join(root, 'src'), { recursive: true });
+
+  const lifecycle = await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-full-chain',
+    runId: 'run-full-chain',
+    request: 'deliver full lifecycle',
+    actor: 'architect',
+    spec: {
+      package_id: 'full-lifecycle-flow',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          title: 'Implementation',
+          gates: ['tests'],
+          capabilities: ['bash_command']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'tests',
+          required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'bash_command',
+          adapter_id: 'codeagentcli',
+          operation: 'execute',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    },
+    instanceConfig: {
+      repo_set: [{ repo_id: 'primary', root: '.', branch: 'main', role: 'primary' }],
+      target_paths: ['src'],
+      permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+      adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local', operations: ['execute'] }],
+      secret_profile: { profile_id: 'none', required: false },
+      delivery_settings: { mode: 'manual', auto_advance: false }
+    }
+  });
+
+  const lifecycleRecord = JSON.parse(await readFile(join(root, '.harness', 'lifecycle', 'lc-full-chain', 'lifecycle.json'), 'utf8'));
+  const latestLifecycle = JSON.parse(await readFile(join(root, '.harness', 'lifecycle', 'latest.json'), 'utf8'));
+  const lifecycleRef = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-full-chain', 'lifecycle_ref.json'), 'utf8'));
+  const lifecycleEventsPath = join(root, '.harness', 'lifecycle', 'lc-full-chain', 'events.jsonl');
+  const lifecycleEvents = await readEvents(lifecycleEventsPath);
+  const eventChain = await validateEventChain(lifecycleEventsPath);
+  const run = await statusRun({ root, runId: 'run-full-chain' });
+
+  assert.equal(lifecycle.lifecycle_id, 'lc-full-chain');
+  assert.equal(lifecycle.status, 'running');
+  assert.equal(lifecycle.package.package_id, 'full-lifecycle-flow');
+  assert.equal(lifecycle.package.published, true);
+  assert.equal(lifecycle.package.channel, 'latest');
+  assert.equal(lifecycle.instance.instance_id, lifecycleRecord.instance.instance_id);
+  assert.equal(lifecycle.run.run_id, 'run-full-chain');
+  assert.equal(lifecycleRecord.request, 'deliver full lifecycle');
+  assert.equal(latestLifecycle.lifecycle_id, 'lc-full-chain');
+  assert.equal(lifecycleRef.lifecycle_id, 'lc-full-chain');
+  assert.deepEqual(lifecycleEvents.map((event) => event.type), [
+    'lifecycle.started',
+    'lifecycle.package_compiled',
+    'lifecycle.package_published',
+    'lifecycle.instance_created',
+    'lifecycle.run_started'
+  ]);
+  assert.equal(eventChain.ok, true);
+  assert.equal(run.run_id, 'run-full-chain');
+  assert.equal(run.status, 'running');
+  assert.equal(existsSync(lifecycle.package.package_lock_path), true);
+  assert.equal(existsSync(lifecycle.package.registry_record_path), true);
+  assert.equal(existsSync(lifecycle.instance.instance_lock_path), true);
 });
 
 test('template instantiation resolves versioned parameters into package specs', async () => {

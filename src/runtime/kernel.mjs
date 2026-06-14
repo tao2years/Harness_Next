@@ -29,6 +29,7 @@ export async function initWorkspace({ root }) {
     'registry',
     'governance',
     'instances',
+    'lifecycle',
     'runs',
     'evo',
     'changes',
@@ -2524,6 +2525,220 @@ function normalizeRelativeWorkspacePath(root, candidatePath, label) {
 
 function stringOrDefault(value, fallback) {
   return typeof value === 'string' && value.trim() !== '' ? value : fallback;
+}
+
+async function appendLifecycleStep({ eventsPath, lifecycleId, actor, phase, result }) {
+  return appendEvent(eventsPath, {
+    lifecycle_id: lifecycleId,
+    type: `lifecycle.${phase}`,
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'agent' },
+    result
+  });
+}
+
+export async function startLifecycleRun({
+  root,
+  spec = null,
+  packageLockPath = null,
+  publish = true,
+  channel = 'latest',
+  source = 'lifecycle',
+  request = 'Harness lifecycle run',
+  runId = null,
+  lifecycleId = null,
+  environment = 'local',
+  actor = 'lifecycle',
+  approver = 'human',
+  instanceConfig = null
+}) {
+  await initWorkspace({ root });
+  const startedAt = new Date().toISOString();
+  const lifecycleSeed = {
+    request,
+    run_id: runId ?? null,
+    package_lock_path: packageLockPath ?? null,
+    spec_hash: spec ? sha256Hex(spec) : null,
+    started_at: startedAt
+  };
+  const safeLifecycleId = safeIdSegment(lifecycleId ?? `lc-${sha256Hex(lifecycleSeed).slice(0, 16)}`, 'lifecycle id');
+  const lifecycleDir = join(harnessPath(root), 'lifecycle', safeLifecycleId);
+  const eventsPath = join(lifecycleDir, 'events.jsonl');
+  await ensureDir(lifecycleDir);
+  await appendLifecycleStep({
+    eventsPath,
+    lifecycleId: safeLifecycleId,
+    actor,
+    phase: 'started',
+    result: { status: 'running', request, source }
+  });
+
+  let compiled = null;
+  let resolvedPackageLockPath = packageLockPath;
+  if (!resolvedPackageLockPath) {
+    compiled = await compilePackage({ root, spec: spec ?? defaultSpec() });
+    resolvedPackageLockPath = compiled.packageLockPath;
+    await appendLifecycleStep({
+      eventsPath,
+      lifecycleId: safeLifecycleId,
+      actor,
+      phase: 'package_compiled',
+      result: {
+        status: 'completed',
+        package_id: compiled.packageId,
+        version: compiled.version,
+        package_hash: compiled.packageHash,
+        package_lock_path: compiled.packageLockPath
+      }
+    });
+  } else {
+    const selectedLock = await readJsonFile(resolvedPackageLockPath);
+    await appendLifecycleStep({
+      eventsPath,
+      lifecycleId: safeLifecycleId,
+      actor,
+      phase: 'package_selected',
+      result: {
+        status: 'completed',
+        package_id: selectedLock.package_id,
+        version: selectedLock.version,
+        package_hash: selectedLock.package_hash,
+        package_lock_path: resolvedPackageLockPath
+      }
+    });
+  }
+
+  let published = null;
+  let instancePackageLockPath = resolvedPackageLockPath;
+  let registryRef = null;
+  if (publish) {
+    published = await publishPackage({
+      root,
+      packageLockPath: resolvedPackageLockPath,
+      channel,
+      source
+    });
+    instancePackageLockPath = published.package_lock_path;
+    registryRef = {
+      package_id: published.package_id,
+      version: published.version,
+      channel: published.channel,
+      package_hash: published.package_hash,
+      package_lock_path: published.package_lock_path
+    };
+    await appendLifecycleStep({
+      eventsPath,
+      lifecycleId: safeLifecycleId,
+      actor,
+      phase: 'package_published',
+      result: {
+        status: published.status,
+        package_id: published.package_id,
+        version: published.version,
+        channel: published.channel,
+        package_hash: published.package_hash,
+        package_lock_path: published.package_lock_path
+      }
+    });
+  }
+
+  const packageLock = await readJsonFile(instancePackageLockPath);
+  const instance = await createInstance({
+    root,
+    packageLockPath: instancePackageLockPath,
+    request,
+    environment,
+    actor,
+    approver,
+    instanceConfig,
+    registryRef,
+    sourceRef: {
+      kind: 'lifecycle_orchestrator',
+      lifecycle_id: safeLifecycleId,
+      package_lock_path: instancePackageLockPath,
+      source
+    }
+  });
+  await appendLifecycleStep({
+    eventsPath,
+    lifecycleId: safeLifecycleId,
+    actor,
+    phase: 'instance_created',
+    result: {
+      status: 'completed',
+      instance_id: instance.instanceId,
+      instance_hash: instance.instanceHash,
+      instance_lock_path: instance.instanceLockPath
+    }
+  });
+
+  const run = await startRun({
+    root,
+    runId: runId ?? `run-${safeLifecycleId}`,
+    request,
+    packageLockPath: instancePackageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  await appendLifecycleStep({
+    eventsPath,
+    lifecycleId: safeLifecycleId,
+    actor,
+    phase: 'run_started',
+    result: {
+      status: 'running',
+      run_id: run.runId,
+      run_dir: run.runDir
+    }
+  });
+
+  const lifecycle = {
+    schema_version: 1,
+    lifecycle_id: safeLifecycleId,
+    status: 'running',
+    request,
+    source,
+    actor,
+    started_at: startedAt,
+    updated_at: new Date().toISOString(),
+    package: {
+      package_id: packageLock.package_id,
+      version: packageLock.version,
+      package_hash: packageLock.package_hash,
+      package_lock_path: instancePackageLockPath,
+      source_package_lock_path: resolvedPackageLockPath,
+      registry_record_path: published?.registry_record_path ?? null,
+      channel: published?.channel ?? null,
+      published: Boolean(published)
+    },
+    instance: {
+      instance_id: instance.instanceId,
+      instance_hash: instance.instanceHash,
+      instance_lock_path: instance.instanceLockPath
+    },
+    run: {
+      run_id: run.runId,
+      run_dir: run.runDir,
+      status: 'running'
+    },
+    events_path: eventsPath
+  };
+  await writeJsonFile(join(lifecycleDir, 'lifecycle.json'), lifecycle);
+  await writeJsonFile(join(lifecycleDir, 'latest.json'), lifecycle);
+  await writeJsonFile(join(harnessPath(root), 'lifecycle', 'latest.json'), {
+    schema_version: 1,
+    lifecycle_id: safeLifecycleId,
+    lifecycle_path: join(lifecycleDir, 'lifecycle.json'),
+    status: lifecycle.status,
+    run_id: run.runId,
+    updated_at: lifecycle.updated_at
+  });
+  await writeJsonFile(join(run.runDir, 'lifecycle_ref.json'), {
+    schema_version: 1,
+    lifecycle_id: safeLifecycleId,
+    lifecycle_path: join(lifecycleDir, 'lifecycle.json'),
+    events_path: eventsPath
+  });
+
+  return lifecycle;
 }
 
 export async function startRun({

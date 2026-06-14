@@ -176,6 +176,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="template-publish-form"/);
     assert.match(app, /id="template-govern-form"/);
     assert.match(app, /id="templates"/);
+    assert.match(app, /Lifecycle Orchestrator/);
+    assert.match(app, /id="lifecycle-start-form"/);
+    assert.match(app, /id="lifecycles"/);
     assert.match(app, /id="instance-wizard-form"/);
     assert.match(app, /name="parameters_json"/);
     assert.match(app, /name="parameter_schema_json"/);
@@ -187,6 +190,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/templates\/promote/);
     assert.match(appScript, /api\/templates\/rollback/);
     assert.match(appScript, /api\/templates\/deprecate/);
+    assert.match(appScript, /api\/lifecycle\/start/);
+    assert.match(appScript, /renderLifecycles/);
     assert.match(appScript, /parseJsonObjectTextarea/);
     assert.match(appScript, /Template v/);
     assert.match(appScript, /renderTemplateChannels/);
@@ -296,6 +301,92 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.deepEqual(snapshot.changes, []);
     assert.deepEqual(snapshot.evolution.candidates, []);
     assert.deepEqual(snapshot.traces, []);
+    assert.deepEqual(snapshot.lifecycles, []);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench lifecycle orchestrator starts package instance and run facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-lifecycle-'));
+  await mkdir(join(root, 'src'), { recursive: true });
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const spec = {
+      package_id: 'workbench-lifecycle-api',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          title: 'Implementation',
+          gates: ['tests'],
+          capabilities: ['bash_command']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'tests',
+          required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'bash_command',
+          adapter_id: 'codeagentcli',
+          operation: 'execute',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    };
+    const response = await fetch(`http://127.0.0.1:${port}/api/lifecycle/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        lifecycle_id: 'lc-workbench-api',
+        run_id: 'run-workbench-api',
+        request: 'workbench starts full lifecycle',
+        actor: 'workbench-test',
+        spec_json: JSON.stringify(spec),
+        instance_config_json: JSON.stringify({
+          repo_set: [{ repo_id: 'primary', root: '.', branch: 'main', role: 'primary' }],
+          target_paths: ['src'],
+          permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+          adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local', operations: ['execute'] }],
+          secret_profile: { profile_id: 'none', required: false },
+          delivery_settings: { mode: 'manual', auto_advance: false }
+        })
+      })
+    });
+    const lifecycle = await response.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(response.status, 201);
+    assert.equal(lifecycle.lifecycle_id, 'lc-workbench-api');
+    assert.equal(lifecycle.package.package_id, 'workbench-lifecycle-api');
+    assert.equal(lifecycle.package.published, true);
+    assert.equal(lifecycle.instance.instance_id, snapshot.instances[0].instance_id);
+    assert.equal(lifecycle.run.run_id, 'run-workbench-api');
+    assert.equal(snapshot.lifecycles[0].lifecycle_id, 'lc-workbench-api');
+    assert.equal(snapshot.lifecycles[0].event_log.status, 'valid');
+    assert.equal(snapshot.lifecycles[0].event_log.event_count, 5);
+    assert.equal(snapshot.packages[0].package_id, 'workbench-lifecycle-api');
+    assert.equal(snapshot.instances[0].registry_ref.version ?? snapshot.instances[0].registry_ref.resolved_version, '1.0.0');
+    assert.equal(snapshot.instances[0].target_paths[0], 'src');
+    assert.equal(snapshot.runs[0].run_id, 'run-workbench-api');
+    assert.equal(snapshot.runs[0].status, 'running');
   } finally {
     await close(server);
   }

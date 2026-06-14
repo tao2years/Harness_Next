@@ -1,5 +1,32 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Lifecycle Orchestrator 成品链路入口
+
+更新时间：2026-06-15 07:35:00 +08:00
+
+本轮关闭完整产品主链路只能由人工串联的问题：Spec -> Package -> Registry -> Instance -> Run 已经有统一 Runtime 入口、CLI 入口、Workbench API、Workbench 页面和 `.harness/lifecycle/` 事实目录。Lifecycle record 与 event chain 可以反查 package、registry record、instance、run，并可从 run 目录反查 lifecycle。
+
+已完成：
+
+- Runtime 新增 `startLifecycleRun()`。
+- `.harness/lifecycle/` 成为一等运行目录。
+- Lifecycle event chain 覆盖 started、package compiled、package published、instance created、run started。
+- Lifecycle record 记录 package lock、registry record、instance lock、run dir。
+- Run 目录写入 `lifecycle_ref.json`。
+- CLI 新增 `lifecycle start`。
+- Workbench 新增 `POST /api/lifecycle/start`。
+- Workbench 页面新增 `Lifecycle Orchestrator` 面板。
+- Workbench snapshot 新增 `lifecycles`。
+
+剩余缺口更新：
+
+- Lifecycle Orchestrator 已经能启动完整主链路。
+- Lifecycle detail drilldown 仍需把 Evidence、Trace、Recovery、Evolution 后续状态统一汇总。
+- Lifecycle resume / recover 仍需支持从 last completed phase 恢复。
+- 外部项目 dogfood 仍需用真实 `codeagentcli --plugin-dir` 执行端到端链路。
+- formalized template improvement 仍需进入模板版本与发布链路。
+- formalized governance provenance 仍需增强，对 candidate / review / draft / apply record / target hash drift 做强审计。
+
 ## 最新更新：正式化 Evolution 治理运行时接入
 
 更新时间：2026-06-15 06:50:09 +08:00

@@ -44,6 +44,7 @@ import {
   recoverRun,
   reviewEvolutionCandidate,
   reviewEvolutionDraft,
+  startLifecycleRun,
   startRun,
   instantiateTemplate,
   resolveTemplate,
@@ -91,6 +92,32 @@ export function createWorkbenchServer({ root }) {
           return;
         }
         sendJson(response, 200, await buildWorkbenchSnapshot({ root }));
+        return;
+      }
+      if (url.pathname === '/api/lifecycle/start') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const spec = body.package_lock_path
+          ? null
+          : parseOptionalJsonField(body.spec, body.spec_json, null) ?? parsePackageSpec(body);
+        sendJson(response, 201, await startLifecycleRun({
+          root,
+          spec,
+          packageLockPath: body.package_lock_path ?? null,
+          publish: String(body.publish ?? 'true') !== 'false',
+          channel: body.channel ?? 'latest',
+          source: body.source ?? 'workbench_lifecycle',
+          request: body.request ?? 'Workbench lifecycle run',
+          runId: body.run_id || null,
+          lifecycleId: body.lifecycle_id || null,
+          environment: body.environment ?? 'local',
+          actor: body.actor ?? 'workbench',
+          approver: body.approver ?? 'human',
+          instanceConfig: parseInstanceWizardConfig(body)
+        }));
         return;
       }
       if (url.pathname === '/api/packages/publish') {
@@ -1133,6 +1160,55 @@ tests|command_result|npm test</textarea></label>
           <button class="primary-button" type="submit">提交文件</button>
           <p id="file-evidence-status" class="muted full" role="status"></p>
         </form>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Lifecycle Orchestrator</h2></div>
+        <form id="lifecycle-start-form" class="form-grid compact">
+          <label>Lifecycle ID<input name="lifecycle_id" value="lc-workbench-flow" autocomplete="off"></label>
+          <label>Run ID<input name="run_id" value="run-workbench-flow" autocomplete="off"></label>
+          <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
+          <label>Actor<input name="actor" value="workbench" autocomplete="off"></label>
+          <label class="full">Request<input name="request" value="Workbench lifecycle run" autocomplete="off" required></label>
+          <label class="full">Spec JSON<textarea name="spec_json" rows="8" spellcheck="false" required>{
+  "package_id": "workbench-lifecycle-flow",
+  "version": "1.0.0",
+  "entry_stage": "implementation",
+  "stages": [
+    {
+      "stage_id": "implementation",
+      "title": "Implementation",
+      "gates": [
+        "tests"
+      ],
+      "capabilities": [
+        "bash_command"
+      ]
+    }
+  ],
+  "gates": [
+    {
+      "gate_id": "tests",
+      "required_evidence": [
+        {
+          "kind": "command_result",
+          "subject": "npm test"
+        }
+      ]
+    }
+  ],
+  "capability_bindings": [
+    {
+      "capability_id": "bash_command",
+      "adapter_id": "codeagentcli",
+      "operation": "execute",
+      "enforceability": "enforced"
+    }
+  ]
+}</textarea></label>
+          <button class="primary-button" type="submit">启动 Lifecycle</button>
+          <p id="lifecycle-start-status" class="muted full" role="status"></p>
+        </form>
+        <div id="lifecycles" class="stack"></div>
       </div>
       <div class="panel">
         <div class="panel-title"><h2>Package 注册表</h2></div>
@@ -2416,6 +2492,7 @@ function render(snapshot) {
   renderTemplates(snapshot.templates ?? []);
   renderChanges(snapshot.changes ?? []);
   renderAdapters(snapshot.adapters ?? []);
+  renderLifecycles(snapshot.lifecycles ?? []);
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderGovernanceAudit(snapshot.governance?.audit ?? null);
@@ -2535,6 +2612,26 @@ function renderContractPreview(preview) {
     ? '<div class="muted">PackageLock Diff：' + escapeHtml(diff.status) + ' · changed ' + escapeHtml((diff.changed_sections ?? []).length) + '</div><div>' + changedSections + '</div>'
     : '';
   target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(preview.package_id) + '@' + escapeHtml(preview.version) + '</div><div class="muted">' + escapeHtml(preview.package_hash) + '</div></div><span class="badge published">已编译</span></div><div class="muted">入口：' + escapeHtml(runtime.entry_stage ?? 'none') + ' · Stage ' + escapeHtml((runtime.stages ?? []).length) + ' · Transition ' + escapeHtml((runtime.transitions ?? []).length) + '</div><div class="muted">Gate ' + escapeHtml((evidence.gates ?? []).length) + ' · Capability ' + escapeHtml(Object.keys(capabilities).length) + ' · Policy ' + escapeHtml((policy.rules ?? []).length) + '</div>' + diffLine + '</article>';
+}
+
+function renderLifecycles(lifecycles) {
+  const target = document.getElementById('lifecycles');
+  if (!target) {
+    return;
+  }
+  if ((lifecycles ?? []).length === 0) {
+    target.innerHTML = '<div class="empty">暂无 Lifecycle 记录</div>';
+    return;
+  }
+  target.innerHTML = lifecycles.map((lifecycle) => {
+    const pkg = lifecycle.package
+      ? lifecycle.package.package_id + '@' + lifecycle.package.version
+      : 'no package';
+    const phases = (lifecycle.phases ?? []).map((phase) => {
+      return '<div class="muted">seq ' + escapeHtml(phase.seq) + ' - ' + escapeHtml(phase.type) + ' - ' + escapeHtml(phase.status ?? 'unknown') + '</div>';
+    }).join('');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(lifecycle.lifecycle_id) + '</div><div class="muted">' + escapeHtml(pkg) + ' - run ' + escapeHtml(lifecycle.run?.run_id ?? 'none') + '</div></div><span class="badge ' + className(lifecycle.status) + '">' + escapeHtml(lifecycle.status) + '</span></div><div class="muted">' + escapeHtml(lifecycle.request ?? '') + '</div><div class="muted">instance ' + escapeHtml(lifecycle.instance?.instance_id ?? 'none') + ' - events ' + escapeHtml(lifecycle.event_log?.event_count ?? 0) + ' - log ' + escapeHtml(lifecycle.event_log?.status ?? 'unknown') + '</div><div class="transition-list">' + phases + '</div></article>';
+  }).join('');
 }
 
 function renderPackages(packages) {
@@ -3582,6 +3679,32 @@ document.getElementById('template-govern-form').addEventListener('submit', async
     return;
   }
   status.textContent = result.status + ' ' + result.template_id + '@' + (result.template_version || payload.template_version);
+  await load();
+});
+document.getElementById('lifecycle-start-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('lifecycle-start-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    lifecycle_id: data.get('lifecycle_id') || null,
+    run_id: data.get('run_id') || null,
+    channel: data.get('channel') || 'latest',
+    actor: data.get('actor') || 'workbench',
+    request: data.get('request') || 'Workbench lifecycle run',
+    spec_json: data.get('spec_json') || ''
+  };
+  status.textContent = 'Lifecycle 启动中';
+  const response = await fetch('/api/lifecycle/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Lifecycle 启动失败';
+    return;
+  }
+  status.textContent = '已启动 ' + result.lifecycle_id + ' / ' + result.run.run_id;
   await load();
 });
 document.getElementById('change-form').addEventListener('submit', async (event) => {

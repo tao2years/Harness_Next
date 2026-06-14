@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
+   Lifecycle Orchestrator 成品主链路入口、Runtime / CLI / Workbench API、`.harness/lifecycle/` 事实目录和验证记录。
 2. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`
    Formalized Evolution governance 纳入 Governance Audit coverage、Workbench Trace Graph 和 Runtime policy decision。
 2. `docs/trace/2026-06-15-evolution-draft-formalization.md`

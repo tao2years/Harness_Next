@@ -18,6 +18,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const runs = await readRuns(harnessRoot, evidence, traces);
   const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
+  const lifecycles = await readLifecycles(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
   const governance = await readGovernanceAudit(harnessRoot, instances, runs, evidence);
   const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces, governance.audit);
@@ -41,6 +42,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     traces,
     trace_graphs: traceGraphs,
     recovery,
+    lifecycles,
     evolution,
     governance,
     latest_run: latestRun
@@ -1538,6 +1540,53 @@ function summarizeEvolutionReview(review) {
     reason: review.reason,
     reviewed_at: review.reviewed_at
   };
+}
+
+async function readLifecycles(harnessRoot) {
+  const lifecycleRoot = join(harnessRoot, 'lifecycle');
+  const ids = (await listDirNames(lifecycleRoot)).filter((id) => id !== 'archive');
+  const records = [];
+  for (const id of ids) {
+    const lifecyclePath = join(lifecycleRoot, id, 'lifecycle.json');
+    const record = await readJsonFile(lifecyclePath, null);
+    if (!record) {
+      continue;
+    }
+    const eventsPath = join(lifecycleRoot, id, 'events.jsonl');
+    const events = await readEvents(eventsPath);
+    const validation = events.length > 0
+      ? await validateEventChain(eventsPath)
+      : { ok: true, failures: [] };
+    records.push({
+      lifecycle_id: record.lifecycle_id ?? id,
+      status: record.status ?? 'unknown',
+      request: record.request ?? '',
+      source: record.source ?? null,
+      actor: record.actor ?? null,
+      started_at: record.started_at ?? null,
+      updated_at: record.updated_at ?? null,
+      package: record.package ?? null,
+      instance: record.instance ?? null,
+      run: record.run ?? null,
+      lifecycle_path: lifecyclePath,
+      event_log: {
+        path: eventsPath,
+        status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+        event_count: events.length,
+        head_event_hash: events.at(-1)?.event_hash ?? null,
+        failure_count: validation.failures.length,
+        failures: validation.failures
+      },
+      phases: events.map((event) => ({
+        seq: event.seq,
+        type: event.type,
+        status: event.result?.status ?? null,
+        event_hash: event.event_hash,
+        timestamp: event.timestamp
+      }))
+    });
+  }
+  return records.sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')));
 }
 
 function summarizeEvolutionPromotion(promotion) {

@@ -1,5 +1,30 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Lifecycle Orchestrator 成品链路入口
+
+更新时间：2026-06-15
+
+Lifecycle Orchestrator 已经成为成品系统主链路的一等入口：
+
+- Runtime 入口为 `startLifecycleRun()`。
+- CLI 入口为 `lifecycle start`。
+- Workbench API 为 `POST /api/lifecycle/start`。
+- Workbench 页面有 `Lifecycle Orchestrator` 面板。
+- Lifecycle 目录为 `.harness/lifecycle/`。
+- 单次生命周期记录为 `.harness/lifecycle/{lifecycle_id}/lifecycle.json`。
+- 单次生命周期事件链为 `.harness/lifecycle/{lifecycle_id}/events.jsonl`。
+- 最新生命周期指针为 `.harness/lifecycle/latest.json`。
+- Run 反向引用为 `.harness/runs/{run_id}/lifecycle_ref.json`。
+- 事件链包括 `lifecycle.started`、`lifecycle.package_compiled`、`lifecycle.package_published`、`lifecycle.instance_created`、`lifecycle.run_started`。
+- 本机真实宿主命令继续使用 `codeagentcli`，不要再写 `cac`。
+
+当前仍待深化：
+
+- Lifecycle detail drilldown。
+- Lifecycle resume / recover。
+- Lifecycle 与 Evidence / Recovery / Trace / Evolution 的汇总视图。
+- 外部项目真实 dogfood。
+
 ## 最新记忆：正式化 Evolution 治理运行时接入
 
 更新时间：2026-06-15

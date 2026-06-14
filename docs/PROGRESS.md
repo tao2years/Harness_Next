@@ -1,5 +1,56 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Lifecycle Orchestrator 成品链路入口
+
+更新时间：2026-06-15 07:35:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 Spec -> Package -> Registry -> Instance -> Run 从需要手工串联的离散入口提升为统一 Lifecycle Orchestrator，让成品系统主链路有一个可启动、可追踪、可审计、可在 Workbench 查看的一等入口。
+
+已完成：
+
+- Runtime 新增 `startLifecycleRun()`。
+- 初始化 `.harness/lifecycle/` 目录。
+- 支持从 package spec 编译 package，也支持复用已有 `package.lock.json`。
+- 默认发布 package 到 registry，并把 registry record path 写入 lifecycle record。
+- 自动创建 InstanceLock。
+- 自动启动 Run。
+- 写入 `.harness/lifecycle/{lifecycle_id}/lifecycle.json`。
+- 写入 `.harness/lifecycle/{lifecycle_id}/events.jsonl`。
+- 写入 `.harness/lifecycle/latest.json`。
+- 写入 `.harness/runs/{run_id}/lifecycle_ref.json`。
+- Lifecycle events 使用 append-only event chain，Workbench snapshot 会校验链状态。
+- CLI 新增 `lifecycle start`。
+- CLI 支持 `--lifecycle-id`、`--spec-file`、`--package-lock`、`--publish`、`--no-publish`。
+- Workbench 新增 `POST /api/lifecycle/start`。
+- Workbench 新增 `Lifecycle Orchestrator` 面板。
+- Workbench snapshot 新增 `lifecycles` 列表和事件链摘要。
+- 测试覆盖 runtime、Workbench API / app shell、codeagentcli CLI 参数解析。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-lifecycle-orchestrator.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check scripts/harness-next.mjs
+node --test test/kernel.test.mjs --test-name-pattern "lifecycle orchestrator"
+node --test test/workbench.test.mjs --test-name-pattern "lifecycle orchestrator|app shell"
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+```
+
+下一步优先级：
+
+1. Lifecycle detail drilldown：把 lifecycle 与 evidence、recovery、trace、evolution 后续状态汇总成单一细节页。
+2. Lifecycle resume / recover：支持从 last completed phase 恢复启动链路。
+3. 真实外部项目 dogfood：使用 `codeagentcli --plugin-dir` 在 MOCO 或测试项目上执行端到端链路。
+
 ## 最新增量：正式化 Evolution 治理运行时接入
 
 更新时间：2026-06-15 06:50:09 +08:00

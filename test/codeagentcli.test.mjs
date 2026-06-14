@@ -150,6 +150,39 @@ test('parseCliArgs dispatches supported harness commands', () => {
     source: 'workbench'
   });
   assert.deepEqual(parseCliArgs([
+    'lifecycle',
+    'start',
+    '--root',
+    'D:/repo',
+    '--lifecycle-id',
+    'lc-ship',
+    '--run-id',
+    'run-ship',
+    '--spec-file',
+    'D:/repo/harness-package.json',
+    '--channel',
+    'latest',
+    '--source',
+    'codeagentcli',
+    '--request',
+    'ship full lifecycle',
+    '--actor',
+    'architect',
+    '--no-publish'
+  ]), {
+    command: 'lifecycle',
+    subcommand: 'start',
+    root: 'D:/repo',
+    lifecycleId: 'lc-ship',
+    runId: 'run-ship',
+    specFile: 'D:/repo/harness-package.json',
+    channel: 'latest',
+    source: 'codeagentcli',
+    request: 'ship full lifecycle',
+    actor: 'architect',
+    publish: false
+  });
+  assert.deepEqual(parseCliArgs([
     'package',
     'pin',
     '--root',

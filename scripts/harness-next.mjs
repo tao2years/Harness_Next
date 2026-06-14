@@ -34,6 +34,7 @@ import {
   generateGovernanceAuditReport,
   createInstance,
   createInstanceWizard,
+  startLifecycleRun,
   startRun,
   statusRun,
   validateRunById,
@@ -69,7 +70,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit', 'trust', 'template'].includes(command)) {
+  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit', 'trust', 'template', 'lifecycle'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -86,6 +87,9 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--run-id') {
       parsed.runId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--lifecycle-id') {
+      parsed.lifecycleId = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--report-id') {
       parsed.reportId = requireOptionValue(args, index, token);
@@ -204,6 +208,10 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--allow-deprecated') {
       parsed.allowDeprecated = true;
+    } else if (token === '--publish') {
+      parsed.publish = true;
+    } else if (token === '--no-publish') {
+      parsed.publish = false;
     } else if (token === '--instance-lock') {
       parsed.instanceLockPath = requireOptionValue(args, index, token);
       index += 1;
@@ -379,6 +387,28 @@ export async function runCli(argv = process.argv.slice(2)) {
       changeId: args.changeId ?? null,
       packageLockPath: args.packageLockPath ?? null,
       request: args.request ?? null,
+      environment: args.environment ?? 'local',
+      actor: args.actor ?? 'cli',
+      approver: args.approver ?? 'human',
+      instanceConfig: await readInstanceConfig(args)
+    });
+  }
+  if (command === 'lifecycle' && args.subcommand === 'start') {
+    const spec = args.packageLockPath
+      ? null
+      : args.specFile
+        ? JSON.parse(stripByteOrderMark(await readFile(args.specFile, 'utf8')))
+        : undefined;
+    return startLifecycleRun({
+      root: args.root,
+      spec,
+      packageLockPath: args.packageLockPath ?? null,
+      publish: args.publish ?? true,
+      channel: args.channel ?? 'latest',
+      source: args.source ?? 'cli_lifecycle',
+      request: args.request ?? 'Harness lifecycle run',
+      runId: args.runId ?? null,
+      lifecycleId: args.lifecycleId ?? null,
       environment: args.environment ?? 'local',
       actor: args.actor ?? 'cli',
       approver: args.approver ?? 'human',
