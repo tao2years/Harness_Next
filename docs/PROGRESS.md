@@ -1,5 +1,53 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Receipt 在线重验与透明日志 Inclusion Proof
+
+更新时间：2026-06-15 05:32:38 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 registry / governance report 远端 anchor receipt 从本地审计复核推进到在线重新取回、重新验签、校验透明日志 inclusion proof，并把事实写入治理账本、Governance Audit 和 Workbench 控制平面。
+
+已完成：
+
+- Runtime 新增 `verifyRemoteAnchorReceipt()`。
+- CLI 新增 `audit verify-receipt`。
+- 支持 `registry_audit_log` 与 `governance_audit_report` anchor kind。
+- 支持通过 `latest` 或显式 anchor id 选择本地 anchor。
+- Runtime 会用本地 anchor 的 `remote_receipt` 构造 provider 查询参数。
+- Runtime 会比对 provider 返回 receipt 与本地 receipt 的 id、anchor、hash 与 signature 摘要。
+- Runtime 复用 provider trust 验签链路重新验证在线 receipt。
+- Runtime 新增透明日志 inclusion proof 校验。
+- 新增 `.harness/governance/anchor-receipt-verifications.jsonl`。
+- Governance Audit Report 新增 `anchor_receipt_verifications`。
+- Governance Audit coverage 新增在线重验与 inclusion proof 计数。
+- 在线重验失败会生成 `anchor_receipt_online_verification_failed` finding。
+- verification ledger hash chain 损坏会生成 `anchor_receipt_verification_log_invalid` critical finding。
+- Workbench 新增 `POST /api/audit/receipt/verify`。
+- Workbench Governance Audit 视图新增 `Receipt Online Verification` 卡片和在线重验表单。
+- verification event 只保存 endpoint origin、path、hash，不持久化完整 URL、query token 或 provider 原始响应。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-receipt-online-verification.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/package-registry.test.mjs --test-name-pattern "online verify|inclusion proof"
+node --test test/workbench.test.mjs --test-name-pattern "app shell|governance audit"
+npm test
+```
+
+下一步优先级：
+1. Trace 图谱接入 receipt online verification、provider trust、X.509、pin policy 和 refresh recovery 事实节点。
+2. Evolution 从连续 receipt verification failure、provider trust failure 和 inclusion proof failure 中生成治理候选。
+3. Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新增量：Provider X.509 Certificate Chain
 
 更新时间：2026-06-15 02:43:00 +08:00

@@ -235,6 +235,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/trust\/jwks-refresh-recovery/);
     assert.match(appScript, /Provider Key Status/);
     assert.match(appScript, /Provider X\.509 Verification/);
+    assert.match(appScript, /Receipt Online Verification/);
+    assert.match(appScript, /api\/audit\/receipt\/verify/);
+    assert.match(appScript, /receipt-online-verification-form/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
     assert.match(appScript, /renderContextDetail/);
@@ -263,9 +266,11 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(snapshot.governance.audit.provider_key_refresh_recoveries.recovery_count, 0);
     assert.equal(snapshot.governance.audit.provider_key_statuses.status_change_count, 0);
     assert.equal(snapshot.governance.audit.provider_x509_verifications.verification_count, 0);
+    assert.equal(snapshot.governance.audit.anchor_receipt_verifications.verification_count, 0);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_count, 0);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_key_status_change_count, 0);
     assert.equal(snapshot.governance.audit.coverage.anchor_provider_x509_verification_count, 0);
+    assert.equal(snapshot.governance.audit.coverage.anchor_receipt_online_verification_count, 0);
     assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.coverage.package_policy_count, 1);
     assert.deepEqual(snapshot.contexts, []);

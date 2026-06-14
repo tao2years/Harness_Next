@@ -1,5 +1,35 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Receipt 在线重验与透明日志 Inclusion Proof
+
+更新时间：2026-06-15
+
+Receipt 在线重验已经进入 Runtime / CLI / Governance Audit / Workbench 闭环：
+
+- Runtime 入口为 `verifyRemoteAnchorReceipt()`。
+- CLI 入口为 `audit verify-receipt`。
+- Workbench API 为 `POST /api/audit/receipt/verify`。
+- Workbench Governance Audit 视图新增 `Receipt Online Verification`。
+- 支持 `registry_audit_log` 与 `governance_audit_report`。
+- 支持 `latest` 与显式 anchor id。
+- 本地 anchor 中必须已有 `remote_receipt`。
+- Runtime 会向 provider 查询 receipt，并自动带上 `receipt_id`、`anchor_id`、`anchor_hash`。
+- Runtime 会比对在线 receipt 与本地 receipt 的核心字段和 signature 摘要。
+- Runtime 会复用 provider trust 验签链路重新验证在线 receipt。
+- Runtime 会校验透明日志 inclusion proof。
+- verification event 写入 `.harness/governance/anchor-receipt-verifications.jsonl`。
+- Governance Audit Report 暴露 `anchor_receipt_verifications`。
+- Governance Audit coverage 暴露 online verification 与 inclusion proof 计数。
+- 在线重验失败进入 `anchor_receipt_online_verification_failed` finding。
+- verification ledger 损坏进入 `anchor_receipt_verification_log_invalid` critical finding。
+- verification event 不保存完整 verification URL、query token 或 provider 原始响应。
+
+当前仍待深化：
+
+- Trace 图谱接入 receipt online verification、provider trust、X.509、pin policy 和 refresh recovery。
+- Evolution 从连续 receipt verification failure、provider trust failure 和 inclusion proof failure 中生成治理候选。
+- Provider identity 扩展到远端 Git、CI 和长会话 MCP provider。
+
 ## 最新记忆：Provider X.509 Certificate Chain
 
 更新时间：2026-06-15

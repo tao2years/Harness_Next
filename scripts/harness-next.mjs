@@ -30,6 +30,7 @@ import {
   installPackage,
   anchorRegistryAuditLog,
   anchorGovernanceAuditReport,
+  verifyRemoteAnchorReceipt,
   generateGovernanceAuditReport,
   createInstance,
   createInstanceWizard,
@@ -88,6 +89,12 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--report-id') {
       parsed.reportId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--anchor-id') {
+      parsed.anchorId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--anchor-kind') {
+      parsed.anchorKind = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--adapter-id') {
       parsed.adapterId = requireOptionValue(args, index, token);
@@ -703,6 +710,15 @@ export async function runCli(argv = process.argv.slice(2)) {
       provider: args.provider ?? 'local_append_only',
       providerUrl: args.providerUrl ?? null,
       subject: args.subject ?? 'governance.audit_report',
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'audit' && args.subcommand === 'verify-receipt') {
+    return verifyRemoteAnchorReceipt({
+      root: args.root,
+      anchorKind: args.anchorKind ?? 'registry_audit_log',
+      anchorId: args.anchorId ?? 'latest',
+      providerUrl: args.providerUrl,
       actor: args.actor ?? 'cli'
     });
   }

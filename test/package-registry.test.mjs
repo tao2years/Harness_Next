@@ -34,6 +34,17 @@ AG9+b8v6HVBfKhuUPid8YQS1Xyibam/l0X5hHxzcbyBOoyEwHzAdBgNVHQ4EFgQU
 wOIwYod5MQOXum9cCAlHXddiDAUo/R9EI5X5JysRjjwr2HRsyZ3fGYz3zuAOAg==
 -----END CERTIFICATE-----`;
 
+function singleReceiptInclusionProof(receipt) {
+  const leafHash = sha256Hex({ receipt_hash: receipt.receipt_hash });
+  return {
+    tree_size: 1,
+    leaf_index: receipt.log_index ?? 0,
+    leaf_hash: leafHash,
+    root_hash: leafHash,
+    audit_path: []
+  };
+}
+
 test('package registry publishes a package version and resolves latest deterministically', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-'));
   const compiled = await compilePackage({
@@ -1079,6 +1090,268 @@ test('package registry audit anchors can publish remote append-only receipts', a
     const failedReport = JSON.parse(await readFile(failedAuditReport.report_path, 'utf8'));
     assert.equal(failedAuditReport.coverage.registry_anchor_receipt_failed_count, 1);
     assert.equal(failedReport.findings.some((finding) => finding.reason === 'registry_anchor_receipt_invalid'), true);
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
+test('package registry audit can online verify remote receipts with inclusion proofs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-receipt-online-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-receipt-online',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const requests = [];
+  const receipts = new Map();
+  let port = null;
+  const remote = createServer(async (request, response) => {
+    if (request.method === 'GET') {
+      const url = new URL(request.url, `http://127.0.0.1:${port}`);
+      const receipt = receipts.get(url.searchParams.get('receipt_id'));
+      if (!receipt) {
+        response.writeHead(404, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'not found' }));
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        receipt,
+        inclusion_proof: singleReceiptInclusionProof(receipt)
+      }));
+      return;
+    }
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    const responseBody = {
+      receipt_id: `online-registry-${requests.length}`,
+      anchor_hash: payload.anchor_hash,
+      log_index: requests.length - 1,
+      committed_at: '2026-06-14T12:10:00.000Z'
+    };
+    const responseHashBody = { ...responseBody };
+    const endpointOrigin = `http://127.0.0.1:${port}`;
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: endpointOrigin,
+      endpoint_hash: sha256Hex({
+        protocol: 'http:',
+        host: `127.0.0.1:${port}`,
+        pathname: '/anchors'
+      }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: responseBody.log_index,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseHashBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signature = {
+      status: 'signed',
+      algorithm: 'sha256-remote-receipt',
+      signer: 'remote-anchor-provider',
+      payload_hash: receiptHash,
+      signature_hash: sha256Hex({ algorithm: 'sha256-remote-receipt', payload_hash: receiptHash, signer: 'remote-anchor-provider' }),
+      signed_at: responseBody.committed_at
+    };
+    receipts.set(responseBody.receipt_id, {
+      ...receiptBody,
+      receipt_hash: receiptHash,
+      signature
+    });
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      ...responseBody,
+      receipt_hash: receiptHash,
+      signature
+    }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'package',
+      'install',
+      '--root',
+      root,
+      '--package-id',
+      'registry-receipt-online',
+      '--version',
+      'latest',
+      '--request',
+      'install remote audited package'
+    ]);
+    const anchored = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors?token=publish-secret`,
+      '--subject',
+      'organization.registry',
+      '--actor',
+      'release-bot'
+    ]);
+    const verified = await runCli([
+      'audit',
+      'verify-receipt',
+      '--root',
+      root,
+      '--anchor-kind',
+      'registry_audit_log',
+      '--anchor-id',
+      anchored.anchor_id,
+      '--provider-url',
+      `http://127.0.0.1:${port}/receipts?token=verify-secret`,
+      '--actor',
+      'auditor'
+    ]);
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'online-receipt-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+    const ledgerText = await readFile(join(root, '.harness', 'governance', 'anchor-receipt-verifications.jsonl'), 'utf8');
+
+    assert.equal(verified.status, 'verified');
+    assert.equal(verified.inclusion_proof.status, 'verified');
+    assert.equal(auditReport.coverage.anchor_receipt_online_verification_count, 1);
+    assert.equal(auditReport.coverage.anchor_receipt_online_verified_count, 1);
+    assert.equal(auditReport.coverage.anchor_receipt_inclusion_verified_count, 1);
+    assert.equal(auditReport.coverage.anchor_receipt_online_failed_count, 0);
+    assert.equal(report.anchor_receipt_verifications.verifications[0].endpoint.endpoint_path, '/receipts');
+    assert.equal(ledgerText.includes('publish-secret'), false);
+    assert.equal(ledgerText.includes('verify-secret'), false);
+    assert.equal(report.findings.some((finding) => finding.reason === 'anchor_receipt_online_verification_failed'), false);
+  } finally {
+    await closeHttp(remote);
+  }
+});
+
+test('package registry audit reports online receipt inclusion proof failures', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-package-registry-receipt-online-fail-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'registry-receipt-online-fail',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const receipts = new Map();
+  let port = null;
+  const remote = createServer(async (request, response) => {
+    if (request.method === 'GET') {
+      const url = new URL(request.url, `http://127.0.0.1:${port}`);
+      const receipt = receipts.get(url.searchParams.get('receipt_id'));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        receipt,
+        inclusion_proof: {
+          ...singleReceiptInclusionProof(receipt),
+          root_hash: '0'.repeat(64)
+        }
+      }));
+      return;
+    }
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk;
+    }
+    const payload = JSON.parse(body);
+    const responseBody = {
+      receipt_id: 'online-registry-failed',
+      anchor_hash: payload.anchor_hash,
+      log_index: 0,
+      committed_at: '2026-06-14T12:11:00.000Z'
+    };
+    const receiptBody = {
+      schema_version: 1,
+      provider_kind: 'remote_append_only_http',
+      endpoint_origin: `http://127.0.0.1:${port}`,
+      endpoint_hash: sha256Hex({ protocol: 'http:', host: `127.0.0.1:${port}`, pathname: '/anchors' }),
+      http_status: 200,
+      receipt_id: responseBody.receipt_id,
+      log_index: 0,
+      anchor_id: payload.anchor_id,
+      anchor_hash: payload.anchor_hash,
+      committed_at: responseBody.committed_at,
+      published_at: payload.published_at,
+      response_hash: sha256Hex(responseBody)
+    };
+    const receiptHash = sha256Hex(receiptBody);
+    const signature = {
+      status: 'signed',
+      algorithm: 'sha256-remote-receipt',
+      signer: 'remote-anchor-provider',
+      payload_hash: receiptHash,
+      signature_hash: sha256Hex({ algorithm: 'sha256-remote-receipt', payload_hash: receiptHash, signer: 'remote-anchor-provider' }),
+      signed_at: responseBody.committed_at
+    };
+    receipts.set(responseBody.receipt_id, { ...receiptBody, receipt_hash: receiptHash, signature });
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ ...responseBody, receipt_hash: receiptHash, signature }));
+  });
+  await listenHttp(remote);
+  try {
+    port = remote.address().port;
+    await runCli([
+      'package',
+      'install',
+      '--root',
+      root,
+      '--package-id',
+      'registry-receipt-online-fail',
+      '--version',
+      'latest',
+      '--request',
+      'install remote audited package'
+    ]);
+    const anchored = await runCli([
+      'package',
+      'audit-anchor',
+      '--root',
+      root,
+      '--provider',
+      'remote_append_only_http',
+      '--provider-url',
+      `http://127.0.0.1:${port}/anchors`,
+      '--subject',
+      'organization.registry'
+    ]);
+    const verified = await runCli([
+      'audit',
+      'verify-receipt',
+      '--root',
+      root,
+      '--anchor-kind',
+      'registry_audit_log',
+      '--anchor-id',
+      anchored.anchor_id,
+      '--provider-url',
+      `http://127.0.0.1:${port}/receipts`
+    ]);
+    const auditReport = await runCli(['audit', 'report', '--root', root, '--actor', 'online-receipt-audit']);
+    const report = JSON.parse(await readFile(auditReport.report_path, 'utf8'));
+
+    assert.equal(verified.status, 'failed');
+    assert.equal(verified.failures.includes('receipt.inclusion_root_hash_mismatch'), true);
+    assert.equal(auditReport.coverage.anchor_receipt_online_failed_count, 1);
+    assert.equal(auditReport.coverage.anchor_receipt_inclusion_failed_count, 1);
+    assert.equal(report.findings.some((finding) => finding.reason === 'anchor_receipt_online_verification_failed'), true);
   } finally {
     await closeHttp(remote);
   }

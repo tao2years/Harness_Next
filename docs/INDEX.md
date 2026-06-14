@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-receipt-online-verification.md`
+   Receipt 在线重验、透明日志 inclusion proof、verification ledger、Governance Audit coverage 和 Workbench 在线重验入口。
 2. `docs/trace/2026-06-15-provider-x509-certificate-chain.md`
    Provider X.509 Certificate Chain、证书链校验、X.509 verification ledger、Governance Audit coverage 和 Workbench X.509 展示。
 2. `docs/trace/2026-06-15-provider-jwks-pin-policy-rules.md`

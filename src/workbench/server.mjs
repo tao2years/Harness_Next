@@ -33,6 +33,7 @@ import {
   publishTemplate,
   planAnchorProviderKeyRefreshRecovery,
   upsertProviderJwksPinPolicy,
+  verifyRemoteAnchorReceipt,
   pullTraceProvider,
   recordAdapterInvocation,
   recordApprovalDecision,
@@ -521,6 +522,25 @@ export function createWorkbenchServer({ root }) {
           response,
           200,
           await buildGovernanceAuditReportDetail({ root, reportId, findingIndex, findingId })
+        );
+        return;
+      }
+      if (url.pathname === '/api/audit/receipt/verify') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(
+          response,
+          200,
+          await verifyRemoteAnchorReceipt({
+            root,
+            anchorKind: body.anchor_kind ?? 'registry_audit_log',
+            anchorId: body.anchor_id ?? 'latest',
+            providerUrl: body.provider_url,
+            actor: body.actor ?? 'workbench'
+          })
         );
         return;
       }
@@ -2509,6 +2529,8 @@ function renderGovernanceAudit(audit) {
     const adapter = violation.adapter_id ? ' · adapter ' + escapeHtml(violation.adapter_id + ':' + (violation.operation ?? '')) : '';
     return '<div class="muted">' + escapeHtml(violation.run_id) + ' · ' + escapeHtml(violation.capability ?? 'unknown') + adapter + target + ' · ' + escapeHtml(reasons) + '</div>';
   }).join('');
+  const receiptVerifications = audit.anchor_receipt_verifications ?? {};
+  const receiptVerificationItems = (receiptVerifications.verifications ?? []).slice(-6).map(renderReceiptOnlineVerificationLine).join('');
   const report = audit.latest_report;
   const reportAttrs = report
     ? ' data-audit-report-id="' + escapeHtml(report.report_id) + '"'
@@ -2528,6 +2550,7 @@ function renderGovernanceAudit(audit) {
     : '<article class="item-card"><div class="item-head"><div><div class="item-title">Governance Audit Report</div><div class="muted">尚未生成可持久化报告</div></div><span class="badge unknown">none</span></div></article>';
   target.innerHTML =
     reportCard +
+    '<article class="item-card"><div class="item-head"><div><div class="item-title">Receipt Online Verification</div><div class="muted">' + escapeHtml(receiptVerifications.event_log?.path ?? '') + '</div></div><span class="badge ' + className(receiptVerifications.event_log?.status) + '">' + escapeHtml(receiptVerifications.event_log?.status ?? 'unknown') + '</span></div><div class="muted">verifications ' + escapeHtml(receiptVerifications.verification_count ?? 0) + ' · verified ' + escapeHtml(receiptVerifications.verified_count ?? 0) + ' · failed ' + escapeHtml(receiptVerifications.failed_count ?? 0) + ' · inclusion ' + escapeHtml(receiptVerifications.inclusion_verified_count ?? 0) + '/' + escapeHtml(receiptVerifications.inclusion_failed_count ?? 0) + '</div><div class="stage-list">' + (receiptVerificationItems || '<div class="empty">暂无 Receipt online verification</div>') + '</div><form id="receipt-online-verification-form" class="form-grid compact"><label>Anchor Kind<input name="anchor_kind" value="registry_audit_log" autocomplete="off"></label><label>Anchor ID<input name="anchor_id" value="latest" autocomplete="off"></label><label class="full">Provider URL<input name="provider_url" autocomplete="off" required></label><button class="secondary-button" type="submit">在线重验 Receipt</button><p id="receipt-online-verification-status" class="muted full" role="status"></p></form></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry Ledger</div><div class="muted">' + escapeHtml(ledger.path ?? '') + '</div></div><span class="badge ' + className(ledger.status) + '">' + escapeHtml(ledger.status ?? 'unknown') + '</span></div><div class="muted">事件 ' + escapeHtml(coverage.registry_event_count ?? 0) + ' · 已锚定 ' + escapeHtml(coverage.anchored_event_count ?? 0) + ' · 锚点 ' + escapeHtml(coverage.anchor_count ?? 0) + '</div><div class="muted">' + anchorLine + '</div>' + latestAnchorReceiptLine + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Package Audit Events</div><div class="muted">install / promote / policy graph</div></div><span class="badge event">' + escapeHtml((audit.package_events ?? []).length) + '</span></div>' + (packageEvents || '<div class="empty">暂无 Package 审计事件</div>') + '</article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Policy Snapshots</div><div class="muted">Package policy bundle 与依赖图策略</div></div><span class="badge published">' + escapeHtml(coverage.package_policy_count ?? 0) + '</span></div><div>' + (policies || '<span class="badge unknown">无策略快照</span>') + '</div></article>' +
@@ -2624,6 +2647,12 @@ function renderProviderRefreshRecoveryLine(recovery) {
 
 function renderProviderX509VerificationLine(verification) {
   return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(verification.seq ?? 'n/a') + ' · ' + escapeHtml(verification.provider_id ?? 'unknown') + '</strong><span class="badge ' + className(verification.status) + '">' + escapeHtml(verification.status ?? 'unknown') + '</span></div><div class="muted">key ' + escapeHtml(verification.key_id ?? 'none') + ' · chain ' + escapeHtml(shortHash(verification.certificate_chain_hash)) + ' · leaf ' + escapeHtml(shortHash(verification.leaf_fingerprint_sha256)) + ' · root ' + escapeHtml(shortHash(verification.root_fingerprint_sha256)) + '</div><div class="muted">valid ' + escapeHtml(verification.valid_from ?? 'unknown') + ' -> ' + escapeHtml(verification.valid_until ?? 'unknown') + ' · public key ' + escapeHtml(shortHash(verification.public_key_hash)) + '</div></div>';
+}
+
+function renderReceiptOnlineVerificationLine(verification) {
+  const endpoint = verification.endpoint ?? {};
+  const proof = verification.inclusion_proof ?? {};
+  return '<div class="stage-node"><div class="item-head"><strong>seq ' + escapeHtml(verification.seq ?? 'n/a') + ' · ' + escapeHtml(verification.anchor_kind ?? 'anchor') + '</strong><span class="badge ' + className(verification.status) + '">' + escapeHtml(verification.status ?? 'unknown') + '</span></div><div class="muted">anchor ' + escapeHtml(verification.anchor_id ?? 'unknown') + ' · receipt ' + escapeHtml(verification.receipt_id ?? 'unknown') + ' · inclusion ' + escapeHtml(proof.status ?? 'unknown') + '</div><div class="muted">' + escapeHtml(endpoint.endpoint_origin ?? 'no endpoint') + escapeHtml(endpoint.endpoint_path ? ' · ' + endpoint.endpoint_path : '') + ' · endpoint ' + escapeHtml(shortHash(endpoint.endpoint_hash)) + ' · root ' + escapeHtml(shortHash(proof.root_hash)) + '</div></div>';
 }
 
 function renderProviderStatusLine(change) {
@@ -3719,6 +3748,33 @@ document.getElementById('audit-report-anchor-form').addEventListener('submit', a
   status.textContent = '已锁定 ' + result.report_id + ' · ' + result.anchor_id;
   await load();
   await loadAuditReportDetail(result.report_id);
+});
+document.addEventListener('submit', async (event) => {
+  if (event.target?.id !== 'receipt-online-verification-form') {
+    return;
+  }
+  event.preventDefault();
+  const form = event.target;
+  const status = document.getElementById('receipt-online-verification-status');
+  const data = new FormData(form);
+  status.textContent = '正在在线重验 Receipt...';
+  const response = await fetch('/api/audit/receipt/verify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      anchor_kind: data.get('anchor_kind') || 'registry_audit_log',
+      anchor_id: data.get('anchor_id') || 'latest',
+      provider_url: data.get('provider_url'),
+      actor: 'workbench'
+    })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Receipt 在线重验失败';
+    return;
+  }
+  status.textContent = 'receipt ' + result.status + ' · inclusion ' + (result.inclusion_proof?.status || 'unknown');
+  await load();
 });
 document.addEventListener('submit', async (event) => {
   if (event.target?.id !== 'provider-refresh-recovery-form') {

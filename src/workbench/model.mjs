@@ -66,6 +66,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const providerKeyRefreshRecoveries = await readAnchorProviderKeyRefreshRecoveries(harnessRoot);
   const providerKeyStatuses = await readAnchorProviderKeyStatuses(harnessRoot);
   const providerX509Verifications = await readAnchorProviderX509Verifications(harnessRoot);
+  const anchorReceiptVerifications = await readAnchorReceiptVerifications(harnessRoot);
   return {
     audit: {
       registry_event_log: registryEvents.log,
@@ -80,6 +81,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
       provider_key_statuses: providerKeyStatuses,
       provider_x509_verifications: providerX509Verifications,
+      anchor_receipt_verifications: anchorReceiptVerifications,
       package_events: registryEvents.events.filter((event) => event.type?.startsWith('package.')),
       policy_snapshots: policySnapshots,
       instance_scopes: instanceScopes,
@@ -96,6 +98,7 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
         providerKeyRefreshRecoveries,
         providerKeyStatuses,
         providerX509Verifications,
+        anchorReceiptVerifications,
         policySnapshots,
         instanceScopes,
         runScopes,
@@ -770,6 +773,47 @@ async function readAnchorProviderX509Verifications(harnessRoot) {
   };
 }
 
+async function readAnchorReceiptVerifications(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-receipt-verifications.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const verifications = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    anchor_kind: event.anchor_kind ?? null,
+    anchor_id: event.anchor_id ?? null,
+    anchor_hash: event.anchor_hash ?? null,
+    receipt_id: event.receipt_id ?? null,
+    receipt_hash: event.receipt_hash ?? null,
+    status: event.status ?? 'unknown',
+    failures: event.failures ?? [],
+    endpoint: event.endpoint ?? null,
+    inclusion_proof: event.inclusion_proof ?? null,
+    requested_at: event.requested_at ?? null,
+    verified_at: event.verified_at ?? null,
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    verification_count: verifications.length,
+    verified_count: verifications.filter((event) => event.status === 'verified').length,
+    failed_count: verifications.filter((event) => event.status === 'failed').length,
+    inclusion_verified_count: verifications.filter((event) => event.inclusion_proof?.status === 'verified').length,
+    inclusion_failed_count: verifications.filter((event) => event.inclusion_proof?.status === 'failed').length,
+    verifications
+  };
+}
+
 function summarizeAnchorProviderKeyRefresh(event) {
   return {
     seq: event.seq,
@@ -909,6 +953,7 @@ function summarizeGovernanceCoverage({
   providerKeyRefreshRecoveries = { recovery_count: 0, planned_count: 0, executed_count: 0, waiting_for_human_count: 0, execution_partial_count: 0 },
   providerKeyStatuses = { status_change_count: 0 },
   providerX509Verifications = { verification_count: 0, verified_count: 0, failed_count: 0, event_log: { event_count: 0 } },
+  anchorReceiptVerifications = { verification_count: 0, verified_count: 0, failed_count: 0, inclusion_verified_count: 0, inclusion_failed_count: 0, event_log: { event_count: 0 } },
   policySnapshots,
   instanceScopes,
   runScopes,
@@ -921,6 +966,11 @@ function summarizeGovernanceCoverage({
     anchor_count: anchors.chain.length,
     report_anchor_count: reportAnchors.chain.length,
     latest_report_anchor_id: reportAnchors.latest?.anchor_id ?? null,
+    anchor_receipt_online_verification_count: anchorReceiptVerifications.verification_count ?? 0,
+    anchor_receipt_online_verified_count: anchorReceiptVerifications.verified_count ?? 0,
+    anchor_receipt_online_failed_count: anchorReceiptVerifications.failed_count ?? 0,
+    anchor_receipt_inclusion_verified_count: anchorReceiptVerifications.inclusion_verified_count ?? 0,
+    anchor_receipt_inclusion_failed_count: anchorReceiptVerifications.inclusion_failed_count ?? 0,
     anchor_provider_count: anchorProviders.provider_count ?? 0,
     anchor_provider_trusted_count: anchorProviders.trusted_provider_count ?? 0,
     anchor_provider_key_count: anchorProviders.key_count ?? 0,

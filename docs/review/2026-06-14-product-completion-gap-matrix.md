@@ -1,5 +1,32 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Receipt 在线重验与透明日志 Inclusion Proof
+
+更新时间：2026-06-15 05:32:38 +08:00
+
+本轮关闭远端 anchor receipt 只能本地复核、不能在线重新取回与校验透明日志 proof 的缺口：Runtime 现在可以基于本地 anchor 的 `remote_receipt` 查询 provider，重新比对 receipt、重新走 provider trust 验签链路，并校验 inclusion proof。结果进入独立 hash-chained verification ledger、Governance Audit Report、coverage 和 Workbench 控制面。
+
+已完成：
+
+- Runtime 新增 `verifyRemoteAnchorReceipt()`。
+- CLI 新增 `audit verify-receipt`。
+- Workbench 新增 `POST /api/audit/receipt/verify`。
+- Workbench Governance Audit 视图新增 `Receipt Online Verification`。
+- 新增 `.harness/governance/anchor-receipt-verifications.jsonl`。
+- Governance Audit Report 新增 `anchor_receipt_verifications`。
+- Governance Audit coverage 新增在线重验与 inclusion proof 计数。
+- 在线 receipt 与本地 receipt 的核心字段和 signature 摘要会被比对。
+- 在线 receipt 会复用 provider trust 验签链路。
+- inclusion proof root mismatch 会进入失败状态和 audit finding。
+- verification event 不持久化完整 URL、query token 或 provider 原始响应。
+
+剩余缺口更新：
+
+- Receipt 在线重新验证与透明日志 inclusion proof 已落地。
+- Provider trust、X.509、JWK/JWKS、pin policy、refresh recovery 与在线 receipt verification 已形成可信性主线。
+- Trace 图谱仍需把上述治理事实组织成可导航因果图。
+- Evolution 仍需把连续 provider / receipt / inclusion failure 转化为治理候选。
+
 ## 最新更新：Provider X.509 Certificate Chain
 
 更新时间：2026-06-15 02:43:00 +08:00

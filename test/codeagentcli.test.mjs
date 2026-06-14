@@ -541,6 +541,28 @@ test('parseCliArgs dispatches supported harness commands', () => {
     actor: 'security-admin'
   });
   assert.deepEqual(parseCliArgs([
+    'audit',
+    'verify-receipt',
+    '--root',
+    'D:/repo',
+    '--anchor-kind',
+    'registry_audit_log',
+    '--anchor-id',
+    'latest',
+    '--provider-url',
+    'https://log.example.test/receipts?token=secret',
+    '--actor',
+    'auditor'
+  ]), {
+    command: 'audit',
+    subcommand: 'verify-receipt',
+    root: 'D:/repo',
+    anchorKind: 'registry_audit_log',
+    anchorId: 'latest',
+    providerUrl: 'https://log.example.test/receipts?token=secret',
+    actor: 'auditor'
+  });
+  assert.deepEqual(parseCliArgs([
     'trust',
     'provider-add',
     '--root',

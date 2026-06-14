@@ -1837,6 +1837,7 @@ export async function generateGovernanceAuditReport({
   const providerKeyRefreshRecoveries = await collectAnchorProviderKeyRefreshRecoveryAuditReport(harnessRoot);
   const providerKeyStatuses = await collectAnchorProviderKeyStatusAuditReport(harnessRoot);
   const providerX509Verifications = await collectAnchorProviderX509VerificationAuditReport(harnessRoot);
+  const anchorReceiptVerifications = await collectAnchorReceiptVerificationAuditReport(harnessRoot);
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -1853,6 +1854,7 @@ export async function generateGovernanceAuditReport({
     providerKeyStatuses,
     providerJwksPinPolicies,
     providerX509Verifications,
+    anchorReceiptVerifications,
     anchorProviderTrust,
     runs
   }));
@@ -1878,6 +1880,7 @@ export async function generateGovernanceAuditReport({
     anchor_provider_key_refresh_recoveries: providerKeyRefreshRecoveries,
     anchor_provider_key_statuses: providerKeyStatuses,
     anchor_provider_x509_verifications: providerX509Verifications,
+    anchor_receipt_verifications: anchorReceiptVerifications,
     instances,
     runs,
     findings,
@@ -1889,6 +1892,7 @@ export async function generateGovernanceAuditReport({
       providerKeyStatuses,
       providerJwksPinPolicies,
       providerX509Verifications,
+      anchorReceiptVerifications,
       anchorProviderTrust,
       instances,
       runs,
@@ -2059,6 +2063,93 @@ export async function anchorGovernanceAuditReport({
     previous_anchor_hash: anchor.previous_anchor_hash,
     anchor_path: join(anchorsDir, `${anchor.anchor_id}.json`),
     latest_anchor_path: join(anchorsDir, 'latest.json')
+  };
+}
+
+export async function verifyRemoteAnchorReceipt({
+  root,
+  anchorKind = 'registry_audit_log',
+  anchorId = 'latest',
+  providerUrl,
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const harnessRoot = harnessPath(root);
+  const normalizedAnchorKind = normalizeReceiptAnchorKind(anchorKind);
+  const anchor = await readReceiptAnchorForVerification({ harnessRoot, anchorKind: normalizedAnchorKind, anchorId });
+  if (!anchor.remote_receipt) {
+    throw new Error(`Anchor has no remote receipt: ${anchor.anchor_id}`);
+  }
+  const requestedAt = new Date().toISOString();
+  const endpoint = new URL(requireNonEmptyString(providerUrl, 'receipt verification provider URL'));
+  endpoint.searchParams.set('receipt_id', anchor.remote_receipt.receipt_id);
+  endpoint.searchParams.set('anchor_id', anchor.anchor_id);
+  endpoint.searchParams.set('anchor_hash', anchor.anchor_hash);
+  const endpointSummary = summarizeReceiptVerificationEndpoint(endpoint);
+  const failures = [];
+  let body = {};
+  let httpStatus = null;
+  try {
+    const response = await fetch(endpoint, { headers: { accept: 'application/json' } });
+    httpStatus = response.status;
+    const text = await response.text();
+    if (!response.ok) {
+      failures.push(`receipt.online_http_${response.status}`);
+    }
+    if (text.trim() !== '') {
+      try {
+        body = JSON.parse(text);
+      } catch (error) {
+        failures.push(`receipt.online_invalid_json:${error.message}`);
+      }
+    }
+  } catch (error) {
+    failures.push('receipt.online_fetch_failed');
+  }
+  const returnedReceipt = body.receipt && typeof body.receipt === 'object'
+    ? body.receipt
+    : body.remote_receipt && typeof body.remote_receipt === 'object'
+      ? body.remote_receipt
+      : null;
+  const inclusionProof = body.inclusion_proof && typeof body.inclusion_proof === 'object' ? body.inclusion_proof : null;
+  if (!returnedReceipt) {
+    failures.push('receipt.online_receipt_missing');
+  } else {
+    failures.push(...compareRemoteReceipts(anchor.remote_receipt, returnedReceipt));
+    const verification = verifyAnchorAuditRecord({ ...anchor, remote_receipt: returnedReceipt }, await readAnchorProviderTrustBundle(harnessRoot));
+    failures.push(...verification.failures.map((failure) => `receipt.online_${failure}`));
+  }
+  const proofVerification = verifyReceiptInclusionProof({
+    receipt: returnedReceipt ?? anchor.remote_receipt,
+    proof: inclusionProof
+  });
+  failures.push(...proofVerification.failures);
+  const status = failures.length === 0 ? 'verified' : 'failed';
+  const event = await appendEvent(anchorReceiptVerificationEventsPath(root), {
+    type: 'anchor_receipt.online_verification',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    anchor_kind: normalizedAnchorKind,
+    anchor_id: anchor.anchor_id,
+    anchor_hash: anchor.anchor_hash,
+    receipt_id: anchor.remote_receipt.receipt_id,
+    receipt_hash: anchor.remote_receipt.receipt_hash,
+    status,
+    failures,
+    http_status: httpStatus,
+    endpoint: endpointSummary,
+    inclusion_proof: proofVerification.summary,
+    requested_at: requestedAt,
+    verified_at: new Date().toISOString()
+  });
+  return {
+    status,
+    anchor_kind: normalizedAnchorKind,
+    anchor_id: anchor.anchor_id,
+    receipt_id: anchor.remote_receipt.receipt_id,
+    failure_count: failures.length,
+    failures,
+    inclusion_proof: proofVerification.summary,
+    verification_event_hash: event.event_hash
   };
 }
 
@@ -6093,6 +6184,10 @@ function anchorProviderX509VerificationEventsPath(root) {
   return join(harnessPath(root), 'governance', 'anchor-provider-x509-verifications.jsonl');
 }
 
+function anchorReceiptVerificationEventsPath(root) {
+  return join(harnessPath(root), 'governance', 'anchor-receipt-verifications.jsonl');
+}
+
 async function recordAnchorProviderKeyRefresh({
   root,
   providerId,
@@ -7358,6 +7453,47 @@ async function collectAnchorProviderX509VerificationAuditReport(harnessRoot) {
   };
 }
 
+async function collectAnchorReceiptVerificationAuditReport(harnessRoot) {
+  const eventsPath = join(harnessRoot, 'governance', 'anchor-receipt-verifications.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const verifications = events.map((event) => ({
+    seq: event.seq,
+    event_hash: event.event_hash,
+    anchor_kind: event.anchor_kind ?? null,
+    anchor_id: event.anchor_id ?? null,
+    anchor_hash: event.anchor_hash ?? null,
+    receipt_id: event.receipt_id ?? null,
+    receipt_hash: event.receipt_hash ?? null,
+    status: event.status ?? 'unknown',
+    failures: event.failures ?? [],
+    endpoint: event.endpoint ?? null,
+    inclusion_proof: event.inclusion_proof ?? null,
+    requested_at: event.requested_at ?? null,
+    verified_at: event.verified_at ?? null,
+    timestamp: event.timestamp ?? null
+  }));
+  return {
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    },
+    verification_count: verifications.length,
+    verified_count: verifications.filter((event) => event.status === 'verified').length,
+    failed_count: verifications.filter((event) => event.status === 'failed').length,
+    inclusion_verified_count: verifications.filter((event) => event.inclusion_proof?.status === 'verified').length,
+    inclusion_failed_count: verifications.filter((event) => event.inclusion_proof?.status === 'failed').length,
+    verifications
+  };
+}
+
 function summarizeAnchorAuditRecord(anchor, anchorKind, anchorProviderTrust = defaultAnchorProviderTrustBundle()) {
   const verification = verifyAnchorAuditRecord(anchor, anchorProviderTrust);
   return {
@@ -8472,6 +8608,7 @@ function summarizeAuditFindings({
   providerKeyStatuses,
   providerJwksPinPolicies,
   providerX509Verifications,
+  anchorReceiptVerifications,
   anchorProviderTrust,
   runs
 }) {
@@ -8605,6 +8742,38 @@ function summarizeAuditFindings({
         head_event_hash: providerX509Verifications.event_log.head_event_hash ?? null
       }
     });
+  }
+  if (anchorReceiptVerifications?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'anchor_receipt_verification.event_log',
+      reason: 'anchor_receipt_verification_log_invalid',
+      detail: anchorReceiptVerifications.event_log.failures[0]?.message ?? 'Anchor receipt online verification log validation failed',
+      refs: {
+        event_log_path: anchorReceiptVerifications.event_log.path ?? null,
+        head_event_hash: anchorReceiptVerifications.event_log.head_event_hash ?? null
+      }
+    });
+  }
+  for (const verification of anchorReceiptVerifications?.verifications ?? []) {
+    if (verification.status !== 'verified') {
+      findings.push({
+        severity: 'error',
+        subject: 'anchor_receipt_verification',
+        reason: 'anchor_receipt_online_verification_failed',
+        detail: `${verification.anchor_kind}/${verification.anchor_id} receipt online verification failed`,
+        refs: {
+          anchor_kind: verification.anchor_kind,
+          anchor_id: verification.anchor_id,
+          receipt_id: verification.receipt_id,
+          event_hash: verification.event_hash,
+          endpoint_origin: verification.endpoint?.endpoint_origin ?? null,
+          endpoint_path: verification.endpoint?.endpoint_path ?? null,
+          endpoint_hash: verification.endpoint?.endpoint_hash ?? null,
+          failures: verification.failures ?? []
+        }
+      });
+    }
   }
   for (const staleKey of collectStaleRemoteJwksKeys(anchorProviderTrust)) {
     findings.push({
@@ -8939,6 +9108,129 @@ function governanceAuditReportHashBody(report) {
   return body;
 }
 
+function normalizeReceiptAnchorKind(anchorKind) {
+  const value = String(anchorKind ?? 'registry_audit_log').trim();
+  if (['registry', 'registry_audit_log'].includes(value)) {
+    return 'registry_audit_log';
+  }
+  if (['report', 'governance_audit_report'].includes(value)) {
+    return 'governance_audit_report';
+  }
+  throw new Error(`Invalid receipt anchor kind: ${value}`);
+}
+
+async function readReceiptAnchorForVerification({ harnessRoot, anchorKind, anchorId }) {
+  const anchorsDir = anchorKind === 'registry_audit_log'
+    ? join(harnessRoot, 'registry', 'audit-anchors')
+    : join(harnessRoot, 'reports', 'governance-audit', 'anchors');
+  const requestedAnchorId = String(anchorId ?? 'latest').trim() || 'latest';
+  const anchorPath = requestedAnchorId === 'latest'
+    ? join(anchorsDir, 'latest.json')
+    : join(anchorsDir, `${safeIdSegment(requestedAnchorId, 'anchor id')}.json`);
+  const anchor = await readJsonFile(anchorPath, null);
+  if (!anchor) {
+    throw new Error(`Receipt anchor not found: ${requestedAnchorId}`);
+  }
+  if (requestedAnchorId === 'latest' && anchor.anchor_id) {
+    const fullAnchor = await readJsonFile(join(anchorsDir, `${safeIdSegment(anchor.anchor_id, 'anchor id')}.json`), null);
+    return fullAnchor ?? anchor;
+  }
+  return anchor;
+}
+
+function compareRemoteReceipts(expected, actual) {
+  const failures = [];
+  for (const field of ['receipt_id', 'anchor_id', 'anchor_hash', 'receipt_hash']) {
+    if (expected?.[field] !== actual?.[field]) {
+      failures.push(`receipt.online_${field}_mismatch`);
+    }
+  }
+  const body = { ...actual };
+  delete body.receipt_hash;
+  delete body.signature;
+  if (actual?.receipt_hash && actual.receipt_hash !== sha256Hex(body)) {
+    failures.push('receipt.online_receipt_hash_mismatch');
+  }
+  return failures;
+}
+
+function verifyReceiptInclusionProof({ receipt, proof }) {
+  const failures = [];
+  if (!proof || typeof proof !== 'object') {
+    failures.push('receipt.inclusion_proof_missing');
+    return {
+      status: 'failed',
+      failures,
+      summary: {
+        status: 'failed',
+        failure_count: failures.length,
+        failures
+      }
+    };
+  }
+  const auditPath = Array.isArray(proof.audit_path) ? proof.audit_path : [];
+  const treeSize = Number.isInteger(proof.tree_size) ? proof.tree_size : null;
+  const leafIndex = Number.isInteger(proof.leaf_index) ? proof.leaf_index : Number.isInteger(proof.log_index) ? proof.log_index : null;
+  const expectedLeafHash = sha256Hex({ receipt_hash: receipt?.receipt_hash ?? null });
+  const leafHash = typeof proof.leaf_hash === 'string' ? proof.leaf_hash : expectedLeafHash;
+  if (leafHash !== expectedLeafHash) {
+    failures.push('receipt.inclusion_leaf_hash_mismatch');
+  }
+  if (!treeSize || treeSize < 1) {
+    failures.push('receipt.inclusion_tree_size_invalid');
+  }
+  if (!Number.isInteger(leafIndex) || leafIndex < 0 || (treeSize && leafIndex >= treeSize)) {
+    failures.push('receipt.inclusion_leaf_index_invalid');
+  }
+  let current = leafHash;
+  for (const step of auditPath) {
+    const position = step?.position;
+    const siblingHash = step?.hash;
+    if (!['left', 'right'].includes(position) || typeof siblingHash !== 'string') {
+      failures.push('receipt.inclusion_audit_path_invalid');
+      continue;
+    }
+    current = position === 'left'
+      ? sha256Hex({ left: siblingHash, right: current })
+      : sha256Hex({ left: current, right: siblingHash });
+  }
+  const rootHash = typeof proof.root_hash === 'string' ? proof.root_hash : null;
+  if (!rootHash || current !== rootHash) {
+    failures.push('receipt.inclusion_root_hash_mismatch');
+  }
+  const status = failures.length === 0 ? 'verified' : 'failed';
+  const summary = {
+    status,
+    failure_count: failures.length,
+    failures,
+    tree_size: treeSize,
+    leaf_index: leafIndex,
+    leaf_hash: leafHash,
+    root_hash: rootHash,
+    proof_hash: sha256Hex({
+      tree_size: treeSize,
+      leaf_index: leafIndex,
+      leaf_hash: leafHash,
+      root_hash: rootHash,
+      audit_path: auditPath
+    })
+  };
+  return { status, failures, summary };
+}
+
+function summarizeReceiptVerificationEndpoint(endpoint) {
+  const url = endpoint instanceof URL ? endpoint : new URL(String(endpoint));
+  return {
+    endpoint_origin: url.origin,
+    endpoint_path: url.pathname,
+    endpoint_hash: sha256Hex({
+      protocol: url.protocol,
+      host: url.host,
+      pathname: url.pathname
+    })
+  };
+}
+
 async function publishAnchorToRemoteProvider({ providerUrl, anchorKind, anchor, actor }) {
   const endpoint = stringOrDefault(providerUrl, process.env.HARNESS_ANCHOR_PROVIDER_URL ?? null);
   if (!endpoint) {
@@ -9072,6 +9364,7 @@ function summarizeAuditReportCoverage({
   providerKeyStatuses = { status_change_count: 0 },
   providerJwksPinPolicies = { rule_count: 0, active_rule_count: 0, disabled_rule_count: 0, event_log: { event_count: 0 } },
   providerX509Verifications = { verification_count: 0, verified_count: 0, failed_count: 0, event_log: { event_count: 0 } },
+  anchorReceiptVerifications = { verification_count: 0, verified_count: 0, failed_count: 0, inclusion_verified_count: 0, inclusion_failed_count: 0, event_log: { event_count: 0 } },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -9100,6 +9393,11 @@ function summarizeAuditReportCoverage({
     report_anchor_receipt_cryptographic_count: reportAnchors.cryptographic_receipt_count ?? 0,
     report_anchor_receipt_trusted_count: reportAnchors.trusted_receipt_count ?? 0,
     report_anchor_receipt_untrusted_count: reportAnchors.untrusted_receipt_count ?? 0,
+    anchor_receipt_online_verification_count: anchorReceiptVerifications.verification_count ?? 0,
+    anchor_receipt_online_verified_count: anchorReceiptVerifications.verified_count ?? 0,
+    anchor_receipt_online_failed_count: anchorReceiptVerifications.failed_count ?? 0,
+    anchor_receipt_inclusion_verified_count: anchorReceiptVerifications.inclusion_verified_count ?? 0,
+    anchor_receipt_inclusion_failed_count: anchorReceiptVerifications.inclusion_failed_count ?? 0,
     anchor_provider_key_refresh_count: providerKeyRefreshes.refresh_count ?? 0,
     anchor_provider_key_refresh_success_count: providerKeyRefreshes.refreshed_count ?? 0,
     anchor_provider_key_refresh_failed_count: providerKeyRefreshes.failed_count ?? 0,
