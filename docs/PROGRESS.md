@@ -1,5 +1,39 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Template Center 与模板实例化
+
+更新时间：2026-06-14 21:03:22 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 `.harness/templates/` 从目录占位推进为可用模板中心，让模板能够被创建、列出，并实例化为可编译、可发布、可治理的 change workspace。
+
+已完成：
+
+- Runtime 新增内置模板 `frontend-feature-delivery` 与 `refactor-standard`。
+- Runtime 新增 `listTemplates()`、`createTemplate()`、`instantiateTemplate()`。
+- 工作区模板持久化到 `.harness/templates/{template_id}/template.json`。
+- 模板实例化写入 `.harness/changes/{change_id}/` 下的 spec/design/test/proposal/tasks 文档。
+- 模板实例化写入 `package.spec.json`、`contract.preview.json`、`contract.diff.json` 和 `template.instantiation.json`。
+- 模板实例化会同步编译 PackageLock，进入 `.harness/packages/{package_id}/{version}/package.lock.json`。
+- CLI 新增 `template list`、`template create`、`template instantiate`。
+- Workbench snapshot 新增 `templates[]`，change 摘要新增 `template_ref` 和 `template_instantiation`。
+- Workbench 新增“模板中心”面板、模板创建 API 和模板实例化 API。
+- 测试覆盖 CLI 参数解析、Workbench 壳层、模板创建、模板实例化、实例化产物和 snapshot 回显。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-template-center-instantiation.md
+```
+
+下一步优先级：
+
+1. 模板参数 schema、变量替换、模板版本化和发布通道。
+2. Instance Wizard：从模板实例化后的 Package 继续生成 InstanceLock。
+3. Contract Editor 图形化编排和策略模板。
+4. 模板质量评分、复用统计和 Evolution 回灌。
+5. 远程 Git / CI provider 与长会话 MCP provider。
+
 ## 最新增量：Provider Trust Bundle
 
 更新时间：2026-06-14 22:45:00 +08:00

@@ -14,6 +14,7 @@ import {
 import {
   advanceRun,
   compilePackage,
+  createTemplate,
   distillContext,
   executeRecovery,
   extractEvolutionCandidates,
@@ -33,6 +34,7 @@ import {
   recoverRun,
   reviewEvolutionCandidate,
   startRun,
+  instantiateTemplate,
   unloadContext,
   validateContextDrift,
   validateRunById
@@ -99,6 +101,42 @@ export function createWorkbenchServer({ root }) {
           ...published,
           packageLockPath: compiled.packageLockPath
         });
+        return;
+      }
+      if (url.pathname === '/api/templates/create') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await createTemplate({
+          root,
+          templateId: body.template_id,
+          name: body.name,
+          description: body.description ?? '',
+          category: body.category ?? 'custom',
+          tags: normalizeTags(body.tags),
+          spec: parsePackageSpec(body),
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/templates/instantiate') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await instantiateTemplate({
+          root,
+          templateId: body.template_id,
+          changeId: body.change_id,
+          packageId: body.package_id ?? null,
+          version: body.version ?? '1.0.0',
+          title: body.title ?? null,
+          intent: body.intent ?? null,
+          actor: body.actor ?? 'workbench'
+        }));
         return;
       }
       if (url.pathname === '/api/changes/create') {
@@ -588,6 +626,88 @@ function appHtml() {
     </section>
 
     <section class="grid">
+      <div class="panel wide">
+        <div class="panel-title"><h2>模板中心</h2></div>
+        <form id="template-instantiate-form" class="form-grid">
+          <label>Template ID<input name="template_id" value="frontend-feature-delivery" autocomplete="off" required></label>
+          <label>变更 ID<input name="change_id" value="us-001-template-flow" autocomplete="off" required></label>
+          <label>Package ID<input name="package_id" value="template-feature-flow" autocomplete="off" required></label>
+          <label>版本<input name="version" value="1.0.0" autocomplete="off"></label>
+          <label class="full">标题<input name="title" value="模板驱动交付流程" autocomplete="off" required></label>
+          <label class="full">意图<textarea name="intent" rows="3" spellcheck="false">从模板实例化变更工作区，生成可编译、可发布、可治理的 Harness Package。</textarea></label>
+          <button class="primary-button" type="submit">实例化模板</button>
+          <p id="template-instantiate-status" class="muted full" role="status"></p>
+        </form>
+        <form id="template-create-form" class="form-grid compact">
+          <label>Template ID<input name="template_id" value="custom-delivery-template" autocomplete="off" required></label>
+          <label>名称<input name="name" value="Custom Delivery Template" autocomplete="off" required></label>
+          <label>分类<input name="category" value="custom" autocomplete="off"></label>
+          <label>标签<input name="tags" value="delivery,governance" autocomplete="off"></label>
+          <label class="full">描述<input name="description" value="面向团队实践沉淀的可复用 Harness Package 模板" autocomplete="off"></label>
+          <label class="full">Spec JSON<textarea name="spec_json" rows="8" spellcheck="false" required>{
+  "package_id": "custom-delivery-flow",
+  "version": "1.0.0",
+  "entry_stage": "design",
+  "stages": [
+    {
+      "stage_id": "design",
+      "title": "Design",
+      "gates": [
+        "design-doc"
+      ]
+    },
+    {
+      "stage_id": "implementation",
+      "title": "Implementation",
+      "gates": [
+        "tests"
+      ],
+      "capabilities": [
+        "bash_command"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "from": "design",
+      "to": "implementation",
+      "condition": "design-doc.pass"
+    }
+  ],
+  "gates": [
+    {
+      "gate_id": "design-doc",
+      "required_evidence": [
+        {
+          "kind": "file_artifact",
+          "subject": "design.md"
+        }
+      ]
+    },
+    {
+      "gate_id": "tests",
+      "required_evidence": [
+        {
+          "kind": "command_result",
+          "subject": "npm test"
+        }
+      ]
+    }
+  ],
+  "capability_bindings": [
+    {
+      "capability_id": "bash_command",
+      "adapter_id": "codeagentcli",
+      "operation": "execute",
+      "enforceability": "enforced"
+    }
+  ]
+}</textarea></label>
+          <button class="secondary-button" type="submit">保存模板</button>
+          <p id="template-create-status" class="muted full" role="status"></p>
+        </form>
+        <div id="templates" class="stack"></div>
+      </div>
       <div class="panel wide">
         <div class="panel-title"><h2>设计工作台</h2></div>
         <form id="change-form" class="form-grid">
@@ -1974,6 +2094,7 @@ function render(snapshot) {
   document.getElementById('instance-count').textContent = snapshot.instances.length;
   document.getElementById('run-count').textContent = snapshot.runs.length;
   document.getElementById('latest-run').textContent = snapshot.latest_run?.run_id ?? 'none';
+  renderTemplates(snapshot.templates ?? []);
   renderChanges(snapshot.changes ?? []);
   renderAdapters(snapshot.adapters ?? []);
   renderPackages(snapshot.packages);
@@ -1990,6 +2111,20 @@ function render(snapshot) {
   renderEvolution(snapshot.evolution);
 }
 
+function renderTemplates(templates) {
+  const target = document.getElementById('templates');
+  if (templates.length === 0) {
+    target.innerHTML = '<div class="empty">暂无模板</div>';
+    return;
+  }
+  target.innerHTML = templates.map((template) => {
+    const spec = template.spec ?? {};
+    const validation = template.validation ?? {};
+    const tags = (template.tags ?? []).map((tag) => '<span class="badge event">' + escapeHtml(tag) + '</span>').join(' ');
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(template.template_id) + '</div><div class="muted">' + escapeHtml(template.name ?? '') + '</div></div><span class="badge ' + className(template.source) + '">' + escapeHtml(template.source ?? 'workspace') + '</span></div><div class="muted">' + escapeHtml(template.description ?? '') + '</div><div class="muted">Package ' + escapeHtml(spec.package_id ?? 'none') + '@' + escapeHtml(spec.version ?? 'none') + ' / Entry ' + escapeHtml(spec.entry_stage ?? 'none') + '</div><div class="muted">Stage ' + escapeHtml(spec.stage_count ?? validation.stage_count ?? 0) + ' / Gate ' + escapeHtml(spec.gate_count ?? validation.gate_count ?? 0) + ' / Capability ' + escapeHtml(spec.capability_count ?? validation.capability_count ?? 0) + ' / Hash ' + escapeHtml(shortHash(template.template_hash)) + '</div><div>' + tags + '</div></article>';
+  }).join('');
+}
+
 function renderChanges(changes) {
   const target = document.getElementById('changes');
   if (changes.length === 0) {
@@ -2001,6 +2136,9 @@ function renderChanges(changes) {
     const contract = change.contract ?? {};
     const review = change.publish_review;
     const contractLine = 'Stage ' + escapeHtml(contract.stage_count ?? 0) + ' · Transition ' + escapeHtml(contract.transition_count ?? 0) + ' · Gate ' + escapeHtml(contract.gate_count ?? 0) + ' · Capability ' + escapeHtml(contract.capability_count ?? 0) + ' · Policy ' + escapeHtml(contract.policy_rule_count ?? 0) + ' · Diff ' + escapeHtml(contract.diff_status ?? 'none');
+    const templateLine = change.template_ref
+      ? '<div class="muted">Template ' + escapeHtml(change.template_ref.template_id) + ' / ' + escapeHtml(change.template_ref.source ?? 'workspace') + ' / ' + escapeHtml(shortHash(change.template_ref.template_hash)) + '</div>'
+      : '';
     const diffSections = (contract.diff_changed_sections ?? []).map((section) => '<span class="badge ' + className(section) + '">' + escapeHtml(section) + '</span>').join(' ');
     const diffLine = diffSections ? '<div>' + diffSections + '</div>' : '';
     const diffDetails = renderChangeDiffDetails(contract.diff_sections ?? []);
@@ -2008,7 +2146,7 @@ function renderChanges(changes) {
       ? '<div class="muted">发布前审查 ' + escapeHtml(review.status) + ' · allowed ' + escapeHtml(review.publish_allowed) + ' · findings ' + escapeHtml(review.finding_count) + ' · blocking ' + escapeHtml(review.blocking_count) + ' · warnings ' + escapeHtml(review.warning_count) + '</div><div class="muted">review ' + escapeHtml(review.review_id) + ' · audit ' + escapeHtml(review.audit_report?.report_id ?? 'none') + '</div>'
       : '<div class="muted">发布前审查 none</div>';
     const reviewDetails = renderChangeReviewDetails(review);
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div><div class="muted">' + contractLine + '</div>' + diffLine + diffDetails + reviewLine + reviewDetails + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(change.change_id) + '</div><div class="muted">' + escapeHtml(change.title) + '</div></div><span class="badge ' + className(change.package_status) + '">' + escapeHtml(change.package_status) + '</span></div><div class="muted">' + escapeHtml(pkg) + ' · Spec ' + escapeHtml(change.spec_status) + '</div>' + templateLine + '<div class="muted">' + contractLine + '</div>' + diffLine + diffDetails + reviewLine + reviewDetails + '<div class="muted">' + escapeHtml(change.intent) + '</div></article>';
   }).join('');
 }
 
@@ -2782,6 +2920,68 @@ document.getElementById('trace-graphs').addEventListener('keydown', (event) => {
 });
 document.getElementById('trace-graph-controls').addEventListener('change', applyTraceGraphControls);
 document.getElementById('trace-graph-zoom').addEventListener('input', applyTraceGraphControls);
+document.getElementById('template-instantiate-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('template-instantiate-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    template_id: data.get('template_id'),
+    change_id: data.get('change_id'),
+    package_id: data.get('package_id') || undefined,
+    version: data.get('version') || '1.0.0',
+    title: data.get('title') || undefined,
+    intent: data.get('intent') || undefined
+  };
+  status.textContent = '实例化中';
+  const response = await fetch('/api/templates/instantiate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '模板实例化失败';
+    return;
+  }
+  status.textContent = '已实例化 ' + result.change_id + ' / ' + result.package_id + '@' + result.version;
+  document.querySelector('#change-publish-form [name="change_id"]').value = result.change_id;
+  document.querySelector('#contract-form [name="change_id"]').value = result.change_id;
+  await load();
+});
+document.getElementById('template-create-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('template-create-status');
+  const data = new FormData(event.currentTarget);
+  let spec;
+  try {
+    spec = JSON.parse(data.get('spec_json'));
+  } catch (error) {
+    status.textContent = 'JSON 无效: ' + error.message;
+    return;
+  }
+  const payload = {
+    template_id: data.get('template_id'),
+    name: data.get('name'),
+    description: data.get('description') || '',
+    category: data.get('category') || 'custom',
+    tags: (data.get('tags') || '').split(',').map((item) => item.trim()).filter(Boolean),
+    spec
+  };
+  status.textContent = '保存模板中';
+  const response = await fetch('/api/templates/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '模板保存失败';
+    return;
+  }
+  status.textContent = '已保存模板 ' + result.template_id;
+  document.querySelector('#template-instantiate-form [name="template_id"]').value = result.template_id;
+  await load();
+});
 document.getElementById('change-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = document.getElementById('change-status');
@@ -3300,6 +3500,16 @@ function parsePackageSpec(body) {
     return JSON.parse(body.spec_json);
   }
   throw new Error('Package spec is required');
+}
+
+function normalizeTags(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    return value.split(',').map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
 }
 
 function resolveWorkspaceFilePath(root, value) {

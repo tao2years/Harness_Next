@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import {
   initWorkspace,
   compilePackage,
+  listTemplates,
+  createTemplate,
+  instantiateTemplate,
   publishPackage,
   resolvePackage,
   listPackages,
@@ -55,7 +58,7 @@ export function parseCliArgs(argv) {
       command = parsed.subcommand;
       parsed.command = command;
     }
-  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit', 'trust'].includes(command)) {
+  } else if (['adapter', 'evidence', 'instance', 'trace', 'approval', 'package', 'context', 'audit', 'trust', 'template'].includes(command)) {
     parsed.subcommand = args[0];
     args = args.slice(1);
   }
@@ -129,6 +132,31 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--package-id') {
       parsed.packageId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--template-id') {
+      parsed.templateId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--change-id') {
+      parsed.changeId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--name') {
+      parsed.name = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--description') {
+      parsed.description = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--category') {
+      parsed.category = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--tag') {
+      parsed.tags ??= [];
+      parsed.tags.push(requireOptionValue(args, index, token));
+      index += 1;
+    } else if (token === '--title') {
+      parsed.title = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--intent') {
+      parsed.intent = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--version') {
       parsed.version = requireOptionValue(args, index, token);
@@ -302,6 +330,33 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (command === 'package' && args.subcommand === 'list') {
     return listPackages({ root: args.root });
+  }
+  if (command === 'template' && args.subcommand === 'list') {
+    return listTemplates({ root: args.root });
+  }
+  if (command === 'template' && args.subcommand === 'create') {
+    return createTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      name: args.name,
+      description: args.description ?? '',
+      category: args.category ?? 'custom',
+      tags: args.tags ?? [],
+      spec: args.specFile ? JSON.parse(stripByteOrderMark(await readFile(args.specFile, 'utf8'))) : undefined,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'template' && args.subcommand === 'instantiate') {
+    return instantiateTemplate({
+      root: args.root,
+      templateId: args.templateId,
+      changeId: args.changeId,
+      packageId: args.packageId ?? null,
+      version: args.version ?? '1.0.0',
+      title: args.title ?? null,
+      intent: args.intent ?? null,
+      actor: args.actor ?? 'cli'
+    });
   }
   if (command === 'package' && args.subcommand === 'deprecate') {
     return deprecatePackage({

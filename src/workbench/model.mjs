@@ -2,12 +2,13 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
 import { loadAdapterRegistry } from '../runtime/adapter-registry.mjs';
-import { listEvidence, listPackages } from '../runtime/kernel.mjs';
+import { listEvidence, listPackages, listTemplates } from '../runtime/kernel.mjs';
 import { readEvents, validateEventChain } from '../runtime/events.mjs';
 
 export async function buildWorkbenchSnapshot({ root }) {
   const harnessRoot = join(root, '.harness');
   const packageSummary = await listPackages({ root });
+  const templateSummary = await listTemplates({ root });
   const changes = await readChanges(harnessRoot);
   const instances = await readInstances(harnessRoot);
   const evidence = await readEvidence(root, harnessRoot);
@@ -28,6 +29,7 @@ export async function buildWorkbenchSnapshot({ root }) {
       root,
       harness_root: harnessRoot
     },
+    templates: templateSummary.templates,
     packages: packageSummary.packages,
     changes,
     adapters,
@@ -761,6 +763,7 @@ async function readChanges(harnessRoot) {
     const metadata = await readJsonFile(join(changeDir, 'change.json'), null);
     const spec = await readJsonFile(join(changeDir, 'package.spec.json'), null);
     const contractDiff = await readJsonFile(join(changeDir, 'contract.diff.json'), null);
+    const instantiation = await readJsonFile(join(changeDir, 'template.instantiation.json'), null);
     const publication = await readJsonFile(join(changeDir, 'publish.json'), null);
     const publishReview = await readJsonFile(join(changeDir, 'publish.review.json'), null);
     const files = await listFileNames(changeDir);
@@ -770,6 +773,8 @@ async function readChanges(harnessRoot) {
       intent: metadata?.intent ?? '',
       package_id: spec?.package_id ?? metadata?.package_id ?? null,
       version: spec?.version ?? metadata?.version ?? null,
+      template_ref: summarizeChangeTemplateRef(metadata?.template_ref, instantiation),
+      template_instantiation: summarizeTemplateInstantiation(instantiation),
       entry_stage: spec?.entry_stage ?? null,
       contract: summarizeChangeContract(spec, contractDiff),
       publish_review: summarizeChangePublishReview(publishReview),
@@ -782,6 +787,40 @@ async function readChanges(harnessRoot) {
     });
   }
   return changes.sort((a, b) => a.change_id.localeCompare(b.change_id));
+}
+
+function summarizeChangeTemplateRef(templateRef, instantiation) {
+  const ref = templateRef ?? instantiation?.template_ref ?? null;
+  if (!ref) {
+    return null;
+  }
+  return {
+    template_id: ref.template_id,
+    template_hash: ref.template_hash ?? null,
+    source: ref.source ?? null
+  };
+}
+
+function summarizeTemplateInstantiation(instantiation) {
+  if (!instantiation) {
+    return null;
+  }
+  return {
+    status: instantiation.status ?? 'template_instantiated',
+    template_ref: summarizeChangeTemplateRef(instantiation.template_ref ?? {
+      template_id: instantiation.template_id,
+      template_hash: instantiation.template_hash ?? null,
+      source: instantiation.source ?? null
+    }, null),
+    package_ref: instantiation.package_ref ?? {
+      package_id: instantiation.package_id ?? null,
+      version: instantiation.version ?? null,
+      package_hash: instantiation.package_hash ?? null
+    },
+    package_lock_path: instantiation.package_lock_path ?? null,
+    created_by: instantiation.created_by ?? instantiation.instantiated_by ?? null,
+    created_at: instantiation.created_at ?? instantiation.instantiated_at ?? null
+  };
 }
 
 function summarizeChangePublishReview(review) {

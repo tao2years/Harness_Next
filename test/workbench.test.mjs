@@ -169,6 +169,12 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.equal(appScriptResponse.status, 200);
     assert.match(app, /Harness_Next Workbench/);
     assert.match(app, /api\/snapshot/);
+    assert.match(app, /id="template-create-form"/);
+    assert.match(app, /id="template-instantiate-form"/);
+    assert.match(app, /id="templates"/);
+    assert.match(appScript, /api\/templates\/create/);
+    assert.match(appScript, /api\/templates\/instantiate/);
+    assert.match(appScript, /renderTemplates/);
     assert.match(app, /发布 Package/);
     assert.match(app, /name="spec_json"/);
     assert.match(app, /安装 Package/);
@@ -221,6 +227,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Trace 中心/);
     assert.match(app, /Adapter 注册表/);
     assert.equal(snapshotResponse.status, 200);
+    assert.equal(snapshot.templates.some((template) => template.template_id === 'frontend-feature-delivery'), true);
     assert.equal(snapshot.packages[0].package_id, 'workbench-flow');
     assert.equal(snapshot.governance.audit.registry_event_log.status, 'empty');
     assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
@@ -792,6 +799,87 @@ test('workbench design studio creates change workspace files and exposes them in
     assert.equal(snapshot.changes[0].title, '重构主流程');
     assert.equal(snapshot.changes[0].package_id, 'design-studio-flow');
     assert.equal(snapshot.changes[0].spec_status, 'ready');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench template center creates templates and instantiates change workspaces', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-template-center-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const initialSnapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    assert.equal(initialSnapshot.templates.some((template) => template.template_id === 'frontend-feature-delivery'), true);
+
+    const customSpec = {
+      package_id: 'custom-template-flow',
+      version: '1.0.0',
+      entry_stage: 'design',
+      stages: [
+        { stage_id: 'design', title: 'Design', gates: ['design-doc'] },
+        { stage_id: 'implementation', title: 'Implementation', gates: ['tests'], capabilities: ['bash_command'] }
+      ],
+      transitions: [{ from: 'design', to: 'implementation', condition: 'design-doc.pass' }],
+      gates: [
+        { gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
+        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }
+      ],
+      capability_bindings: [
+        { capability_id: 'bash_command', adapter_id: 'codeagentcli', operation: 'execute', enforceability: 'enforced' }
+      ]
+    };
+    const createResponse = await fetch(`http://127.0.0.1:${port}/api/templates/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        template_id: 'custom-template',
+        name: 'Custom Template',
+        description: 'team template',
+        category: 'delivery',
+        tags: ['custom', 'governance'],
+        spec: customSpec
+      })
+    });
+    const created = await createResponse.json();
+    assert.equal(createResponse.status, 201);
+    assert.equal(created.status, 'template_created');
+    assert.equal(created.validation.stage_count, 2);
+
+    const instantiateResponse = await fetch(`http://127.0.0.1:${port}/api/templates/instantiate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        template_id: 'frontend-feature-delivery',
+        change_id: 'us-007-template-flow',
+        package_id: 'template-feature-flow',
+        version: '1.0.0',
+        title: '模板驱动交付',
+        intent: '从模板生成完整 Harness Package 变更'
+      })
+    });
+    const instantiated = await instantiateResponse.json();
+    assert.equal(instantiateResponse.status, 201);
+    assert.equal(instantiated.status, 'template_instantiated');
+    assert.equal(instantiated.change_id, 'us-007-template-flow');
+
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const customTemplate = snapshot.templates.find((template) => template.template_id === 'custom-template');
+    const change = snapshot.changes.find((item) => item.change_id === 'us-007-template-flow');
+    const spec = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'package.spec.json'), 'utf8'));
+    const preview = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'contract.preview.json'), 'utf8'));
+    const instantiation = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'template.instantiation.json'), 'utf8'));
+
+    assert.equal(customTemplate.source, 'workspace');
+    assert.equal(customTemplate.spec.stage_count, 2);
+    assert.equal(change.template_ref.template_id, 'frontend-feature-delivery');
+    assert.equal(change.template_instantiation.status, 'template_instantiated');
+    assert.equal(change.contract.stage_count, 4);
+    assert.equal(spec.metadata.template_id, 'frontend-feature-delivery');
+    assert.equal(preview.runtime_plan.stages.length, 4);
+    assert.equal(instantiation.template_ref.source, 'builtin');
+    assert.equal(instantiation.package_ref.package_id, 'template-feature-flow');
   } finally {
     await close(server);
   }

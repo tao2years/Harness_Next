@@ -4,7 +4,9 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
-2. `docs/trace/2026-06-14-provider-trust-bundle.md`
+2. `docs/trace/2026-06-14-template-center-instantiation.md`
+   Template Center、工作区模板、模板实例化、`template.instantiation.json` 和 Workbench 模板中心记录。
+3. `docs/trace/2026-06-14-provider-trust-bundle.md`
    Provider Trust Bundle、`.harness/governance/anchor-providers.json`、`trust provider-add`、provider trusted / untrusted finding 和 coverage 记录。
 3. `docs/trace/2026-06-14-anchor-receipt-verification.md`
    Anchor Receipt Verification、receipt hash / signature 验证、失败 finding、coverage 计数和 Workbench 展示记录。

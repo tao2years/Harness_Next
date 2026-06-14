@@ -215,6 +215,34 @@ test('parseCliArgs dispatches supported harness commands', () => {
     request: 'ship it'
   });
   assert.deepEqual(parseCliArgs([
+    'template',
+    'instantiate',
+    '--root',
+    'D:/repo',
+    '--template-id',
+    'frontend-feature-delivery',
+    '--change-id',
+    'us-001-template-flow',
+    '--package-id',
+    'template-feature-flow',
+    '--version',
+    '1.0.0',
+    '--title',
+    'Template flow',
+    '--intent',
+    'instantiate template'
+  ]), {
+    command: 'template',
+    subcommand: 'instantiate',
+    root: 'D:/repo',
+    templateId: 'frontend-feature-delivery',
+    changeId: 'us-001-template-flow',
+    packageId: 'template-feature-flow',
+    version: '1.0.0',
+    title: 'Template flow',
+    intent: 'instantiate template'
+  });
+  assert.deepEqual(parseCliArgs([
     'trust',
     'provider-add',
     '--root',

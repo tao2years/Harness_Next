@@ -424,6 +424,238 @@ export async function checkPackageCompatibility({
   };
 }
 
+const BUILTIN_TEMPLATES = [
+  {
+    schema_version: 1,
+    template_id: 'frontend-feature-delivery',
+    name: 'Frontend Feature Delivery',
+    description: '需求、设计、实现、验证和评审提交的前端功能交付流程模板。',
+    category: 'software-delivery',
+    tags: ['frontend', 'feature', 'sdlc'],
+    source: 'builtin',
+    spec: {
+      schema_version: 1,
+      package_id: 'frontend-feature-delivery',
+      version: '1.0.0',
+      entry_stage: 'requirements',
+      stages: [
+        { stage_id: 'requirements', title: 'Requirements', gates: ['requirement-spec'], capabilities: [], checkpoint: { trigger: 'stage.entered' }, recovery: { routes: ['collect_required_evidence'] } },
+        { stage_id: 'design', title: 'Design', gates: ['design-doc'], capabilities: [], checkpoint: { trigger: 'stage.entered' }, recovery: { routes: ['collect_required_evidence'] } },
+        { stage_id: 'implementation', title: 'Implementation', gates: ['tests'], capabilities: ['bash_command'], checkpoint: { trigger: 'stage.entered' }, recovery: { routes: ['collect_required_evidence', 'rerun_validation'] } },
+        { stage_id: 'review', title: 'Review', gates: ['review-result'], capabilities: [], checkpoint: { trigger: 'stage.entered' }, recovery: { routes: ['collect_required_evidence'] } }
+      ],
+      transitions: [
+        { from: 'requirements', to: 'design', condition: 'requirement-spec.pass' },
+        { from: 'design', to: 'implementation', condition: 'design-doc.pass' },
+        { from: 'implementation', to: 'review', condition: 'tests.pass' }
+      ],
+      gates: [
+        { gate_id: 'requirement-spec', required_evidence: [{ kind: 'file_artifact', subject: 'spec.md' }] },
+        { gate_id: 'design-doc', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
+        { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] },
+        { gate_id: 'review-result', required_evidence: [{ kind: 'file_artifact', subject: 'review.md' }] }
+      ],
+      capability_bindings: [
+        { capability_id: 'bash_command', adapter_id: 'codeagentcli', operation: 'execute', enforceability: 'enforced' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }
+        ]
+      },
+      trace: { provider: 'ccrt', required: false },
+      context: { items: [] },
+      evolution: { candidate_types: ['pattern', 'pitfall', 'template_improvement'] },
+      dependencies: []
+    }
+  },
+  {
+    schema_version: 1,
+    template_id: 'refactor-standard',
+    name: 'Refactor Standard',
+    description: '面向重构任务的设计、实现、测试和审计交付模板。',
+    category: 'refactor',
+    tags: ['refactor', 'test', 'governance'],
+    source: 'builtin',
+    spec: defaultSpec()
+  }
+];
+
+export async function listTemplates({ root }) {
+  await initWorkspace({ root });
+  const templatesRoot = join(harnessPath(root), 'templates');
+  const templateIds = await listDirNames(templatesRoot);
+  const persisted = [];
+  for (const templateId of templateIds) {
+    const record = await readJsonFile(join(templatesRoot, templateId, 'template.json'), null);
+    if (record) {
+      persisted.push(summarizeTemplateRecord(record, 'workspace'));
+    }
+  }
+  const byId = new Map(BUILTIN_TEMPLATES.map((template) => [template.template_id, summarizeTemplateRecord(materializeTemplateRecord(template), 'builtin')]));
+  for (const template of persisted) {
+    byId.set(template.template_id, template);
+  }
+  return {
+    schema_version: 1,
+    templates: Array.from(byId.values()).sort((a, b) => a.template_id.localeCompare(b.template_id))
+  };
+}
+
+export async function createTemplate({
+  root,
+  templateId,
+  name,
+  description = '',
+  category = 'custom',
+  tags = [],
+  spec,
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const templateSpec = structuredClone(spec ?? defaultSpec());
+  const adapterRegistry = await loadAdapterRegistry();
+  const compiled = compileHarnessPackage(templateSpec, { adapterRegistry });
+  const createdAt = new Date().toISOString();
+  const body = {
+    schema_version: 1,
+    template_id: safeTemplateId,
+    name: stringOrDefault(name, safeTemplateId),
+    description: description ?? '',
+    category: stringOrDefault(category, 'custom'),
+    tags: normalizeStringList(tags),
+    source: 'workspace',
+    spec: compiled.spec_snapshot,
+    validation: {
+      status: 'valid',
+      package_hash: compiled.package_hash,
+      spec_hash: compiled.spec_hash,
+      stage_count: compiled.runtime_plan.stages.length,
+      gate_count: compiled.evidence_contract.gates.length,
+      capability_count: Object.keys(compiled.capability_plan).length
+    },
+    created_by: actor,
+    created_at: createdAt,
+    updated_at: createdAt
+  };
+  const template = {
+    ...body,
+    template_hash: sha256Hex(body)
+  };
+  const templateDir = join(harnessPath(root), 'templates', safeTemplateId);
+  await writeJsonFile(join(templateDir, 'template.json'), template);
+  return {
+    status: 'template_created',
+    template_id: safeTemplateId,
+    template_hash: template.template_hash,
+    template_path: join(templateDir, 'template.json'),
+    validation: template.validation
+  };
+}
+
+export async function instantiateTemplate({
+  root,
+  templateId,
+  changeId,
+  packageId = null,
+  version = '1.0.0',
+  title = null,
+  intent = null,
+  actor = 'cli'
+}) {
+  await initWorkspace({ root });
+  const template = await readTemplateRecord(root, templateId);
+  const safeChangeId = safeIdSegment(changeId, 'change id');
+  if (safeChangeId.toLowerCase() === 'archive') {
+    throw new Error('Invalid reserved change id: archive');
+  }
+  const safePackageId = safeIdSegment(packageId ?? template.spec.package_id ?? safeChangeId, 'package id');
+  const safeVersion = safeIdSegment(version ?? template.spec.version ?? '1.0.0', 'package version');
+  const changeDir = join(harnessPath(root), 'changes', safeChangeId);
+  if (await fileExists(changeDir)) {
+    throw new Error(`Change workspace already exists: ${safeChangeId}`);
+  }
+  const spec = {
+    ...structuredClone(template.spec),
+    package_id: safePackageId,
+    version: safeVersion,
+    metadata: {
+      ...(template.spec.metadata ?? {}),
+      generated_by: 'template-instantiation',
+      template_id: template.template_id,
+      template_hash: template.template_hash ?? sha256Hex(template)
+    }
+  };
+  const compiled = await compilePackage({ root, spec });
+  const now = new Date().toISOString();
+  const changeTitle = stringOrDefault(title, template.name);
+  const changeIntent = stringOrDefault(intent, template.description || 'Harness template instantiation');
+  const preview = buildTemplateContractPreview(compiled.lock, now);
+  await ensureDir(changeDir);
+  await writeJsonFile(join(changeDir, 'change.json'), {
+    schema_version: 1,
+    change_id: safeChangeId,
+    title: changeTitle,
+    intent: changeIntent,
+    package_id: safePackageId,
+    version: safeVersion,
+    template_ref: {
+      template_id: template.template_id,
+      template_hash: template.template_hash ?? null,
+      source: template.source ?? 'workspace'
+    },
+    status: 'draft',
+    created_by: actor,
+    created_at: now,
+    updated_at: now
+  });
+  await writeTextFile(join(changeDir, 'spec.md'), templateMarkdown({ title: changeTitle, heading: '需求规格', intent: changeIntent, template }));
+  await writeTextFile(join(changeDir, 'design.md'), templateMarkdown({ title: `${changeTitle} 设计`, heading: '设计方案', intent: changeIntent, template }));
+  await writeTextFile(join(changeDir, 'test.md'), templateMarkdown({ title: `${changeTitle} 测试`, heading: '测试方案', intent: '按模板 evidence gate 验收每个阶段产物。', template }));
+  await writeTextFile(join(changeDir, 'proposal.md'), templateMarkdown({ title: `${changeTitle} 变更提案`, heading: '变更提案', intent: `Package: ${safePackageId}@${safeVersion}`, template }));
+  await writeTextFile(join(changeDir, 'tasks.md'), templateTasksMarkdown(compiled.lock));
+  await writeJsonFile(join(changeDir, 'package.spec.json'), spec);
+  await writeJsonFile(join(changeDir, 'contract.preview.json'), preview);
+  await writeJsonFile(join(changeDir, 'contract.diff.json'), preview.diff);
+  await writeJsonFile(join(changeDir, 'template.instantiation.json'), {
+    schema_version: 1,
+    status: 'template_instantiated',
+    change_id: safeChangeId,
+    template_id: template.template_id,
+    template_hash: template.template_hash ?? null,
+    template_ref: {
+      template_id: template.template_id,
+      template_hash: template.template_hash ?? null,
+      source: template.source ?? 'workspace'
+    },
+    package_id: safePackageId,
+    version: safeVersion,
+    package_ref: {
+      package_id: safePackageId,
+      version: safeVersion,
+      package_hash: compiled.packageHash
+    },
+    package_hash: compiled.packageHash,
+    package_lock_path: compiled.packageLockPath,
+    created_by: actor,
+    created_at: now,
+    instantiated_by: actor,
+    instantiated_at: now
+  });
+  return {
+    status: 'template_instantiated',
+    change_id: safeChangeId,
+    template_id: template.template_id,
+    package_id: safePackageId,
+    version: safeVersion,
+    package_hash: compiled.packageHash,
+    change_dir: changeDir,
+    spec_path: join(changeDir, 'package.spec.json'),
+    preview_path: join(changeDir, 'contract.preview.json')
+  };
+}
+
 export async function upsertAnchorProviderTrust({
   root,
   providerId,
@@ -4268,6 +4500,144 @@ function packageChannelPath(root, packageId, channel) {
 
 function packagePinPath(root, scope, packageId) {
   return join(harnessPath(root), 'registry', 'pins', ...scope.split('/'), `${packageId}.json`);
+}
+
+function templatePath(root, templateId) {
+  return join(harnessPath(root), 'templates', safeIdSegment(templateId, 'template id'), 'template.json');
+}
+
+async function readTemplateRecord(root, templateId) {
+  const safeTemplateId = safeIdSegment(templateId, 'template id');
+  const persisted = await readJsonFile(templatePath(root, safeTemplateId), null);
+  if (persisted) {
+    return persisted;
+  }
+  const builtin = BUILTIN_TEMPLATES.find((template) => template.template_id === safeTemplateId);
+  if (builtin) {
+    return materializeTemplateRecord(builtin);
+  }
+  throw new Error(`Harness template not found: ${safeTemplateId}`);
+}
+
+function materializeTemplateRecord(template) {
+  const body = {
+    ...structuredClone(template),
+    validation: template.validation ?? summarizeTemplateSpecValidation(template.spec)
+  };
+  return {
+    ...body,
+    template_hash: template.template_hash ?? sha256Hex(body)
+  };
+}
+
+function summarizeTemplateRecord(template, source = template.source ?? 'workspace') {
+  const record = materializeTemplateRecord({ ...template, source });
+  return {
+    schema_version: record.schema_version ?? 1,
+    template_id: record.template_id,
+    template_hash: record.template_hash,
+    name: record.name,
+    description: record.description ?? '',
+    category: record.category ?? 'custom',
+    tags: record.tags ?? [],
+    source,
+    validation: record.validation,
+    spec: {
+      package_id: record.spec?.package_id ?? null,
+      version: record.spec?.version ?? null,
+      entry_stage: record.spec?.entry_stage ?? null,
+      stage_count: record.spec?.stages?.length ?? 0,
+      gate_count: record.spec?.gates?.length ?? 0,
+      capability_count: record.spec?.capability_bindings?.length ?? 0
+    },
+    updated_at: record.updated_at ?? record.created_at ?? null
+  };
+}
+
+function summarizeTemplateSpecValidation(spec) {
+  return {
+    status: 'valid',
+    package_hash: null,
+    spec_hash: sha256Hex(spec ?? {}),
+    stage_count: spec?.stages?.length ?? 0,
+    gate_count: spec?.gates?.length ?? 0,
+    capability_count: spec?.capability_bindings?.length ?? 0
+  };
+}
+
+function buildTemplateContractPreview(packageLock, generatedAt) {
+  const diff = {
+    schema_version: 1,
+    status: 'new',
+    previous_package_hash: null,
+    next_package_hash: packageLock.package_hash,
+    changed_sections: ['runtime_plan', 'stage_contracts', 'capability_plan', 'evidence_contract', 'policy_bundle'],
+    sections: {}
+  };
+  return {
+    schema_version: 1,
+    status: 'compiled',
+    package_id: packageLock.package_id,
+    version: packageLock.version,
+    package_hash: packageLock.package_hash,
+    spec_hash: packageLock.spec_hash,
+    spec_snapshot: packageLock.spec_snapshot,
+    runtime_plan: packageLock.runtime_plan,
+    stage_contracts: packageLock.stage_contracts,
+    capability_plan: packageLock.capability_plan,
+    evidence_contract: packageLock.evidence_contract,
+    policy_bundle: packageLock.policy_bundle,
+    checkpoint_plan: packageLock.checkpoint_plan,
+    recovery_plan: packageLock.recovery_plan,
+    context_plan: packageLock.context_plan,
+    trace_plan: packageLock.trace_plan,
+    evolution_plan: packageLock.evolution_plan,
+    dependencies: packageLock.dependencies,
+    gates: packageLock.gates,
+    generated_at: generatedAt,
+    diff
+  };
+}
+
+function templateMarkdown({ title, heading, intent, template }) {
+  return [
+    `# ${title}`,
+    '',
+    `## ${heading}`,
+    intent,
+    '',
+    '## 模板来源',
+    `- Template: ${template.template_id}`,
+    `- Name: ${template.name}`,
+    `- Category: ${template.category ?? 'custom'}`,
+    '',
+    '## 控制链路',
+    'Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution',
+    ''
+  ].join('\n');
+}
+
+function templateTasksMarkdown(packageLock) {
+  const stages = packageLock.runtime_plan?.stages ?? [];
+  return [
+    `# ${packageLock.package_id} 执行任务`,
+    '',
+    ...stages.map((stage) => `- [ ] ${stage.stage_id}: ${stage.title ?? stage.stage_id}`),
+    '- [ ] 发布前治理审查',
+    '- [ ] Package 发布与 Instance 安装',
+    '- [ ] Run 验收与 Evolution 沉淀',
+    ''
+  ].join('\n');
+}
+
+function normalizeStringList(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    return value.split(',').map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
 }
 
 function anchorProviderTrustPath(root) {

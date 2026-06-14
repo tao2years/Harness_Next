@@ -1,5 +1,24 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Template Center 与模板实例化
+
+更新时间：2026-06-14
+
+模板中心已经具备首批可用能力：
+
+- `.harness/templates/` 不再只是占位目录。
+- Runtime 提供 `listTemplates()`、`createTemplate()`、`instantiateTemplate()`。
+- 内置模板包括 `frontend-feature-delivery` 和 `refactor-standard`。
+- 工作区模板持久化为 `.harness/templates/{template_id}/template.json`。
+- CLI 提供 `template list`、`template create`、`template instantiate`。
+- Workbench snapshot 暴露 `templates[]`。
+- Workbench 提供模板中心面板、`/api/templates/create` 和 `/api/templates/instantiate`。
+- 模板实例化会生成 `.harness/changes/{change_id}/`，包含 spec/design/test/proposal/tasks、`package.spec.json`、`contract.preview.json`、`contract.diff.json` 和 `template.instantiation.json`。
+- 模板实例化会同步编译 `.harness/packages/{package_id}/{version}/package.lock.json`，使模板产物进入现有 Package / Instance / Runtime 主链路。
+- Change 摘要可以看到 `template_ref` 和 `template_instantiation`。
+
+当前仍待深化：模板参数 schema、变量替换、模板版本化、模板发布通道、Instance Wizard、模板质量评分与 Evolution 回灌。
+
 ## 最新记忆：Provider Trust Bundle
 
 更新时间：2026-06-14

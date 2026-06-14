@@ -1,5 +1,24 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Template Center 与模板实例化
+
+更新时间：2026-06-14 21:03:22 +08:00
+
+本轮已把模板中心从目录占位推进到首批可用能力：
+
+- Runtime 已支持内置模板、工作区模板、模板列表、模板创建和模板实例化。
+- CLI 已支持 `template list`、`template create`、`template instantiate`。
+- Workbench 已支持模板列表、模板创建和模板实例化。
+- 模板实例化会生成 change workspace、契约预览、实例化记录和编译后的 PackageLock。
+- Workbench snapshot 已暴露 `templates[]`、`changes[].template_ref` 和 `changes[].template_instantiation`。
+
+剩余缺口更新：
+
+- “Template Center / 模板中心”首批链路已落地，但模板参数 schema、变量替换、模板版本化、模板发布通道和模板质量评分仍未完成。
+- “Instance Wizard”仍是下一块关键缺口，需要从已实例化 Package 继续生成 InstanceLock。
+- “Contract Editor”仍需图形化编排、策略模板和更强的模板联动。
+- “Evolution”仍需把模板复用、失败经验和模板改进建议回灌到模板中心。
+
 ## 最新更新：Provider Trust Bundle
 
 更新时间：2026-06-14 22:45:00 +08:00
