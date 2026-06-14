@@ -23,6 +23,7 @@ import {
   anchorGovernanceAuditReport,
   generateGovernanceAuditReport,
   createInstance,
+  createInstanceWizard,
   startRun,
   statusRun,
   validateRunById,
@@ -160,6 +161,9 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--version') {
       parsed.version = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--environment') {
+      parsed.environment = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--channel') {
       parsed.channel = requireOptionValue(args, index, token);
@@ -308,6 +312,18 @@ export async function runCli(argv = process.argv.slice(2)) {
       root: args.root,
       packageLockPath: compiled.packageLockPath,
       request: args.request ?? 'Harness instance',
+      instanceConfig: await readInstanceConfig(args)
+    });
+  }
+  if (command === 'instance' && args.subcommand === 'wizard') {
+    return createInstanceWizard({
+      root: args.root,
+      changeId: args.changeId ?? null,
+      packageLockPath: args.packageLockPath ?? null,
+      request: args.request ?? null,
+      environment: args.environment ?? 'local',
+      actor: args.actor ?? 'cli',
+      approver: args.approver ?? 'human',
       instanceConfig: await readInstanceConfig(args)
     });
   }

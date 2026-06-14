@@ -1158,7 +1158,8 @@ export async function createInstance({
   policyOverrides = null,
   deliverySettings = null,
   registryRef = null,
-  compatibility = null
+  compatibility = null,
+  sourceRef = null
 }) {
   await initWorkspace({ root });
   const packageLock = await readJsonFile(packageLockPath);
@@ -1188,6 +1189,7 @@ export async function createInstance({
     package_lock_path: packageLockPath,
     ...(registryRef ? { registry_ref: registryRef } : {}),
     ...(compatibility ? { compatibility } : {}),
+    ...(sourceRef ? { source_ref: sourceRef } : {}),
     request,
     repo_set: binding.repo_set,
     branch: binding.branch,
@@ -1213,6 +1215,77 @@ export async function createInstance({
   const instanceLockPath = join(instanceDir, 'instance.lock.json');
   await writeJsonFile(instanceLockPath, lock);
   return { instanceId, instanceHash, instanceLockPath, lock };
+}
+
+export async function createInstanceWizard({
+  root,
+  changeId = null,
+  packageLockPath = null,
+  request = null,
+  environment = 'local',
+  actor = 'agent',
+  approver = 'human',
+  instanceConfig = null
+}) {
+  await initWorkspace({ root });
+  const resolved = await resolveInstanceWizardPackageLock({ root, changeId, packageLockPath });
+  const wizardRequest = stringOrDefault(
+    request,
+    resolved.change?.title ? `Instance for ${resolved.change.title}` : 'Harness instance wizard'
+  );
+  const sourceRef = {
+    kind: resolved.change_id ? 'change_workspace' : 'package_lock',
+    change_id: resolved.change_id ?? null,
+    template_ref: resolved.change?.template_ref ?? resolved.instantiation?.template_ref ?? null,
+    package_ref: {
+      package_id: resolved.packageLock.package_id,
+      version: resolved.packageLock.version,
+      package_hash: resolved.packageLock.package_hash
+    },
+    package_lock_path: resolved.packageLockPath
+  };
+  const created = await createInstance({
+    root,
+    packageLockPath: resolved.packageLockPath,
+    request: wizardRequest,
+    environment,
+    actor,
+    approver,
+    instanceConfig,
+    sourceRef
+  });
+  const now = new Date().toISOString();
+  const wizardRecord = {
+    schema_version: 1,
+    status: 'instance_wizard_completed',
+    change_id: resolved.change_id ?? null,
+    source_ref: sourceRef,
+    instance_id: created.instanceId,
+    instance_hash: created.instanceHash,
+    instance_lock_path: created.instanceLockPath,
+    package_lock_path: resolved.packageLockPath,
+    package_ref: sourceRef.package_ref,
+    created_by: actor,
+    created_at: now
+  };
+  await writeJsonFile(join(harnessPath(root), 'instances', created.instanceId, 'wizard.json'), wizardRecord);
+  if (resolved.change_id) {
+    await writeJsonFile(join(harnessPath(root), 'changes', resolved.change_id, 'instance.wizard.json'), wizardRecord);
+  }
+  return {
+    status: 'instance_wizard_completed',
+    change_id: resolved.change_id ?? null,
+    package_id: resolved.packageLock.package_id,
+    version: resolved.packageLock.version,
+    package_hash: resolved.packageLock.package_hash,
+    packageLockPath: resolved.packageLockPath,
+    instanceId: created.instanceId,
+    instanceHash: created.instanceHash,
+    instanceLockPath: created.instanceLockPath,
+    wizardPath: join(harnessPath(root), 'instances', created.instanceId, 'wizard.json'),
+    changeWizardPath: resolved.change_id ? join(harnessPath(root), 'changes', resolved.change_id, 'instance.wizard.json') : null,
+    source_ref: sourceRef
+  };
 }
 
 function normalizeInstanceBinding({
@@ -1249,6 +1322,51 @@ function normalizeInstanceBinding({
     secret_profile: normalizeSecretProfile(config.secret_profile ?? secretProfile),
     policy_overrides: normalizePolicyOverrides(config.policy_overrides ?? policyOverrides),
     delivery_settings: normalizeDeliverySettings(config.delivery_settings ?? deliverySettings)
+  };
+}
+
+async function resolveInstanceWizardPackageLock({ root, changeId = null, packageLockPath = null }) {
+  if (packageLockPath) {
+    const packageLock = await readJsonFile(packageLockPath);
+    assertPackageLockHash(packageLock);
+    return {
+      packageLockPath,
+      packageLock,
+      change_id: null,
+      change: null,
+      instantiation: null
+    };
+  }
+  if (!changeId) {
+    throw new Error('Instance wizard requires changeId or packageLockPath');
+  }
+  const safeChangeId = safeIdSegment(changeId, 'change id');
+  const changeDir = join(harnessPath(root), 'changes', safeChangeId);
+  const change = await readJsonFile(join(changeDir, 'change.json'), null);
+  const instantiation = await readJsonFile(join(changeDir, 'template.instantiation.json'), null);
+  const instantiationPackageLockPath = instantiation?.package_lock_path ?? null;
+  if (instantiationPackageLockPath) {
+    const packageLock = await readJsonFile(instantiationPackageLockPath);
+    assertPackageLockHash(packageLock);
+    return {
+      packageLockPath: instantiationPackageLockPath,
+      packageLock,
+      change_id: safeChangeId,
+      change,
+      instantiation
+    };
+  }
+  const spec = await readJsonFile(join(changeDir, 'package.spec.json'), null);
+  if (!spec) {
+    throw new Error(`Change workspace package spec not found: ${safeChangeId}`);
+  }
+  const compiled = await compilePackage({ root, spec });
+  return {
+    packageLockPath: compiled.packageLockPath,
+    packageLock: compiled.lock,
+    change_id: safeChangeId,
+    change,
+    instantiation
   };
 }
 

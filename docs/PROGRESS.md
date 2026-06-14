@@ -1,5 +1,42 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Instance Wizard
+
+更新时间：2026-06-14 21:18:42 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把模板实例化后的变更工作区继续推进到可运行实例边界，闭合 `Template -> Change -> Package -> Instance -> Runtime`。
+
+已完成：
+
+- Runtime 新增 `createInstanceWizard()`。
+- Runtime `createInstance()` 支持写入 `source_ref`。
+- Instance Wizard 可从 `.harness/changes/{change_id}/template.instantiation.json` 解析 PackageLock。
+- 无模板实例化记录时，可从 `.harness/changes/{change_id}/package.spec.json` 重新编译 PackageLock。
+- Instance Wizard 可直接接受显式 `packageLockPath`。
+- Instance Wizard 写入 `.harness/instances/{instance_id}/wizard.json`。
+- Instance Wizard 写入 `.harness/changes/{change_id}/instance.wizard.json`。
+- CLI 新增 `instance wizard`，支持 `--change-id`、`--package-lock`、`--environment` 和既有 instance config 参数。
+- Workbench 新增 `POST /api/instances/wizard`。
+- Workbench 新增 `Instance Wizard` 面板，支持 repo set、target paths、permissions、adapter bindings、secret profile、delivery settings。
+- Workbench snapshot 的 `instances[]` 新增 `source_ref` 和 `wizard`。
+- Workbench Instance 卡片展示来源 change、来源 template 和 wizard 状态。
+- `POST /api/packages/install` 透传结构化 `instance_config`，使 registry install 和 wizard 共享边界配置模型。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-14-instance-wizard.md
+```
+
+下一步优先级：
+
+1. 模板参数 schema、变量替换和模板版本化。
+2. Instance Wizard 可视化步骤状态、配置校验提示和推荐值。
+3. Package publish / install / wizard 的统一编排。
+4. Contract Editor 图形化编排和策略模板。
+5. Secret provider、delivery 自动推进策略和远程 Git / CI / MCP provider。
+
 ## 最新增量：Template Center 与模板实例化
 
 更新时间：2026-06-14 21:03:22 +08:00

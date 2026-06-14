@@ -15,6 +15,7 @@ import {
   advanceRun,
   compilePackage,
   createTemplate,
+  createInstanceWizard,
   distillContext,
   executeRecovery,
   extractEvolutionCandidates,
@@ -187,9 +188,28 @@ export function createWorkbenchServer({ root }) {
           version: body.version ?? 'latest',
           scope: body.scope ?? null,
           runtimeSchemaVersion: body.runtime_schema_version ?? 1,
-          request: body.request ?? 'Workbench package install'
+          request: body.request ?? 'Workbench package install',
+          instanceConfig: parseInstanceWizardConfig(body)
         });
         sendJson(response, 201, install);
+        return;
+      }
+      if (url.pathname === '/api/instances/wizard') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await createInstanceWizard({
+          root,
+          changeId: body.change_id ?? null,
+          packageLockPath: body.package_lock_path ?? null,
+          request: body.request ?? null,
+          environment: body.environment ?? 'local',
+          actor: body.actor ?? 'workbench',
+          approver: body.approver ?? 'human',
+          instanceConfig: parseInstanceWizardConfig(body)
+        }));
         return;
       }
       if (url.pathname === '/api/runs/start') {
@@ -795,6 +815,27 @@ tests|command_result|npm test</textarea></label>
           <label class="full">请求说明<input name="request" value="Workbench package install" autocomplete="off"></label>
           <button class="primary-button" type="submit">安装</button>
           <p id="install-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel wide">
+        <div class="panel-title"><h2>Instance Wizard</h2></div>
+        <form id="instance-wizard-form" class="form-grid">
+          <label>变更 ID<input name="change_id" value="us-001-template-flow" autocomplete="off"></label>
+          <label class="full">PackageLock 路径<input name="package_lock_path" autocomplete="off" placeholder="留空时从变更工作区解析"></label>
+          <label>环境<input name="environment" value="local" autocomplete="off"></label>
+          <label>Actor<input name="actor" value="workbench" autocomplete="off"></label>
+          <label>Approver<input name="approver" value="human" autocomplete="off"></label>
+          <label class="full">请求说明<input name="request" value="Instance Wizard from Workbench" autocomplete="off"></label>
+          <label class="full">Repo Set<textarea name="repo_set" rows="2" spellcheck="false">primary|.|current|primary</textarea></label>
+          <label class="full">Target Paths<input name="target_paths" value="." autocomplete="off"></label>
+          <label class="full">Permissions<textarea name="permissions" rows="2" spellcheck="false">bash_command|repo|allow|enforced</textarea></label>
+          <label class="full">Adapter Bindings<textarea name="adapter_bindings" rows="2" spellcheck="false">codeagentcli|runtime_host|local|execute</textarea></label>
+          <label>Secret Profile<input name="secret_profile_id" value="none" autocomplete="off"></label>
+          <label>Secret Required<input name="secret_required" value="false" autocomplete="off"></label>
+          <label>Delivery Mode<input name="delivery_mode" value="manual" autocomplete="off"></label>
+          <label>Auto Advance<input name="auto_advance" value="false" autocomplete="off"></label>
+          <button class="primary-button" type="submit">生成 Instance</button>
+          <p id="instance-wizard-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
@@ -2243,7 +2284,11 @@ function renderInstances(instances) {
     const targets = (instance.target_paths ?? []).join(', ') || '.';
     const permissions = (instance.permissions ?? []).map((permission) => permission.capability + ':' + permission.effect).join(', ') || '无权限声明';
     const adapters = (instance.adapter_bindings ?? []).map((binding) => binding.adapter_id + ':' + binding.kind).join(', ') || '无 Adapter';
-    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? '兼容' : '未检查') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div><div class="muted">Repo：' + escapeHtml(repos) + ' · Branch：' + escapeHtml(instance.branch ?? 'current') + ' · Target：' + escapeHtml(targets) + '</div><div class="muted">Permission：' + escapeHtml(permissions) + '</div><div class="muted">Adapter：' + escapeHtml(adapters) + ' · Secret：' + escapeHtml(instance.secret_profile?.profile_id ?? 'none') + '</div></article>';
+    const source = instance.source_ref?.change_id
+      ? '<div class="muted">Source：Change ' + escapeHtml(instance.source_ref.change_id) + ' · Template ' + escapeHtml(instance.source_ref.template_ref?.template_id ?? 'none') + '</div>'
+      : '';
+    const wizard = instance.wizard ? '<div class="muted">Wizard：' + escapeHtml(instance.wizard.status) + ' · ' + escapeHtml(instance.wizard.created_by ?? 'unknown') + '</div>' : '';
+    return '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(instance.instance_id) + '</div><div class="muted">' + escapeHtml(registry) + '</div></div><span class="badge ' + className(instance.compatibility?.compatible ? 'published' : 'unknown') + '">' + (instance.compatibility?.compatible ? '兼容' : '未检查') + '</span></div><div class="muted">' + escapeHtml(instance.request ?? '') + '</div>' + source + wizard + '<div class="muted">Repo：' + escapeHtml(repos) + ' · Branch：' + escapeHtml(instance.branch ?? 'current') + ' · Target：' + escapeHtml(targets) + '</div><div class="muted">Permission：' + escapeHtml(permissions) + '</div><div class="muted">Adapter：' + escapeHtml(adapters) + ' · Secret：' + escapeHtml(instance.secret_profile?.profile_id ?? 'none') + '</div></article>';
   }).join('');
 }
 
@@ -2774,6 +2819,55 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
 
+function parseCsv(value) {
+  return String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+}
+
+function parseRepoSetRows(value) {
+  return String(value ?? '').split(/\\r?\\n/).map((row, index) => {
+    const [repo_id, root, branch, role] = row.split('|').map((part) => part.trim());
+    if (!repo_id && !root && !branch && !role) {
+      return null;
+    }
+    return {
+      repo_id: repo_id || (index === 0 ? 'primary' : 'repo-' + (index + 1)),
+      root: root || '.',
+      branch: branch || null,
+      role: role || (index === 0 ? 'primary' : 'dependency')
+    };
+  }).filter(Boolean);
+}
+
+function parsePermissionRows(value) {
+  return String(value ?? '').split(/\\r?\\n/).map((row) => {
+    const [capability, resource_scope, effect, enforceability] = row.split('|').map((part) => part.trim());
+    if (!capability && !resource_scope && !effect && !enforceability) {
+      return null;
+    }
+    return {
+      capability: capability || '*',
+      resource_scope: resource_scope || 'repo',
+      effect: effect || 'allow',
+      enforceability: enforceability || 'observed'
+    };
+  }).filter(Boolean);
+}
+
+function parseAdapterBindingRows(value) {
+  return String(value ?? '').split(/\\r?\\n/).map((row) => {
+    const [adapter_id, kind, trust_level, operations] = row.split('|').map((part) => part.trim());
+    if (!adapter_id && !kind && !trust_level && !operations) {
+      return null;
+    }
+    return {
+      adapter_id: adapter_id || 'codeagentcli',
+      kind: kind || 'runtime_host',
+      trust_level: trust_level || 'local',
+      operations: parseCsv(operations || '')
+    };
+  }).filter(Boolean);
+}
+
 function loadAuditReportDetailFromElement(item) {
   loadAuditReportDetail(item.dataset.auditReportId, item.dataset.auditFindingIndex, item.dataset.auditFindingId);
   document.getElementById('audit-report-detail').scrollIntoView({ block: 'start' });
@@ -3119,6 +3213,48 @@ document.getElementById('install-form').addEventListener('submit', async (event)
     return;
   }
   status.textContent = '已安装 ' + result.package_id + '@' + result.version;
+  await load();
+});
+document.getElementById('instance-wizard-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('instance-wizard-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    change_id: data.get('change_id') || undefined,
+    package_lock_path: data.get('package_lock_path') || undefined,
+    request: data.get('request') || 'Instance Wizard from Workbench',
+    environment: data.get('environment') || 'local',
+    actor: data.get('actor') || 'workbench',
+    approver: data.get('approver') || 'human',
+    instance_config: {
+      repo_set: parseRepoSetRows(data.get('repo_set')),
+      target_paths: parseCsv(data.get('target_paths')),
+      permissions: parsePermissionRows(data.get('permissions')),
+      adapter_bindings: parseAdapterBindingRows(data.get('adapter_bindings')),
+      secret_profile: {
+        profile_id: data.get('secret_profile_id') || 'none',
+        required: String(data.get('secret_required') || 'false').toLowerCase() === 'true',
+        refs: []
+      },
+      delivery_settings: {
+        mode: data.get('delivery_mode') || 'manual',
+        auto_advance: String(data.get('auto_advance') || 'false').toLowerCase() === 'true'
+      }
+    }
+  };
+  status.textContent = '生成 Instance 中';
+  const response = await fetch('/api/instances/wizard', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Instance Wizard 失败';
+    return;
+  }
+  status.textContent = '已生成 Instance ' + result.instanceId;
+  document.querySelector('#run-form [name="instance_id"]').value = result.instanceId;
   await load();
 });
 document.getElementById('run-form').addEventListener('submit', async (event) => {
@@ -3510,6 +3646,111 @@ function normalizeTags(value) {
     return value.split(',').map((item) => item.trim()).filter(Boolean);
   }
   return [];
+}
+
+function parseInstanceWizardConfig(body) {
+  if (body.instance_config && typeof body.instance_config === 'object' && !Array.isArray(body.instance_config)) {
+    return body.instance_config;
+  }
+  if (typeof body.instance_config_json === 'string' && body.instance_config_json.trim() !== '') {
+    return JSON.parse(body.instance_config_json);
+  }
+  const hasWizardFields = [
+    'repo_set',
+    'target_paths',
+    'permissions',
+    'adapter_bindings',
+    'secret_profile_id',
+    'secret_required',
+    'delivery_mode',
+    'auto_advance'
+  ].some((key) => body[key] !== undefined && body[key] !== null && body[key] !== '');
+  if (!hasWizardFields) {
+    return null;
+  }
+  return {
+    repo_set: parseRepoSetRows(body.repo_set),
+    target_paths: normalizeCsv(body.target_paths),
+    permissions: parsePermissionRows(body.permissions),
+    adapter_bindings: parseAdapterBindingRows(body.adapter_bindings),
+    secret_profile: {
+      profile_id: stringOrDefault(body.secret_profile_id, 'none'),
+      required: parseBooleanValue(body.secret_required),
+      refs: []
+    },
+    delivery_settings: {
+      mode: stringOrDefault(body.delivery_mode, 'manual'),
+      auto_advance: parseBooleanValue(body.auto_advance)
+    }
+  };
+}
+
+function normalizeCsv(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  return String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+}
+
+function parseRepoSetRows(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+  return String(value ?? '').split(/\r?\n/).map((row, index) => {
+    const [repo_id, root, branch, role] = row.split('|').map((part) => part.trim());
+    if (!repo_id && !root && !branch && !role) {
+      return null;
+    }
+    return {
+      repo_id: repo_id || (index === 0 ? 'primary' : `repo-${index + 1}`),
+      root: root || '.',
+      branch: branch || null,
+      role: role || (index === 0 ? 'primary' : 'dependency')
+    };
+  }).filter(Boolean);
+}
+
+function parsePermissionRows(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+  return String(value ?? '').split(/\r?\n/).map((row) => {
+    const [capability, resource_scope, effect, enforceability] = row.split('|').map((part) => part.trim());
+    if (!capability && !resource_scope && !effect && !enforceability) {
+      return null;
+    }
+    return {
+      capability: capability || '*',
+      resource_scope: resource_scope || 'repo',
+      effect: effect || 'allow',
+      enforceability: enforceability || 'observed'
+    };
+  }).filter(Boolean);
+}
+
+function parseAdapterBindingRows(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+  return String(value ?? '').split(/\r?\n/).map((row) => {
+    const [adapter_id, kind, trust_level, operations] = row.split('|').map((part) => part.trim());
+    if (!adapter_id && !kind && !trust_level && !operations) {
+      return null;
+    }
+    return {
+      adapter_id: adapter_id || 'codeagentcli',
+      kind: kind || 'runtime_host',
+      trust_level: trust_level || 'local',
+      operations: normalizeCsv(operations || '')
+    };
+  }).filter(Boolean);
+}
+
+function parseBooleanValue(value) {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  return String(value ?? 'false').toLowerCase() === 'true';
 }
 
 function resolveWorkspaceFilePath(root, value) {

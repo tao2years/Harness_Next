@@ -243,6 +243,31 @@ test('parseCliArgs dispatches supported harness commands', () => {
     intent: 'instantiate template'
   });
   assert.deepEqual(parseCliArgs([
+    'instance',
+    'wizard',
+    '--root',
+    'D:/repo',
+    '--change-id',
+    'us-001-template-flow',
+    '--request',
+    'create instance',
+    '--environment',
+    'dev',
+    '--actor',
+    'architect',
+    '--approver',
+    'lead'
+  ]), {
+    command: 'instance',
+    subcommand: 'wizard',
+    root: 'D:/repo',
+    changeId: 'us-001-template-flow',
+    request: 'create instance',
+    environment: 'dev',
+    actor: 'architect',
+    approver: 'lead'
+  });
+  assert.deepEqual(parseCliArgs([
     'trust',
     'provider-add',
     '--root',

@@ -1,5 +1,28 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Instance Wizard
+
+更新时间：2026-06-14 21:18:42 +08:00
+
+本轮已把模板实例化后的变更工作区推进到可运行实例边界：
+
+- Runtime 已支持 `createInstanceWizard()`。
+- InstanceLock 已支持 `source_ref`，可追踪来源 change、template、package 和 PackageLock。
+- Instance Wizard 可从 change workspace 的 `template.instantiation.json` 解析 PackageLock。
+- Instance Wizard 可从 change workspace 的 `package.spec.json` 重新编译 PackageLock。
+- CLI 已支持 `instance wizard`。
+- Workbench 已支持 `/api/instances/wizard` 和 Instance Wizard 面板。
+- Workbench snapshot 已暴露 `instances[].source_ref` 和 `instances[].wizard`。
+- Instance Wizard 记录持久化到 instance 目录和 change workspace。
+
+剩余缺口更新：
+
+- “Package -> Instance” 的首批产品链路已落地。
+- Instance Wizard 仍需要步骤化 UI、强校验提示、推荐配置和团队策略约束。
+- Package publish / install / wizard 仍需要统一编排，避免用户在 draft package、registry package、change workspace 之间手动判断。
+- Template Center 仍需要参数 schema、变量替换、版本化和模板发布通道。
+- Secret provider、delivery 自动推进策略、远程 Git / CI / MCP provider 仍需补齐。
+
 ## 最新更新：Template Center 与模板实例化
 
 更新时间：2026-06-14 21:03:22 +08:00

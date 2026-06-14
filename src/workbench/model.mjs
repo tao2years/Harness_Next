@@ -971,12 +971,15 @@ async function readInstances(harnessRoot) {
     if (!lock) {
       continue;
     }
+    const wizard = await readJsonFile(join(harnessRoot, 'instances', instanceId, 'wizard.json'), null);
     instances.push({
       instance_id: lock.instance_id,
       instance_hash: lock.instance_hash,
       package_hash: lock.package_hash,
       package_ref: lock.package_ref,
       package_lock_path: lock.package_lock_path ?? null,
+      source_ref: lock.source_ref ?? wizard?.source_ref ?? null,
+      wizard: wizard ? summarizeInstanceWizard(wizard) : null,
       registry_ref: lock.registry_ref ?? null,
       compatibility: lock.compatibility ?? null,
       request: lock.request,
@@ -995,6 +998,18 @@ async function readInstances(harnessRoot) {
     });
   }
   return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
+}
+
+function summarizeInstanceWizard(wizard) {
+  return {
+    status: wizard.status,
+    change_id: wizard.change_id ?? null,
+    source_ref: wizard.source_ref ?? null,
+    package_ref: wizard.package_ref ?? null,
+    instance_lock_path: wizard.instance_lock_path ?? null,
+    created_by: wizard.created_by ?? null,
+    created_at: wizard.created_at ?? null
+  };
 }
 
 async function readRuns(harnessRoot, evidence = [], traces = []) {

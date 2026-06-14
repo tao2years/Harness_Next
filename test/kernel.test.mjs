@@ -10,6 +10,8 @@ import {
   initWorkspace,
   compilePackage,
   createInstance,
+  createInstanceWizard,
+  instantiateTemplate,
   startRun,
   statusRun,
   validateRunById,
@@ -172,6 +174,56 @@ test('instance create CLI accepts structured instance config files', async () =>
   assert.deepEqual(lock.target_paths, ['src']);
   assert.equal(lock.permissions[0].enforceability, 'enforced');
   assert.equal(lock.adapter_bindings[0].operations[0], 'execute');
+});
+
+test('instance wizard creates a runnable instance from a template change workspace', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-instance-wizard-'));
+  await mkdir(join(root, 'src'), { recursive: true });
+  const instantiated = await instantiateTemplate({
+    root,
+    templateId: 'frontend-feature-delivery',
+    changeId: 'us-010-instance-wizard',
+    packageId: 'instance-wizard-flow',
+    version: '1.0.0',
+    title: 'Instance Wizard Flow',
+    intent: 'create instance from template change'
+  });
+
+  const wizard = await createInstanceWizard({
+    root,
+    changeId: instantiated.change_id,
+    request: 'configured template instance',
+    environment: 'dev',
+    actor: 'architect',
+    approver: 'lead',
+    instanceConfig: {
+      repo_set: [{ repo_id: 'primary', root: '.', branch: 'main', role: 'primary' }],
+      target_paths: ['src'],
+      permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+      adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local', operations: ['execute'] }],
+      secret_profile: { profile_id: 'none', required: false },
+      delivery_settings: { mode: 'manual', auto_advance: false }
+    }
+  });
+  const lock = JSON.parse(await readFile(wizard.instanceLockPath, 'utf8'));
+  const wizardRecord = JSON.parse(await readFile(wizard.wizardPath, 'utf8'));
+  const changeWizard = JSON.parse(await readFile(wizard.changeWizardPath, 'utf8'));
+  const run = await startRun({
+    root,
+    runId: 'run-instance-wizard',
+    request: 'run wizard instance',
+    instanceLockPath: wizard.instanceLockPath
+  });
+
+  assert.equal(wizard.status, 'instance_wizard_completed');
+  assert.equal(lock.request, 'configured template instance');
+  assert.equal(lock.environment, 'dev');
+  assert.deepEqual(lock.target_paths, ['src']);
+  assert.equal(lock.source_ref.change_id, 'us-010-instance-wizard');
+  assert.equal(lock.source_ref.template_ref.template_id, 'frontend-feature-delivery');
+  assert.equal(wizardRecord.instance_id, wizard.instanceId);
+  assert.equal(changeWizard.instance_id, wizard.instanceId);
+  assert.equal(run.runId, 'run-instance-wizard');
 });
 
 test('startRun writes events, checkpoint and readable status projection', async () => {

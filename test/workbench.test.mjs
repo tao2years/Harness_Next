@@ -172,8 +172,10 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="templates"/);
+    assert.match(app, /id="instance-wizard-form"/);
     assert.match(appScript, /api\/templates\/create/);
     assert.match(appScript, /api\/templates\/instantiate/);
+    assert.match(appScript, /api\/instances\/wizard/);
     assert.match(appScript, /renderTemplates/);
     assert.match(app, /发布 Package/);
     assert.match(app, /name="spec_json"/);
@@ -864,12 +866,38 @@ test('workbench template center creates templates and instantiates change worksp
     assert.equal(instantiated.status, 'template_instantiated');
     assert.equal(instantiated.change_id, 'us-007-template-flow');
 
+    const wizardResponse = await fetch(`http://127.0.0.1:${port}/api/instances/wizard`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        change_id: 'us-007-template-flow',
+        request: 'instance from template change',
+        environment: 'dev',
+        actor: 'architect',
+        approver: 'lead',
+        instance_config: {
+          repo_set: [{ repo_id: 'primary', root: '.', branch: 'main', role: 'primary' }],
+          target_paths: ['.'],
+          permissions: [{ capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }],
+          adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', trust_level: 'local', operations: ['execute'] }],
+          secret_profile: { profile_id: 'none', required: false },
+          delivery_settings: { mode: 'manual', auto_advance: false }
+        }
+      })
+    });
+    const wizard = await wizardResponse.json();
+    assert.equal(wizardResponse.status, 201);
+    assert.equal(wizard.status, 'instance_wizard_completed');
+    assert.equal(wizard.change_id, 'us-007-template-flow');
+
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const customTemplate = snapshot.templates.find((template) => template.template_id === 'custom-template');
     const change = snapshot.changes.find((item) => item.change_id === 'us-007-template-flow');
+    const instance = snapshot.instances.find((item) => item.instance_id === wizard.instanceId);
     const spec = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'package.spec.json'), 'utf8'));
     const preview = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'contract.preview.json'), 'utf8'));
     const instantiation = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'template.instantiation.json'), 'utf8'));
+    const wizardRecord = JSON.parse(await readFile(join(root, '.harness', 'changes', 'us-007-template-flow', 'instance.wizard.json'), 'utf8'));
 
     assert.equal(customTemplate.source, 'workspace');
     assert.equal(customTemplate.spec.stage_count, 2);
@@ -880,6 +908,11 @@ test('workbench template center creates templates and instantiates change worksp
     assert.equal(preview.runtime_plan.stages.length, 4);
     assert.equal(instantiation.template_ref.source, 'builtin');
     assert.equal(instantiation.package_ref.package_id, 'template-feature-flow');
+    assert.equal(instance.wizard.status, 'instance_wizard_completed');
+    assert.equal(instance.source_ref.change_id, 'us-007-template-flow');
+    assert.equal(instance.source_ref.template_ref.template_id, 'frontend-feature-delivery');
+    assert.equal(instance.permissions[0].enforceability, 'enforced');
+    assert.equal(wizardRecord.instance_id, wizard.instanceId);
   } finally {
     await close(server);
   }

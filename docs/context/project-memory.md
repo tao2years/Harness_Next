@@ -1,5 +1,25 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Instance Wizard
+
+更新时间：2026-06-14
+
+Instance Wizard 已经接入模板/变更工作区到运行实例边界：
+
+- Runtime 提供 `createInstanceWizard()`。
+- CLI 提供 `instance wizard`。
+- Workbench 提供 `POST /api/instances/wizard` 和 `Instance Wizard` 面板。
+- Wizard 可以从 `.harness/changes/{change_id}/template.instantiation.json` 解析 PackageLock。
+- Wizard 可以从 `.harness/changes/{change_id}/package.spec.json` 重新编译 PackageLock。
+- Wizard 可以直接接受显式 `packageLockPath`。
+- 生成的 InstanceLock 带有 `source_ref`，保留 change、template、package 和 package lock 来源。
+- Wizard 记录持久化到 `.harness/instances/{instance_id}/wizard.json`。
+- 如果来源是 change workspace，也会写入 `.harness/changes/{change_id}/instance.wizard.json`。
+- Workbench snapshot 的 `instances[]` 暴露 `source_ref` 和 `wizard`。
+- Workbench Instance 卡片展示来源 change、模板 id 和 wizard 状态。
+
+当前仍待深化：wizard 步骤状态、配置校验提示、模板参数 schema、Package publish / install / wizard 统一编排、secret provider 和 delivery 自动推进策略。
+
 ## 最新记忆：Template Center 与模板实例化
 
 更新时间：2026-06-14
