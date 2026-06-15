@@ -2,6 +2,49 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task DAG Runtime 投影与任务生命周期
+
+Task DAG 已从设计概念进入 PackageLock 和 Run 事实链：
+
+```text
+docs/trace/2026-06-15-task-dag-runtime-projection.md
+```
+
+已关闭的缺口：
+
+- `HarnessSpec.stages[].tasks[]` 可以被编译。
+- 旧版 `stages[].capabilities[]` 会自动生成顺序 task。
+- `PackageLock.runtime_plan.task_graph` 已生成。
+- Run 目录已生成 `task-graph.json`、`next-action.json` 和 `logs/runtime.log`。
+- Stage execution record 已记录 `tasks[]`。
+- Runtime 已写入 `task.ready`、`task.started`、`task.completed` / `task.failed`。
+- Task 生命周期已创建 `before_task_start`、`after_task_complete`、`on_error` checkpoint。
+
+仍未完成的执行引擎成品缺口：
+
+- Task constraint evaluator 还未完整执行。
+- Task `need_confirm` 还未作为一等状态机分支。
+- Task Scheduler 还未下沉并发、retry、lease。
+- `runtime.log` 还没有 offset 同步器和脱敏规则全集。
+
+## 最新审计增量：CodeAgentCLI Execute 超时与失败恢复链路
+
+`codeagentcli.execute` 的真实失败和超时路径已经进入 Runtime 事实链：
+
+```text
+docs/trace/2026-06-15-codeagentcli-timeout-failure-recovery.md
+```
+
+已关闭的缺口：
+
+- 非零退出码会沉淀为 `conclusion: failed`、`exit_code`、`error_code` 和 diagnostics。
+- 执行超时会沉淀为 `conclusion: timeout`、`timed_out`、`timeout_ms`、`signal` 和 diagnostics。
+- `recordAdapterInvocation()` 会把失败 / 超时 invocation 记录为 failed。
+- 失败 / 超时的 `adapter_result` Evidence 会被标记为 invalid。
+- required evidence gate 不会被失败 Evidence 满足。
+- `validateRunById()` 会阻断当前 run。
+- `recoverRun()` 会生成 `missing_required_evidence` 恢复计划。
+
 ## 最新审计增量：Cloud Config 默认策略集来源审计联动
 
 Cloud Config Center 默认策略集来源项已经接入 Governance Audit finding detail：
@@ -22,7 +65,7 @@ docs/trace/2026-06-15-cloud-policy-source-finding-linkage.md
 
 - package policy snapshot 来源已补充 registry event hash 与 audit anchor 引用。
 - `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联已落地，见 `docs/trace/2026-06-15-codeagentcli-ccrt-query-correlation.md`。
-- 长任务超时、真实模型调用失败和恢复链路仍需专项验证。
+- 长任务超时、真实模型调用失败和恢复链路已落地，见 `docs/trace/2026-06-15-codeagentcli-timeout-failure-recovery.md`。
 
 ## 最新审计增量：CodeAgentCLI Execute Dogfood Smoke
 

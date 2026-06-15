@@ -107,15 +107,60 @@ test('compilePackage compiles a multi-stage spec into deterministic product pack
         stage_id: 'design',
         title: '设计',
         gate_refs: ['design-reviewed'],
-        capability_refs: ['agent.plan']
+        capability_refs: ['agent.plan'],
+        task_refs: ['design-capability-1'],
+        tasks: [
+          {
+            task_id: 'design-capability-1',
+            title: 'agent.plan',
+            previous_tasks: [],
+            capability_refs: ['agent.plan'],
+            constraint_refs: [],
+            need_confirm: false,
+            required: true
+          }
+        ]
       },
       {
         stage_id: 'implementation',
         title: '实现',
         gate_refs: ['tests'],
-        capability_refs: ['bash_command']
+        capability_refs: ['bash_command'],
+        task_refs: ['implementation-capability-1'],
+        tasks: [
+          {
+            task_id: 'implementation-capability-1',
+            title: 'bash_command',
+            previous_tasks: [],
+            capability_refs: ['bash_command'],
+            constraint_refs: [],
+            need_confirm: false,
+            required: true
+          }
+        ]
       }
     ],
+    task_graph: {
+      schema_version: 1,
+      stages: {
+        design: [
+          {
+            task_id: 'design-capability-1',
+            previous_tasks: [],
+            capability_refs: ['agent.plan'],
+            required: true
+          }
+        ],
+        implementation: [
+          {
+            task_id: 'implementation-capability-1',
+            previous_tasks: [],
+            capability_refs: ['bash_command'],
+            required: true
+          }
+        ]
+      }
+    },
     transitions: [{ from: 'design', to: 'implementation', condition: 'design-reviewed.pass' }]
   });
   assert.deepEqual(first.lock.stage_contracts.design.gates, ['design-reviewed']);

@@ -132,12 +132,18 @@ function normalizeSpec(spec) {
     package_id: merged.package_id ?? 'refactor-standard',
     version: merged.version ?? '1.0.0',
     entry_stage: merged.entry_stage ?? stages[0].stage_id,
-    stages: stages.map((stage) => ({
-      ...stage,
-      title: stage.title ?? stage.stage_id,
-      gates: stage.gates ?? [],
-      capabilities: stage.capabilities ?? []
-    })),
+    stages: stages.map((stage) => {
+      const tasks = normalizeStageTasks(stage);
+      const taskCapabilities = tasks.flatMap((task) => task.capabilities);
+      const capabilities = Array.from(new Set([...(stage.capabilities ?? []), ...taskCapabilities].map(String)));
+      return {
+        ...stage,
+        title: stage.title ?? stage.stage_id,
+        gates: stage.gates ?? [],
+        capabilities,
+        tasks
+      };
+    }),
     transitions: merged.transitions ?? [],
     gates,
     capability_bindings: merged.capability_bindings ?? [],
@@ -207,6 +213,25 @@ function validateSpec(spec, { adapterRegistry = null } = {}) {
     for (const capabilityId of stage.capabilities) {
       if (!capabilityIds.has(capabilityId)) {
         throw new Error(`Missing capability binding: ${capabilityId}`);
+      }
+    }
+    const taskIds = new Set();
+    for (const task of stage.tasks) {
+      if (taskIds.has(task.task_id)) {
+        throw new Error(`Duplicate task id in stage ${stage.stage_id}: ${task.task_id}`);
+      }
+      taskIds.add(task.task_id);
+      for (const capabilityId of task.capabilities) {
+        if (!capabilityIds.has(capabilityId)) {
+          throw new Error(`Missing capability binding: ${capabilityId}`);
+        }
+      }
+    }
+    for (const task of stage.tasks) {
+      for (const previousTask of task.previous_tasks) {
+        if (!taskIds.has(previousTask)) {
+          throw new Error(`Unknown previous task in stage ${stage.stage_id}: ${previousTask}`);
+        }
       }
     }
   }
@@ -285,16 +310,66 @@ function normalizeContextPlan(context) {
   };
 }
 
+function normalizeStageTasks(stage) {
+  if (Array.isArray(stage.tasks) && stage.tasks.length > 0) {
+    return stage.tasks.map((task, index) => ({
+      task_id: task.task_id ?? `${stage.stage_id}-task-${index + 1}`,
+      title: task.title ?? task.task_id ?? `${stage.stage_id} task ${index + 1}`,
+      previous_tasks: Array.isArray(task.previous_tasks) ? task.previous_tasks.map(String) : [],
+      capabilities: Array.isArray(task.capabilities)
+        ? task.capabilities.map(String)
+        : task.capability
+          ? [String(task.capability)]
+          : [],
+      constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
+      need_confirm: Boolean(task.need_confirm ?? false),
+      required: task.required !== false
+    }));
+  }
+  return (stage.capabilities ?? []).map((capability, index) => ({
+    task_id: `${stage.stage_id}-capability-${index + 1}`,
+    title: String(capability),
+    previous_tasks: index === 0 ? [] : [`${stage.stage_id}-capability-${index}`],
+    capabilities: [String(capability)],
+    constraints: [],
+    need_confirm: false,
+    required: true
+  }));
+}
+
 function compileRuntimePlan(spec) {
+  const stages = spec.stages.map((stage) => ({
+    stage_id: stage.stage_id,
+    title: stage.title,
+    gate_refs: stage.gates,
+    capability_refs: stage.capabilities,
+    task_refs: stage.tasks.map((task) => task.task_id),
+    tasks: stage.tasks.map((task) => ({
+      task_id: task.task_id,
+      title: task.title,
+      previous_tasks: task.previous_tasks,
+      capability_refs: task.capabilities,
+      constraint_refs: task.constraints.map((constraint) => constraint.expression ?? constraint.constraint_id ?? String(constraint)),
+      need_confirm: task.need_confirm,
+      required: task.required
+    }))
+  }));
   return {
     entry_stage: spec.entry_stage,
     terminal_stages: terminalStages(spec.stages, spec.transitions),
-    stages: spec.stages.map((stage) => ({
-      stage_id: stage.stage_id,
-      title: stage.title,
-      gate_refs: stage.gates,
-      capability_refs: stage.capabilities
-    })),
+    stages,
+    task_graph: {
+      schema_version: 1,
+      stages: Object.fromEntries(stages.map((stage) => [
+        stage.stage_id,
+        stage.tasks.map((task) => ({
+          task_id: task.task_id,
+          previous_tasks: task.previous_tasks,
+          capability_refs: task.capability_refs,
+          required: task.required
+        }))
+      ]))
+    },
     transitions: spec.transitions
   };
 }
@@ -306,7 +381,8 @@ function compileStageContracts(spec) {
       {
         title: stage.title,
         gates: stage.gates,
-        capabilities: stage.capabilities
+        capabilities: stage.capabilities,
+        tasks: stage.tasks.map((task) => task.task_id)
       }
     ])
   );

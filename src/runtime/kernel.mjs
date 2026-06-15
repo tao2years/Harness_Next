@@ -3127,6 +3127,7 @@ export async function startRun({
   await ensureDir(join(runDir, 'recovery'));
   await ensureDir(join(runDir, 'traces'));
   await ensureDir(join(runDir, 'context'));
+  await ensureDir(join(runDir, 'logs'));
   await copyFile(packageLockPath, join(runDir, 'package.lock.json'));
   await copyFile(instanceLockPath, join(runDir, 'instance.lock.json'));
   const runRecord = {
@@ -3159,12 +3160,13 @@ export async function startRun({
   );
 
   const eventsPath = join(runDir, 'events.jsonl');
-  await appendEvent(eventsPath, {
+  const startedEvent = await appendEvent(eventsPath, {
     run_id: runId,
     type: 'run.started',
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: { status: 'running' }
   });
+  await appendRuntimeLog(runDir, startedEvent);
   if (runRequestFacts) {
     await appendEvent(eventsPath, {
       run_id: runId,
@@ -3193,6 +3195,20 @@ export async function startRun({
     stage_id: entryStage,
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: { status: 'running' }
+  });
+  await appendRuntimeLog(runDir, stageEvent);
+  await writeTaskGraphProjection({ runDir, packageLock });
+  await writeNextActionProjection({
+    runDir,
+    runId,
+    status: 'running',
+    stageId: entryStage,
+    action: {
+      type: 'execute_task',
+      stage_id: entryStage,
+      task_id: firstTaskForStage(packageLock, entryStage)?.task_id ?? null,
+      allowed_actions: ['execute-stage', 'resume-stage', 'status', 'recover', 'cancel']
+    }
   });
   const state = projectRunState(await readEvents(eventsPath));
   const checkpoint = createCheckpoint({
@@ -4498,7 +4514,8 @@ export async function executeCurrentStage({
   if (!currentStage) {
     throw new Error(`Run does not have a current stage: ${resolvedRunId}`);
   }
-  const capabilityRefs = capabilityRefsForStage(packageLock, currentStage);
+  const stageTasks = taskPlanForStage(packageLock, currentStage);
+  const capabilityRefs = stageTasks.flatMap((task) => task.capability_refs);
   const resumeContext = resumeFromExecutionId
     ? await loadStageExecutionResumeContext({
         runDir,
@@ -4551,6 +4568,7 @@ export async function executeCurrentStage({
   }
 
   const hookResults = [];
+  const taskResults = [];
   const beforeStageHook = await recordRuntimeHookGatewayEvent({
     root,
     runId: resolvedRunId,
@@ -4570,8 +4588,64 @@ export async function executeCurrentStage({
   const capabilityResults = [];
   let executionStatus = beforeStageHook.status === 'blocked' ? 'blocked' : 'completed';
   if (executionStatus !== 'blocked') {
-    for (let capabilityIndex = 0; capabilityIndex < capabilityRefs.length; capabilityIndex += 1) {
-      const capability = capabilityRefs[capabilityIndex];
+    let capabilityIndex = 0;
+    for (const task of stageTasks) {
+      const unmetPreviousTasks = task.previous_tasks.filter(
+        (taskId) => !taskResults.some((result) => result.task_id === taskId && result.status === 'completed')
+      );
+      if (unmetPreviousTasks.length > 0) {
+        taskResults.push({
+          task_id: task.task_id,
+          title: task.title,
+          status: 'blocked',
+          reason: 'previous_tasks_incomplete',
+          previous_tasks: task.previous_tasks,
+          unmet_previous_tasks: unmetPreviousTasks,
+          capabilities: []
+        });
+        executionStatus = 'blocked';
+        await appendRuntimeLifecycleEvent({
+          runDir,
+          eventsPath,
+          runId: resolvedRunId,
+          type: 'task.blocked',
+          stageId: currentStage,
+          taskId: task.task_id,
+          actor,
+          result: { status: 'blocked', reason: 'previous_tasks_incomplete', unmet_previous_tasks: unmetPreviousTasks }
+        });
+        break;
+      }
+      await appendRuntimeLifecycleEvent({
+        runDir,
+        eventsPath,
+        runId: resolvedRunId,
+        type: 'task.ready',
+        stageId: currentStage,
+        taskId: task.task_id,
+        actor,
+        result: { status: 'ready', previous_tasks: task.previous_tasks, capability_count: task.capability_refs.length }
+      });
+      const taskStartedEvent = await appendRuntimeLifecycleEvent({
+        runDir,
+        eventsPath,
+        runId: resolvedRunId,
+        type: 'task.started',
+        stageId: currentStage,
+        taskId: task.task_id,
+        actor,
+        result: { status: 'running', capability_count: task.capability_refs.length }
+      });
+      await createRunCheckpointForEvent({
+        runDir,
+        runId: resolvedRunId,
+        packageLock,
+        event: taskStartedEvent,
+        reason: 'before_task_start'
+      });
+      const taskCapabilityResults = [];
+      let taskStatus = 'completed';
+      for (const capability of task.capability_refs) {
       const binding = resolveCapabilityBinding(packageLock, capability);
       const input = inputForCapability(normalizedInputs, capability, binding);
       const subject = subjectForCapability(packageLock, currentStage, capability, binding);
@@ -4617,7 +4691,9 @@ export async function executeCurrentStage({
           approval_id: null,
           policy_decision_id: beforeCapabilityHook.policy?.policy_decision_id ?? null
         });
+        taskCapabilityResults.push(capabilityResults.at(-1));
         executionStatus = 'blocked';
+        taskStatus = 'blocked';
         break;
       }
       const result = await recordAdapterInvocation({
@@ -4642,6 +4718,7 @@ export async function executeCurrentStage({
         approval_id: result.approval?.approval_id ?? null,
         policy_decision_id: result.policy?.policy_decision_id ?? null
       });
+      taskCapabilityResults.push(capabilityResults.at(-1));
       const afterCapabilityHook = await recordRuntimeHookGatewayEvent({
         root,
         runId: resolvedRunId,
@@ -4666,10 +4743,50 @@ export async function executeCurrentStage({
       hookResults.push(summarizeHookGatewayExecutionResult(afterCapabilityHook));
       if (['blocked', 'approval_required', 'rejected'].includes(result.status)) {
         executionStatus = result.status === 'approval_required' ? 'approval_required' : 'blocked';
+        taskStatus = executionStatus;
+        break;
+      }
+      if (!['valid', 'success'].includes(result.status)) {
+        executionStatus = 'blocked';
+        taskStatus = 'failed';
         break;
       }
       if (afterCapabilityHook.status === 'blocked') {
         executionStatus = 'blocked';
+        taskStatus = 'blocked';
+        break;
+      }
+      capabilityIndex += 1;
+      }
+      const taskCompletedEvent = await appendRuntimeLifecycleEvent({
+        runDir,
+        eventsPath,
+        runId: resolvedRunId,
+        type: taskStatus === 'completed' ? 'task.completed' : 'task.failed',
+        stageId: currentStage,
+        taskId: task.task_id,
+        actor,
+        result: {
+          status: taskStatus,
+          capability_count: taskCapabilityResults.length,
+          capabilities: taskCapabilityResults.map((item) => item?.capability).filter(Boolean)
+        }
+      });
+      await createRunCheckpointForEvent({
+        runDir,
+        runId: resolvedRunId,
+        packageLock,
+        event: taskCompletedEvent,
+        reason: taskStatus === 'completed' ? 'after_task_complete' : 'on_error'
+      });
+      taskResults.push({
+        task_id: task.task_id,
+        title: task.title,
+        previous_tasks: task.previous_tasks,
+        status: taskStatus,
+        capabilities: taskCapabilityResults
+      });
+      if (taskStatus !== 'completed') {
         break;
       }
     }
@@ -4678,6 +4795,7 @@ export async function executeCurrentStage({
   let validation = null;
   let advance = null;
   if (!['blocked', 'approval_required'].includes(executionStatus)) {
+    await writeState(runDir);
     validation = await validateRunById({ root, runId: resolvedRunId });
     if (validation.status !== 'pass') {
       executionStatus = 'blocked';
@@ -4737,6 +4855,7 @@ export async function executeCurrentStage({
       : null,
     inputs: normalizedInputs,
     hooks: hookResults,
+    tasks: taskResults,
     capabilities: capabilityResults,
     validation,
     advance
@@ -4764,6 +4883,20 @@ export async function executeCurrentStage({
     }
   });
   await writeState(runDir);
+  await writeNextActionProjection({
+    runDir,
+    runId: resolvedRunId,
+    status: executionStatus,
+    stageId: currentStage,
+    action: nextActionForStageExecution({
+      packageLock,
+      stageId: currentStage,
+      executionStatus,
+      taskResults,
+      validation,
+      advance
+    })
+  });
   return executionRecord;
 }
 
@@ -8821,6 +8954,169 @@ function numberOrZero(value) {
 
 function stripByteOrderMark(text) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+function taskPlanForStage(packageLock, currentStage) {
+  const runtimeStage = (packageLock.runtime_plan?.stages ?? []).find(
+    (stage) => stage.stage_id === currentStage
+  );
+  if (Array.isArray(runtimeStage?.tasks) && runtimeStage.tasks.length > 0) {
+    return runtimeStage.tasks.map((task, index) => ({
+      task_id: String(task.task_id ?? `${currentStage}-task-${index + 1}`),
+      title: String(task.title ?? task.task_id ?? `${currentStage} task ${index + 1}`),
+      previous_tasks: Array.isArray(task.previous_tasks) ? task.previous_tasks.map(String) : [],
+      capability_refs: Array.isArray(task.capability_refs) ? task.capability_refs.map(String) : [],
+      required: task.required !== false
+    }));
+  }
+  return capabilityRefsForStage(packageLock, currentStage).map((capability, index) => ({
+    task_id: `${currentStage}-capability-${index + 1}`,
+    title: String(capability),
+    previous_tasks: index === 0 ? [] : [`${currentStage}-capability-${index}`],
+    capability_refs: [String(capability)],
+    required: true
+  }));
+}
+
+function firstTaskForStage(packageLock, currentStage) {
+  return taskPlanForStage(packageLock, currentStage)[0] ?? null;
+}
+
+async function writeTaskGraphProjection({ runDir, packageLock }) {
+  const stages = packageLock.runtime_plan?.stages ?? [];
+  await writeJsonFile(join(runDir, 'task-graph.json'), {
+    schema_version: 1,
+    package_hash: packageLock.package_hash,
+    stages: stages.map((stage) => ({
+      stage_id: stage.stage_id,
+      task_refs: stage.task_refs ?? taskPlanForStage(packageLock, stage.stage_id).map((task) => task.task_id),
+      tasks: taskPlanForStage(packageLock, stage.stage_id).map((task) => ({
+        task_id: task.task_id,
+        title: task.title,
+        previous_tasks: task.previous_tasks,
+        capability_refs: task.capability_refs,
+        required: task.required
+      }))
+    }))
+  });
+}
+
+async function writeNextActionProjection({ runDir, runId, status, stageId, action }) {
+  await writeJsonFile(join(runDir, 'next-action.json'), {
+    schema_version: 1,
+    run_id: runId,
+    status,
+    stage_id: stageId ?? null,
+    next_action: action ?? {
+      type: 'none',
+      allowed_actions: ['status']
+    },
+    updated_at: new Date().toISOString()
+  });
+}
+
+function nextActionForStageExecution({ packageLock, stageId, executionStatus, taskResults, validation, advance }) {
+  const failedTask = taskResults.find((task) => task.status !== 'completed');
+  if (executionStatus === 'approval_required') {
+    return {
+      type: 'approval',
+      stage_id: stageId,
+      task_id: failedTask?.task_id ?? null,
+      allowed_actions: ['approval decide', 'resume-stage', 'status']
+    };
+  }
+  if (failedTask) {
+    return {
+      type: failedTask.status === 'blocked' ? 'blocked_task' : 'failed_task',
+      stage_id: stageId,
+      task_id: failedTask.task_id,
+      reason: failedTask.reason ?? failedTask.status,
+      allowed_actions: ['resume-stage', 'recover', 'status']
+    };
+  }
+  if (validation?.status === 'fail') {
+    return {
+      type: 'collect_required_evidence',
+      stage_id: stageId,
+      failures: validation.failures ?? [],
+      allowed_actions: ['evidence command-result', 'evidence file-artifact', 'run validate', 'run recover', 'status']
+    };
+  }
+  if (advance?.current_stage) {
+    return {
+      type: 'execute_task',
+      stage_id: advance.current_stage,
+      task_id: firstTaskForStage(packageLock, advance.current_stage)?.task_id ?? null,
+      allowed_actions: ['execute-stage', 'resume-stage', 'status']
+    };
+  }
+  if (executionStatus === 'completed') {
+    return {
+      type: 'complete',
+      stage_id: stageId,
+      allowed_actions: ['status']
+    };
+  }
+  return {
+    type: 'validate_or_advance',
+    stage_id: stageId,
+    allowed_actions: ['run validate', 'run advance', 'execute-stage', 'status']
+  };
+}
+
+async function appendRuntimeLifecycleEvent({ runDir, eventsPath, runId, type, stageId, taskId = null, actor, result }) {
+  const event = await appendEvent(eventsPath, {
+    run_id: runId,
+    type,
+    stage_id: stageId,
+    ...(taskId ? { task_id: taskId } : {}),
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result
+  });
+  await appendRuntimeLog(runDir, event);
+  return event;
+}
+
+async function appendRuntimeLog(runDir, event) {
+  const { appendFile } = await import('node:fs/promises');
+  const logEvent = {
+    timestamp: event.timestamp,
+    schema_version: 1,
+    run_id: event.run_id,
+    event_id: event.event_id,
+    type: event.type,
+    level: event.type?.includes('failed') || event.result?.status === 'failed' ? 'error' : event.result?.status === 'blocked' ? 'warn' : 'info',
+    stage_id: event.stage_id ?? null,
+    task_id: event.task_id ?? null,
+    data: event.result ?? {}
+  };
+  await appendFile(join(runDir, 'logs', 'runtime.log'), `${JSON.stringify(logEvent)}\n`, 'utf8');
+}
+
+async function createRunCheckpointForEvent({ runDir, runId, packageLock, event, reason }) {
+  const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'));
+  const state = projectRunState(await readEvents(join(runDir, 'events.jsonl')));
+  const checkpoint = createCheckpoint({
+    runId,
+    eventSeq: event.seq,
+    eventHash: event.event_hash,
+    packageHash: packageLock.package_hash,
+    instanceHash: instanceLock.instance_hash,
+    state,
+    reason
+  });
+  await writeJsonFile(join(runDir, 'checkpoints', `${checkpoint.checkpoint_id}.json`), checkpoint);
+  await appendRuntimeLifecycleEvent({
+    runDir,
+    eventsPath: join(runDir, 'events.jsonl'),
+    runId,
+    type: 'checkpoint.created',
+    stageId: event.stage_id ?? null,
+    taskId: event.task_id ?? null,
+    actor: 'runtime',
+    result: { status: 'created', reason, checkpoint_id: checkpoint.checkpoint_id }
+  });
+  return checkpoint;
 }
 
 function gatesForCurrentStage(packageLock, currentStage) {

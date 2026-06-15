@@ -64,6 +64,9 @@ function normalizeKnownAdapterResult(base, output) {
         ...(output.trace_correlation?.correlation_id ? [{ kind: 'trace_correlation_id', value: String(output.trace_correlation.correlation_id) }] : []),
         ...(output.trace_correlation?.session_id ? [{ kind: 'ccrt_session_id', value: String(output.trace_correlation.session_id) }] : []),
         ...(output.trace_correlation?.trace_id ? [{ kind: 'ccrt_trace_id', value: String(output.trace_correlation.trace_id) }] : []),
+        ...(output.timed_out ? [{ kind: 'timeout', value: String(output.timeout_ms ?? 'true') }] : []),
+        ...(output.error_code != null ? [{ kind: 'error_code', value: String(output.error_code) }] : []),
+        ...(output.signal ? [{ kind: 'signal', value: String(output.signal) }] : []),
         ...(output.command ? [{ kind: 'runtime_command', value: String(output.command) }] : []),
         ...(output.output_format ? [{ kind: 'output_format', value: String(output.output_format) }] : []),
         ...(output.plugin_dir ? [{ kind: 'plugin_dir_hash', value: sha256Hex(String(output.plugin_dir)) }] : [])
@@ -71,7 +74,14 @@ function normalizeKnownAdapterResult(base, output) {
       metrics: {
         ...(Number.isFinite(output.duration_ms) ? { duration_ms: output.duration_ms } : {}),
         ...(Number.isInteger(output.exit_code) ? { exit_code: output.exit_code } : {})
-      }
+      },
+      diagnostics: [
+        ...base.diagnostics,
+        ...(output.conclusion && output.conclusion !== 'success'
+          ? [{ level: output.conclusion === 'timeout' ? 'warning' : 'error', message: `codeagentcli ${output.conclusion}` }]
+          : []),
+        ...(output.message ? [{ level: 'error', message: String(output.message) }] : [])
+      ]
     };
   }
   if (base.adapter_id === 'mcp') {

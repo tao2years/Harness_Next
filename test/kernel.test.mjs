@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -929,6 +929,13 @@ test('startRun writes events, checkpoint and readable status projection', async 
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'config.yaml')), true);
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'reports')), true);
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'artifacts')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'task-graph.json')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'next-action.json')), true);
+  assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'logs', 'runtime.log')), true);
+  const taskGraph = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-fixed', 'task-graph.json'), 'utf8'));
+  const nextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-fixed', 'next-action.json'), 'utf8'));
+  assert.equal(taskGraph.stages[0].tasks[0].task_id, 'implementation-capability-1');
+  assert.equal(nextAction.next_action.type, 'execute_task');
 });
 
 test('startRun captures RunRequest inputs execution and trace as run facts', async () => {
@@ -1654,6 +1661,110 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
   assert.equal(report.status, 'pass');
 });
 
+test('codeagentcli runtime host failures produce invalid evidence and recovery plans', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-codeagentcli-failure-'));
+  const wrapperPath = join(root, 'failing-codeagentcli.mjs');
+  await writeFile(
+    wrapperPath,
+    [
+      'console.error("simulated model failure");',
+      'process.exit(42);'
+    ].join('\n'),
+    'utf8'
+  );
+  await createCodeAgentCliExecutionRun({ root, runId: 'run-codeagentcli-failure' });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'codeagentcli',
+    '--operation',
+    'execute',
+    '--capability',
+    'codeagentcli.execute',
+    '--subject',
+    'codeagentcli execute',
+    '--execute-adapter',
+    '--input-json',
+    JSON.stringify({
+      command: process.execPath,
+      args: [wrapperPath],
+      plugin_dir: root,
+      prompt: '/harness-next:harness run status --root . --run-id latest',
+      output_format: 'json',
+      timeout_ms: 10000
+    })
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+  const recovery = await recoverRun({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'invalid');
+  assert.equal(result.invocation.status, 'failed');
+  assert.equal(result.invocation.output.conclusion, 'failed');
+  assert.equal(result.record.validation_status, 'invalid');
+  assert.equal(result.record.payload.normalized_result.status, 'failed');
+  assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'error_code' && ref.value === '42'), true);
+  assert.equal(result.record.payload.normalized_result.diagnostics.some((item) => /codeagentcli failed/.test(item.message)), true);
+  assert.equal(report.status, 'fail');
+  assert.equal(report.failures.some((failure) => failure.reason === 'missing_required_evidence'), true);
+  assert.equal(recovery.plan.failure_code, 'missing_required_evidence');
+  assert.equal(recovery.plan.next_actions.includes('collect_required_evidence'), true);
+});
+
+test('codeagentcli runtime host timeouts produce timeout diagnostics and blocked validation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-codeagentcli-timeout-'));
+  const wrapperPath = join(root, 'slow-codeagentcli.mjs');
+  await writeFile(
+    wrapperPath,
+    'setTimeout(() => {}, 5000);\n',
+    'utf8'
+  );
+  await createCodeAgentCliExecutionRun({ root, runId: 'run-codeagentcli-timeout' });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'codeagentcli',
+    '--operation',
+    'execute',
+    '--capability',
+    'codeagentcli.execute',
+    '--subject',
+    'codeagentcli execute',
+    '--execute-adapter',
+    '--input-json',
+    JSON.stringify({
+      command: process.execPath,
+      args: [wrapperPath],
+      plugin_dir: root,
+      prompt: '/harness-next:harness run status --root . --run-id latest',
+      output_format: 'json',
+      timeout_ms: 50
+    })
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+
+  assert.equal(result.status, 'invalid');
+  assert.equal(result.invocation.status, 'failed');
+  assert.equal(result.invocation.output.conclusion, 'timeout');
+  assert.equal(result.invocation.output.timed_out, true);
+  assert.equal(result.record.validation_status, 'invalid');
+  assert.equal(result.record.payload.normalized_result.summary, 'codeagentcli timeout');
+  assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'timeout' && ref.value === '50'), true);
+  assert.equal(result.record.payload.normalized_result.diagnostics.some((item) => /codeagentcli timeout/.test(item.message)), true);
+  assert.equal(report.status, 'fail');
+});
+
 test('executeCurrentStage runs stage capabilities, validates gates, and advances the run', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-executor-'));
   const compiled = await compilePackage({
@@ -1750,6 +1861,92 @@ test('executeCurrentStage runs stage capabilities, validates gates, and advances
   assert.equal(state.status, 'completed');
   assert.equal(events.some((event) => event.type === 'stage.execution.started'), true);
   assert.equal(events.some((event) => event.type === 'stage.execution.completed'), true);
+});
+
+test('executeCurrentStage executes explicit task DAG projections and task checkpoints', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-dag-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-dag-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['task-dag-gate'],
+          tasks: [
+            { task_id: 'prepare', title: 'Prepare', capabilities: ['ci.prepare'] },
+            { task_id: 'verify', title: 'Verify', previous_tasks: ['prepare'], capabilities: ['ci.verify'] }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'task-dag-gate',
+          required_evidence: [
+            { kind: 'adapter_result', subject: 'ci.prepare' },
+            { kind: 'adapter_result', subject: 'ci.verify' }
+          ]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.prepare', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.verify', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.prepare', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.verify', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'explicit task dag validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-task-dag',
+    request: 'explicit task dag validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const execution = await executeCurrentStage({
+    root,
+    runId: 'run-task-dag',
+    inputs: {
+      'ci.prepare': { check: 'prepare', command: process.execPath, args: ['-e', 'console.log("prepare-ok")'] },
+      'ci.verify': { check: 'verify', command: process.execPath, args: ['-e', 'console.log("verify-ok")'] }
+    }
+  });
+  const runDir = join(root, '.harness', 'runs', 'run-task-dag');
+  const taskGraph = JSON.parse(await readFile(join(runDir, 'task-graph.json'), 'utf8'));
+  const nextAction = JSON.parse(await readFile(join(runDir, 'next-action.json'), 'utf8'));
+  const runtimeLog = await readFile(join(runDir, 'logs', 'runtime.log'), 'utf8');
+  const checkpoints = await Promise.all(
+    (await readdir(join(runDir, 'checkpoints')))
+      .filter((name) => name.endsWith('.json'))
+      .map(async (name) => JSON.parse(await readFile(join(runDir, 'checkpoints', name), 'utf8')))
+  );
+
+  assert.equal(execution.status, 'completed');
+  assert.deepEqual(execution.tasks.map((task) => [task.task_id, task.status]), [
+    ['prepare', 'completed'],
+    ['verify', 'completed']
+  ]);
+  assert.deepEqual(taskGraph.stages[0].tasks.map((task) => [task.task_id, task.previous_tasks]), [
+    ['prepare', []],
+    ['verify', ['prepare']]
+  ]);
+  assert.equal(nextAction.next_action.type, 'complete');
+  assert.equal(runtimeLog.includes('"type":"task.started"'), true);
+  assert.equal(runtimeLog.includes('"task_id":"verify"'), true);
+  assert.equal(checkpoints.some((checkpoint) => checkpoint.reason === 'before_task_start'), true);
+  assert.equal(checkpoints.some((checkpoint) => checkpoint.reason === 'after_task_complete'), true);
 });
 
 test('executeCurrentStage uses RunRequest inputs and auto advance defaults', async () => {
@@ -4031,6 +4228,70 @@ async function startApprovalRun({ root, runId }) {
     instanceLockPath: instance.instanceLockPath
   });
   return { compiled, instance, run };
+}
+
+async function createCodeAgentCliExecutionRun({ root, runId }) {
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: `codeagentcli-execution-${runId}`,
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['runtime-host'],
+          capabilities: ['codeagentcli.execute']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'runtime-host',
+          required_evidence: [{ kind: 'adapter_result', subject: 'codeagentcli execute' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'codeagentcli.execute',
+          adapter_id: 'codeagentcli',
+          operation: 'execute',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'codeagentcli.execute',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'codeagentcli failure and timeout validation',
+    instanceConfig: {
+      permissions: [
+        {
+          capability: 'codeagentcli.execute',
+          resource_scope: 'repo',
+          effect: 'allow',
+          enforceability: 'enforced'
+        }
+      ],
+      adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', operations: ['execute'] }]
+    }
+  });
+  return startRun({
+    root,
+    runId,
+    request: 'codeagentcli failure and timeout validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
 }
 
 test('run id rejects path traversal segments', async () => {

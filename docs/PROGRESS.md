@@ -1,5 +1,81 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task DAG Runtime 投影与任务生命周期
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把执行模型从单纯的 Stage capability executor 推进为带 Task DAG 投影的 Runtime Engine。Task 现在进入 PackageLock、Run 目录、Stage execution record、checkpoint 和 runtime.log 事实链。当前调度是确定性拓扑顺序，后续继续补并发、retry、lease 和 Task constraint evaluator。
+
+已完成：
+
+- `HarnessSpec.stages[].tasks[]` 进入编译期契约。
+- 旧版 `stages[].capabilities[]` 自动编译为顺序 task，保持向后兼容。
+- `PackageLock.runtime_plan.stages[].tasks[]` 和 `runtime_plan.task_graph` 输出任务图。
+- `startRun()` 生成 `task-graph.json`、`next-action.json` 和 `logs/runtime.log`。
+- `executeCurrentStage()` 按 task plan 执行，并校验 `previous_tasks`。
+- Runtime 写入 `task.ready`、`task.started`、`task.completed` / `task.failed`。
+- Task 生命周期创建 `before_task_start`、`after_task_complete`、`on_error` checkpoint。
+- Stage execution record 新增 `tasks[]`。
+- `next-action.json` 会在启动和 stage 执行后刷新。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-task-dag-runtime-projection.md
+```
+
+已通过验证：
+
+```text
+node --test test\assembler.test.mjs --test-name-pattern "compilePackage|startRun"
+node --test test\kernel.test.mjs --test-name-pattern "startRun writes|explicit task DAG|executeCurrentStage runs|executeCurrentStage uses|codeagentcli runtime host failures|codeagentcli runtime host timeouts"
+```
+
+下一步优先级：
+
+1. Task constraint evaluator：把 `constraints` 从结构化引用推进到执行前/执行后求值。
+2. Task `need_confirm` 状态机：输出 approval / confirmation next-action，并支持 resume。
+3. Task Scheduler worker：把并发、retry、lease 从 Auto Driver 层下沉到 Task 层。
+
+## 最新增量：CodeAgentCLI Execute 超时与失败恢复链路
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 `codeagentcli.execute` 的失败路径从“子进程异常可能退化为外层兜底错误”推进为“真实失败和超时都能沉淀为结构化 adapter result，并被 Evidence / Validation / Recovery 链路识别”。这关闭的是成品执行引擎里 Command Executor 的失败事实沉淀能力，不把失败运行误判为可通过证据。
+
+已完成：
+
+- `codeagentcli.execute` 根据子进程结果输出 `conclusion: success | failed | timeout`。
+- 非零退出码会保留 `exit_code`、`stderr`、`message` 和 `error_code`。
+- 超时会保留 `timed_out`、`timeout_ms`、`signal` 和诊断消息。
+- `executeAdapterOperation()` 会把 `codeagentcli.execute` 的非 success conclusion 派生为 failed invocation。
+- `codeagentcli_execute` normalized result 新增 `error_code`、`timeout`、`signal` refs 和 diagnostics。
+- 失败 / 超时 Evidence 会被判定为 invalid，无法满足 required evidence gate。
+- `validateRunById()` 会阻断 run，`recoverRun()` 会生成 `missing_required_evidence` 恢复计划。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-codeagentcli-timeout-failure-recovery.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\adapter-executor.mjs
+node --check src\runtime\adapter-result.mjs
+node --check test\kernel.test.mjs
+node --test test\kernel.test.mjs --test-name-pattern "codeagentcli runtime host failures|codeagentcli runtime host timeouts|codeagentcli runtime host adapter"
+```
+
+下一步优先级：
+
+1. 将执行模型从 Stage capability executor 推进为 Task DAG Runtime Engine：PackageLock 中引入 task graph / step plan，Runtime 生成 `task-graph.json` 和 `next-action.json` 投影。
+2. 补齐 Task 生命周期 checkpoint：`before_task_start`、`after_task_complete`、`on_error`。
+3. 从现有 `events.jsonl` / evidence / recovery 事实链生成兼容 `runtime.log` 数据湖导出格式。
+
 ## 最新增量：CodeAgentCLI 与 CCRT Query 级关联
 
 更新时间：2026-06-15

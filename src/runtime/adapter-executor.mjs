@@ -11,8 +11,9 @@ const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export async function executeAdapterOperation({ root, adapterId, operation, input = {}, context = null }) {
   try {
     const output = await executeKnownAdapterOperation({ root, adapterId, operation, input, context });
+    const status = deriveAdapterExecutionStatus({ adapterId, operation, output });
     return {
-      status: 'success',
+      status,
       output,
       error: null
     };
@@ -27,6 +28,13 @@ export async function executeAdapterOperation({ root, adapterId, operation, inpu
       }
     };
   }
+}
+
+function deriveAdapterExecutionStatus({ adapterId, operation, output }) {
+  if (adapterId === 'codeagentcli' && operation === 'execute') {
+    return output?.conclusion === 'success' ? 'success' : 'failed';
+  }
+  return 'success';
 }
 
 async function executeKnownAdapterOperation({ root, adapterId, operation, input, context }) {
@@ -160,6 +168,7 @@ async function executeCodeAgentCliExecute({ root, input, context }) {
       stderr: summarizeText(result.stderr)
     };
   } catch (error) {
+    const timedOut = isProcessTimeoutError(error);
     return {
       command,
       cwd,
@@ -167,14 +176,27 @@ async function executeCodeAgentCliExecute({ root, input, context }) {
       prompt_hash: sha256Hex(prompt),
       trace_correlation: traceCorrelation.summary,
       output_format: input.output_format === false ? 'raw' : stringOrDefault(input.output_format, 'json'),
-      conclusion: error.killed ? 'timeout' : 'failed',
+      conclusion: timedOut ? 'timeout' : 'failed',
       exit_code: Number.isInteger(error.code) ? error.code : 1,
       duration_ms: Date.now() - started,
       stdout: summarizeText(error.stdout),
       stderr: summarizeText(error.stderr),
-      message: error.message
+      message: error.message,
+      timeout_ms: timeoutMs,
+      timed_out: timedOut,
+      signal: typeof error.signal === 'string' ? error.signal : null,
+      error_code: error.code ?? null
     };
   }
+}
+
+function isProcessTimeoutError(error) {
+  return (
+    error?.killed === true ||
+    error?.code === 'ETIMEDOUT' ||
+    error?.signal === 'SIGTERM' ||
+    /timed out|timeout/i.test(String(error?.message ?? ''))
+  );
 }
 
 function resolveExecutionCwd(root, requestedCwd) {
