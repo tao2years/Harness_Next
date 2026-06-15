@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scheduler Next-Action Auto Enqueue
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Scheduler 从“只消费已有 queue”推进为“消费 task 执行结果并根据 `next-action.json` 自动续队”。当 scoped task execution 返回 `task_completed` 并把 `next-action.json` 指向下一个可执行 task 时，scheduler tick 会自动创建后续 task job。云端只需要持续触发 scheduler tick，不需要理解 DAG 细节。
+
+已完成：
+
+- `runTaskScheduler()` 在 worker 处理完 pending job 后读取 run 的 `next-action.json`。
+- 当 `next_action.type = execute_task` 且目标 task 尚未 pending / running 时，自动调用 `enqueueTaskExecution()`。
+- Scheduler record 新增 `auto_enqueued_job_count`。
+- 单 run result 新增 `auto_enqueue` 明细，记录自动续队的 `stage_id`、`task_id`、`job_id` 与原因。
+- 自动续队会复用现有 `task.scheduler.queued` 事件链，actor 标记为 `{scheduler}:auto-enqueue`。
+- 测试覆盖两轮 scheduler tick：第一轮执行 `prepare` 并自动 queue `verify`，第二轮执行 `verify` 后 run 完成。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-next-action-auto-enqueue.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --test test/kernel.test.mjs --test-name-pattern "runTaskScheduler|auto-enqueues|runTaskWorker|Task scheduler"
+```
+
+下一步优先级：
+1. Task Scheduler daemon 化，并接入云端 ProjectProfile / RunRequest 默认调度参数。
+2. 增加 task queue 的去重策略配置与已完成 task 防重复策略。
+3. Workbench 展示 scheduler auto enqueue 记录。
+
 ## 最新增量：Task Scoped Executor
 
 更新时间：2026-06-15

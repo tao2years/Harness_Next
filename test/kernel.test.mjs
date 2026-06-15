@@ -3093,6 +3093,114 @@ test('runTaskScheduler processes queued task jobs across runs', async () => {
   ]);
 });
 
+test('runTaskScheduler auto-enqueues the next executable task from next-action', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-scheduler-auto-enqueue-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-scheduler-auto-enqueue-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['auto-enqueue-gate'],
+          tasks: [
+            { task_id: 'prepare', capabilities: ['ci.prepare'] },
+            { task_id: 'verify', previous_tasks: ['prepare'], capabilities: ['ci.verify'] }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'auto-enqueue-gate',
+          required_evidence: [
+            { kind: 'adapter_result', subject: 'ci.prepare' },
+            { kind: 'adapter_result', subject: 'ci.verify' }
+          ]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.prepare', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.verify', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.prepare', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.verify', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'task scheduler auto enqueue validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-task-scheduler-auto-enqueue',
+    request: 'task scheduler auto enqueue validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task scheduler auto enqueue validation',
+      inputs: {
+        'ci.prepare': {
+          check: 'prepare',
+          command: process.execPath,
+          args: ['-e', 'console.log("prepare-auto")']
+        },
+        'ci.verify': {
+          check: 'verify',
+          command: process.execPath,
+          args: ['-e', 'console.log("verify-auto")']
+        }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  await enqueueTaskExecution({
+    root,
+    runId: 'run-task-scheduler-auto-enqueue',
+    taskId: 'prepare',
+    actor: 'task-scheduler-test'
+  });
+
+  const firstTick = await runTaskScheduler({
+    root,
+    actor: 'task-scheduler-test',
+    maxRuns: 1,
+    maxJobsPerRun: 1
+  });
+  const queueAfterFirstTick = await readdir(
+    join(root, '.harness', 'runs', 'run-task-scheduler-auto-enqueue', 'executions', 'tasks', 'queue')
+  );
+  const nextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-task-scheduler-auto-enqueue', 'next-action.json'), 'utf8'));
+
+  assert.equal(firstTick.processed_job_count, 1);
+  assert.equal(firstTick.auto_enqueued_job_count, 1);
+  assert.equal(firstTick.results[0].auto_enqueue.task_id, 'verify');
+  assert.equal(queueAfterFirstTick.length, 2);
+  assert.equal(nextAction.next_action.task_id, 'verify');
+  assert.equal((await statusRun({ root, runId: 'run-task-scheduler-auto-enqueue' })).status, 'running');
+
+  const secondTick = await runTaskScheduler({
+    root,
+    actor: 'task-scheduler-test',
+    maxRuns: 1,
+    maxJobsPerRun: 1
+  });
+
+  assert.equal(secondTick.processed_job_count, 1);
+  assert.equal(secondTick.auto_enqueued_job_count, 0);
+  assert.equal((await statusRun({ root, runId: 'run-task-scheduler-auto-enqueue' })).status, 'completed');
+});
+
 test('runAutoDriverScheduler processes queued jobs across runs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-scheduler-'));
   const compiled = await compilePackage({

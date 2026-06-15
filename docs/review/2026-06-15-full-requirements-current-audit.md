@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task Scheduler Next-Action Auto Enqueue
+
+Task Scheduler 已能根据 Runtime 输出的 next-action 自动续队：
+
+```text
+docs/trace/2026-06-15-task-scheduler-next-action-auto-enqueue.md
+```
+
+已关闭的缺口：
+
+- Scheduler 不再只处理外部预先入队的 task。
+- Scoped task 执行完成后，`next-action.json` 可以被 scheduler 消费。
+- 后续可执行 task 会自动生成 queue job。
+- Scheduler session 记录自动续队数量和明细。
+- 自动续队复用 `task.scheduler.queued` 事件链，保持事实来源一致。
+
+仍未完成的执行引擎成品缺口：
+
+- Scheduler daemon 尚未接入云端配置和部署锁。
+- 当前自动续队按 tick 推进，尚未在同一 tick 内循环耗尽 `maxJobsPerRun`。
+- Workbench 尚未展示 auto enqueue 明细。
+
 ## 最新审计增量：Task Scoped Executor
 
 Task Worker 已从 stage 包装层推进为指定 task 执行入口：

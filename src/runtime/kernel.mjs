@@ -6062,6 +6062,7 @@ export async function runTaskScheduler({
   let processedJobCount = 0;
   let requeuedJobCount = 0;
   let failedStaleJobCount = 0;
+  let autoEnqueuedJobCount = 0;
 
   for (const runId of runIds) {
     const runDir = runPath(root, runId);
@@ -6108,13 +6109,21 @@ export async function runTaskScheduler({
       actor: `${actor}:worker`,
       maxJobs: jobsPerRun
     });
+    const autoEnqueue = await enqueueNextTaskFromProjection({
+      root,
+      runId,
+      runDir,
+      actor
+    });
     processedRunCount += 1;
     processedJobCount += worker.processed_count;
+    autoEnqueuedJobCount += autoEnqueue.enqueued_count;
     results.push({
       run_id: runId,
       status: worker.processed_count > 0 ? 'processed' : 'idle',
       pending_count: pendingJobs.length,
       reconciliation,
+      auto_enqueue: autoEnqueue,
       worker: {
         processed_count: worker.processed_count,
         results: worker.results.map((result) => ({
@@ -6141,6 +6150,7 @@ export async function runTaskScheduler({
     processed_job_count: processedJobCount,
     requeued_job_count: requeuedJobCount,
     failed_stale_job_count: failedStaleJobCount,
+    auto_enqueued_job_count: autoEnqueuedJobCount,
     stale_job_ms: staleJobMs,
     retry_limit: retryLimit,
     max_runs: runLimit,
@@ -6160,7 +6170,8 @@ export async function runTaskScheduler({
       processed_run_count: processedRunCount,
       processed_job_count: processedJobCount,
       requeued_job_count: requeuedJobCount,
-      failed_stale_job_count: failedStaleJobCount
+      failed_stale_job_count: failedStaleJobCount,
+      auto_enqueued_job_count: autoEnqueuedJobCount
     }
   });
   return record;
@@ -6731,6 +6742,47 @@ async function readTaskQueueJobs(runDir) {
   return (await readJsonFilesInDir(join(runDir, 'executions', 'tasks', 'queue')))
     .filter((job) => job.job_id)
     .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')));
+}
+
+async function enqueueNextTaskFromProjection({ root, runId, runDir, actor }) {
+  const projection = await readJsonFile(join(runDir, 'next-action.json'), null);
+  const nextAction = projection?.next_action;
+  if (nextAction?.type !== 'execute_task' || !nextAction.task_id) {
+    return { enqueued_count: 0, reason: 'no_execute_task_next_action' };
+  }
+  const stageId = nextAction.stage_id ?? projection.stage_id ?? null;
+  if (!stageId) {
+    return { enqueued_count: 0, reason: 'missing_stage_id' };
+  }
+  const existingJobs = await readTaskQueueJobs(runDir);
+  const duplicate = existingJobs.find((job) =>
+    job.stage_id === stageId
+    && job.task_id === nextAction.task_id
+    && ['pending', 'running'].includes(job.status)
+  );
+  if (duplicate) {
+    return {
+      enqueued_count: 0,
+      reason: 'task_already_queued',
+      job_id: duplicate.job_id,
+      stage_id: stageId,
+      task_id: nextAction.task_id
+    };
+  }
+  const job = await enqueueTaskExecution({
+    root,
+    runId,
+    stageId,
+    taskId: nextAction.task_id,
+    actor: `${actor}:auto-enqueue`
+  });
+  return {
+    enqueued_count: 1,
+    reason: 'next_action_execute_task',
+    job_id: job.job_id,
+    stage_id: stageId,
+    task_id: nextAction.task_id
+  };
 }
 
 async function reconcileAutoDriverQueueJobs({
