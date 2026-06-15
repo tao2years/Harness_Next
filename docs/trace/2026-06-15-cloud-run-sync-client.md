@@ -14,6 +14,7 @@
 
 ```text
 scripts/cloud-sync-run.mjs
+scripts/mock-cloud-sync-server.mjs
 package.json
 docs/design/cloud-config-contract.md
 progress_table.md
@@ -63,9 +64,31 @@ npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id
 - dry-run 状态或 HTTP response 状态。
 - response body。
 
+## 本地 Mock Receiver
+
+新增命令：
+
+```powershell
+npm run cloud-sync:mock -- --root D:\path\to\project --port 8787
+```
+
+接收 endpoint：
+
+```text
+POST /projects/{project_id}/harness/runs/{run_id}/sync
+```
+
+收到 payload 后写入：
+
+```text
+.harness/cloud-sync/mock/{project_id}/{run_id}/{receipt_id}.json
+```
+
+该 mock 只用于本地闭环验证和云端契约联调，不承担鉴权、冲突处理或服务端治理。
+
 ## 当前边界
 
-- 未实现云端服务端。
+- 未实现真实云端服务端；当前只有本地 mock receiver。
 - 未实现租户鉴权策略，只支持 `--token` 作为 Bearer token。
 - 未实现 Cloud -> Runtime 配置拉取。
 - 未实现版本冲突、草稿发布、远端 registry 同步。

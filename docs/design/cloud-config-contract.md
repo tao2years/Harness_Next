@@ -492,6 +492,24 @@ npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id
 
 脚本会在 `.harness/runs/{run_id}/cloud-sync/` 下写入 `harness_next.cloud_sync_receipt`，其中包含本次 payload、endpoint、HTTP 状态或 dry-run 状态。该回执是 Runtime 到 Cloud 的追加事实，不会修改本地 Run 状态。
 
+本地 mock receiver：
+
+```powershell
+npm run cloud-sync:mock -- --root D:\path\to\project --port 8787
+```
+
+然后将客户端 endpoint 指向：
+
+```text
+http://127.0.0.1:8787/projects/{project_id}/harness/runs/{run_id}/sync
+```
+
+mock receiver 会把收到的 payload 存到：
+
+```text
+.harness/cloud-sync/mock/{project_id}/{run_id}/{receipt_id}.json
+```
+
 ## 15. Schema 校验关系
 
 云端保存草稿前应先按对象类型校验：
