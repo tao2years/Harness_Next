@@ -994,7 +994,12 @@ test('parseDogfoodArgs dispatches codeagentcli execute smoke options', () => {
     '--run-id',
     'run-smoke',
     '--capture-hooks',
-    '--write-inputs'
+    '--write-inputs',
+    '--write-report',
+    '--report-path',
+    'report.md',
+    '--include-recovery-demo',
+    '--execute-recovery-demo'
   ]);
 
   assert.equal(parsed.root, 'repo');
@@ -1004,6 +1009,10 @@ test('parseDogfoodArgs dispatches codeagentcli execute smoke options', () => {
   assert.equal(parsed.runId, 'run-smoke');
   assert.equal(parsed.captureHooks, true);
   assert.equal(parsed.writeInputs, true);
+  assert.equal(parsed.writeReport, true);
+  assert.equal(parsed.reportPath, 'report.md');
+  assert.equal(parsed.includeRecoveryDemo, true);
+  assert.equal(parsed.executeRecoveryDemo, true);
 });
 
 test('runCodeAgentCliExecuteDogfood records validated adapter evidence with isolated hooks', async () => {
@@ -1034,7 +1043,10 @@ test('runCodeAgentCliExecuteDogfood records validated adapter evidence with isol
     subject: 'codeagentcli external status',
     timeoutMs: 10000,
     captureHooks: false,
-    writeInputs: true
+    writeInputs: true,
+    writeReport: true,
+    includeRecoveryDemo: true,
+    executeRecoveryDemo: true
   });
 
   assert.equal(result.status, 'pass');
@@ -1045,6 +1057,11 @@ test('runCodeAgentCliExecuteDogfood records validated adapter evidence with isol
   assert.equal(result.normalized_result.kind, 'codeagentcli_execute');
   assert.equal(result.normalized_result.summary, 'codeagentcli success');
   assert.equal(result.normalized_result.metrics.exit_code, 0);
+  assert.equal(result.recovery_demo.validation_status, 'fail');
+  assert.equal(result.recovery_demo.failure_code, 'missing_required_evidence');
+  assert.equal(result.recovery_demo.next_actions.includes('collect_required_evidence'), true);
+  assert.equal(result.recovery_demo.execution_status, 'blocked');
+  assert.match(await readFile(result.report_path, 'utf8'), /CodeAgentCLI Dogfood 验收报告/);
   assert.equal(existsSync(join(root, '.harness', 'dogfood', 'codeagentcli-execute', 'spec.json')), true);
 });
 

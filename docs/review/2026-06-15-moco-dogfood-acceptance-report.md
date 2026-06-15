@@ -98,3 +98,54 @@ node --test test\trace-import.test.mjs test\trace-provider.test.mjs --test-name-
 
 MOCO dogfood 的 `codeagentcli.execute` 主链已经完成并复跑通过。后续不应再把它标成“未完成 10%”。更准确的状态是：外部项目 Runtime Host 主链已完成，成品级 dogfood 验收仍部分完成。
 
+## 9. 增量：验收包与 Recovery Demo
+
+本轮把 dogfood 脚本从“输出 JSON 结果”推进为“可生成 Markdown 验收报告，并可附带缺失 evidence 的 recovery demo”。
+
+新增脚本参数：
+
+```powershell
+--write-report
+--report-path <path>
+--include-recovery-demo
+--execute-recovery-demo
+```
+
+复跑命令：
+
+```powershell
+npm run dogfood:codeagentcli -- --root D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO --plugin-dir D:\harness_repos\Harness_Next --command codeagentcli --run-id run-codeagentcli-acceptance-pack-20260615 --write-inputs --write-report --include-recovery-demo --execute-recovery-demo
+```
+
+主链结果：
+
+| 字段 | 值 |
+| --- | --- |
+| status | `pass` |
+| run_id | `run-codeagentcli-acceptance-pack-20260615` |
+| run state | `validated` |
+| adapter_evidence_id | `ev-83893cadd4a7ce17` |
+| trace_correlation_id | `corr-f159dba420f18b38` |
+| hook_gateway_blocked_count | `0` |
+| report_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\dogfood\codeagentcli-execute\run-codeagentcli-acceptance-pack-20260615-acceptance.md` |
+
+Recovery demo：
+
+| 字段 | 值 |
+| --- | --- |
+| run_id | `run-codeagentcli-acceptance-pack-20260615-recovery-demo` |
+| validation_status | `fail` |
+| failure_code | `missing_required_evidence` |
+| recovery_id | `recovery-run-codeagentcli-acceptance-pack-20260615-recovery-demo` |
+| next_actions | `collect_required_evidence, replay_checkpoint_state, rerun_validation` |
+| execution_status | `blocked` |
+| recovery_plan_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\runs\run-codeagentcli-acceptance-pack-20260615-recovery-demo\recovery\plan.json` |
+
+本次增量验证：
+
+```powershell
+node --check scripts\dogfood-codeagentcli-execute.mjs
+node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|codeagentcli"
+```
+
+验证结果：21 个定向测试通过；未跑全量测试。

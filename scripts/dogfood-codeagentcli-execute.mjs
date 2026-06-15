@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url';
 import {
   compilePackage,
   createInstance,
+  executeRecovery,
   initWorkspace,
   listEvidence,
   recordAdapterInvocation,
+  recoverRun,
   startRun,
   statusRun,
   validateRunById
@@ -29,7 +31,11 @@ export function parseDogfoodArgs(argv) {
     subject: 'codeagentcli external status',
     timeoutMs: 120000,
     captureHooks: false,
-    writeInputs: false
+    writeInputs: false,
+    writeReport: false,
+    reportPath: null,
+    includeRecoveryDemo: false,
+    executeRecoveryDemo: false
   };
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -52,6 +58,13 @@ export function parseDogfoodArgs(argv) {
     else if (token === '--timeout-ms') args.timeoutMs = Number.parseInt(next(), 10);
     else if (token === '--capture-hooks') args.captureHooks = true;
     else if (token === '--write-inputs') args.writeInputs = true;
+    else if (token === '--write-report') args.writeReport = true;
+    else if (token === '--report-path') args.reportPath = next();
+    else if (token === '--include-recovery-demo') args.includeRecoveryDemo = true;
+    else if (token === '--execute-recovery-demo') {
+      args.includeRecoveryDemo = true;
+      args.executeRecoveryDemo = true;
+    }
     else if (token === '--help' || token === '-h') args.help = true;
     else throw new Error(`Unknown argument: ${token}`);
   }
@@ -146,10 +159,50 @@ export async function runCodeAgentCliExecuteDogfood(options) {
     adapter_evidence_id: adapterEvidence?.evidence_id ?? null,
     normalized_result: adapterEvidence?.payload?.normalized_result ?? invocation.record?.payload?.normalized_result ?? null
   };
+  if (options.includeRecoveryDemo) {
+    result.recovery_demo = await runRecoveryDemo({
+      root,
+      runId: `${options.runId}-recovery-demo`,
+      packageLockPath: compiled.packageLockPath,
+      instanceLockPath: instance.instanceLockPath,
+      executeRecoveryDemo: options.executeRecoveryDemo
+    });
+  }
+  if (options.writeReport || options.reportPath) {
+    result.report_path = await writeAcceptanceReport({ root, result, options });
+  }
   if (result.status !== 'pass') {
     process.exitCode = 1;
   }
   return result;
+}
+
+async function runRecoveryDemo({ root, runId, packageLockPath, instanceLockPath, executeRecoveryDemo }) {
+  await startRun({
+    root,
+    runId,
+    request: 'codeagentcli execute dogfood recovery demo',
+    packageLockPath,
+    instanceLockPath
+  });
+  const validation = await validateRunById({ root, runId });
+  const recovery = await recoverRun({ root, runId });
+  const execution = executeRecoveryDemo ? await executeRecovery({ root, runId }) : null;
+  const state = await statusRun({ root, runId });
+  return {
+    run_id: runId,
+    validation_status: validation.status,
+    validation_failures: validation.failures ?? [],
+    recovery_id: recovery.plan.recovery_id,
+    failure_code: recovery.plan.failure_code,
+    required_approval: recovery.plan.required_approval,
+    next_actions: recovery.plan.next_actions ?? [],
+    recovery_plan_path: recovery.recoveryPlanPath,
+    execution_status: execution?.status ?? null,
+    execution_id: execution?.execution_id ?? null,
+    execution_actions: execution?.actions ?? [],
+    state
+  };
 }
 
 function buildDogfoodSpec({ packageId, subject }) {
@@ -210,6 +263,89 @@ async function writeDogfoodInputs({ root, spec, options }) {
   }, null, 2)}\n`, 'utf8');
 }
 
+async function writeAcceptanceReport({ root, result, options }) {
+  const reportPath = resolve(options.reportPath ?? join(root, '.harness', 'dogfood', 'codeagentcli-execute', `${result.run_id}-acceptance.md`));
+  await mkdir(dirname(reportPath), { recursive: true });
+  await writeFile(reportPath, buildAcceptanceReportMarkdown({ result, options }), 'utf8');
+  return reportPath;
+}
+
+function buildAcceptanceReportMarkdown({ result, options }) {
+  const traceCorrelationId = result.normalized_result?.refs?.find((ref) => ref.kind === 'trace_correlation_id')?.value ?? '';
+  const promptHash = result.normalized_result?.refs?.find((ref) => ref.kind === 'prompt_hash')?.value ?? '';
+  const lines = [
+    '# CodeAgentCLI Dogfood 验收报告',
+    '',
+    `生成时间：${new Date().toISOString()}`,
+    '',
+    '## 1. 结论',
+    '',
+    result.status === 'pass'
+      ? '本次 dogfood 主链通过。'
+      : '本次 dogfood 主链未通过，需要查看 validation failures 和 recovery demo。',
+    '',
+    '## 2. 主链结果',
+    '',
+    '| 字段 | 值 |',
+    '| --- | --- |',
+    `| root | \`${result.root}\` |`,
+    `| plugin_dir | \`${result.plugin_dir}\` |`,
+    `| run_id | \`${result.run_id}\` |`,
+    `| package_id | \`${result.package_id}\` |`,
+    `| package_hash | \`${result.package_hash}\` |`,
+    `| instance_id | \`${result.instance_id}\` |`,
+    `| invocation_status | \`${result.invocation_status}\` |`,
+    `| validation_status | \`${result.validation_status}\` |`,
+    `| run_state | \`${result.state?.status ?? ''}\` |`,
+    `| hook_gateway_blocked_count | \`${result.hook_gateway_blocked_count}\` |`,
+    `| adapter_evidence_id | \`${result.adapter_evidence_id ?? ''}\` |`,
+    `| normalized_result.kind | \`${result.normalized_result?.kind ?? ''}\` |`,
+    `| normalized_result.summary | \`${result.normalized_result?.summary ?? ''}\` |`,
+    `| exit_code | \`${result.normalized_result?.metrics?.exit_code ?? ''}\` |`,
+    `| duration_ms | \`${result.normalized_result?.metrics?.duration_ms ?? ''}\` |`,
+    `| trace_correlation_id | \`${traceCorrelationId}\` |`,
+    `| prompt_hash | \`${promptHash}\` |`,
+    '',
+    '## 3. 执行输入摘要',
+    '',
+    '| 字段 | 值 |',
+    '| --- | --- |',
+    `| command | \`${options.command}\` |`,
+    `| output_format | \`${options.outputFormat}\` |`,
+    `| timeout_ms | \`${options.timeoutMs}\` |`,
+    `| capture_hooks | \`${Boolean(options.captureHooks)}\` |`,
+    '',
+    '## 4. Recovery Demo',
+    ''
+  ];
+  if (result.recovery_demo) {
+    lines.push(
+      '| 字段 | 值 |',
+      '| --- | --- |',
+      `| run_id | \`${result.recovery_demo.run_id}\` |`,
+      `| validation_status | \`${result.recovery_demo.validation_status}\` |`,
+      `| recovery_id | \`${result.recovery_demo.recovery_id}\` |`,
+      `| failure_code | \`${result.recovery_demo.failure_code}\` |`,
+      `| required_approval | \`${result.recovery_demo.required_approval}\` |`,
+      `| next_actions | \`${result.recovery_demo.next_actions.join(', ')}\` |`,
+      `| execution_status | \`${result.recovery_demo.execution_status ?? ''}\` |`,
+      `| recovery_plan_path | \`${result.recovery_demo.recovery_plan_path}\` |`,
+      ''
+    );
+  } else {
+    lines.push('未启用。运行脚本时传入 `--include-recovery-demo` 可生成缺失 evidence 的恢复计划演示。', '');
+  }
+  lines.push(
+    '## 5. 剩余缺口',
+    '',
+    '- 真实 ccrt query 归档仍需接入本机 ccrt 服务数据。',
+    '- Workbench 一键补证据、恢复、跳转 evidence / trace / event 仍需继续补齐。',
+    '- 云端配置下发、鉴权、同步、审计回传仍未完成。',
+    ''
+  );
+  return `${lines.join('\n')}\n`;
+}
+
 function helpText() {
   return [
     'Usage: node scripts/dogfood-codeagentcli-execute.mjs --root <external-repo> [options]',
@@ -224,7 +360,11 @@ function helpText() {
     '  --subject <text>          Adapter evidence subject.',
     '  --timeout-ms <number>     Runtime host timeout.',
     '  --capture-hooks           Allow nested CodeAgentCLI hooks to append to the run.',
-    '  --write-inputs            Persist generated dogfood spec/input under .harness/dogfood/.'
+    '  --write-inputs            Persist generated dogfood spec/input under .harness/dogfood/.',
+    '  --write-report            Persist a Markdown acceptance report under .harness/dogfood/.',
+    '  --report-path <path>       Markdown acceptance report path.',
+    '  --include-recovery-demo    Add a missing-evidence recovery plan demo run.',
+    '  --execute-recovery-demo    Execute the recovery demo plan after creating it.'
   ].join('\n');
 }
 

@@ -52,10 +52,10 @@
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
 | Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
-| MOCO / 外部项目 dogfood | 部分完成 | 65% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；`scripts/dogfood-codeagentcli-execute.mjs`；真实复跑 `run-codeagentcli-execute-refresh-20260615` 通过 | 成品级全链路验收仍缺 recovery 演示、真实 ccrt trace 归档、统一报告生成器 | 6-12 小时 |
+| MOCO / 外部项目 dogfood | 部分完成 | 75% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；`scripts/dogfood-codeagentcli-execute.mjs`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过并生成验收报告；recovery demo run 已生成 | 成品级全链路验收仍缺真实 ccrt trace 归档、Workbench 操作闭环、云端回传 | 4-8 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 55% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation | 用真实 `CCRT_TARGET=codeagentcli` 长任务归档 query trace，并串到验收报告 | 6-12 小时 |
 | 云端对接 | 未完成 | 20% | 本地 Cloud Config schema 和 Workbench 草稿已成形 | 云端 API contract、鉴权、同步、冲突处理、审计回传 | 24-40 小时 |
-| 成品级验收包 | 未完成 | 15% | 已有测试和 trace 文档 | 需要一套固定验收脚本、样例项目、验收报告、失败恢复演示 | 12-24 小时 |
+| 成品级验收包 | 部分完成 | 35% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 `--write-report`、`--include-recovery-demo`、`--execute-recovery-demo`；MOCO 已生成 Markdown 验收报告 | 仍缺真实 ccrt trace 归档、统一多场景汇总命令、Workbench/云端回传演示 | 8-16 小时 |
 
 ## 已推送 checkpoint
 
@@ -88,6 +88,6 @@
 | --- | --- | --- | --- |
 | 1 | 完整需求-实现对照表 | 把所有成品诉求、当前证据、缺口、验收方式收束到一份中文文档 | 2-4 小时 |
 | 2 | 补 Task graph 与 trace / evidence / event detail 节点联动 | 让 Workbench 可排障而不是只展示 | 4-8 小时 |
-| 3 | 补齐 MOCO 成品级 dogfood | 在已完成 codeagentcli.execute dogfood 基础上，补 recovery、trace 归档、统一报告 | 6-12 小时 |
-| 4 | 产出 dogfood 验收报告 | 记录 query、trace、evidence、recovery、失败与修复 | 4-8 小时 |
+| 3 | 补齐 MOCO 成品级 dogfood | 已补报告生成和 recovery demo；继续补真实 ccrt trace 归档 | 4-8 小时 |
+| 4 | 产出 dogfood 验收报告 | 已可由脚本生成 Markdown 报告；继续做多场景汇总和云端回传字段 | 4-8 小时 |
 | 5 | 云端 API contract 对接设计与第一版实现 | 让用户配置从云端进入本地 Runtime | 24-40 小时 |

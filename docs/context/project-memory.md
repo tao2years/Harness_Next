@@ -1,5 +1,17 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：验证策略收敛
+
+更新时间：2026-06-15
+
+用户明确要求不要每一步都跑测试。后续验证策略按风险分层执行：
+
+- 纯文档改动：只做 `git diff --check`，必要时人工读关键段落。
+- 小范围脚本或命令入口改动：只做 `node --check` 和对应脚本的一次定向验证。
+- Runtime / adapter / scheduler / recovery 等核心代码改动：先跑相关定向测试，不默认跑全量。
+- 重要 checkpoint、合并前或跨模块核心链路改动：才跑全量 `npm test` 和 `codeagentcli plugin validate .`。
+- 不因为每个文档同步或小修重复跑全量测试。
+
 ## 最新记忆：Workbench Task DAG Readiness
 
 更新时间：2026-06-15
