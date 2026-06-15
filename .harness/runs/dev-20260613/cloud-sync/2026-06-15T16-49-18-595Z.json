@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "kind": "harness_next.cloud_sync_receipt",
+  "run_id": "dev-20260613",
+  "synced_at": "2026-06-15T16:49:18.596Z",
+  "payload": {
+    "schema_version": 1,
+    "kind": "harness_next.run_cloud_sync",
+    "project": {
+      "project_id": "demo"
+    },
+    "run": {
+      "run_id": "dev-20260613",
+      "status": "validated",
+      "current_stage": "implementation",
+      "event_count": 11,
+      "last_event_hash": "4809b80a9bf754d122793bf51ddda9297e303dc8e5a784e491287336caf08523",
+      "projection_hash": "4def794348e04b74b23782191ae61d9275d66531a9b8806aa07e477a84ac27d3"
+    },
+    "package": {
+      "package_id": "refactor-standard",
+      "package_hash": "fb40a00e53d07e0aac7f4c1694f8933af888c45a6bc4a07362d3030dea8a226d",
+      "version": "1.0.0"
+    },
+    "instance": {
+      "instance_id": "inst-165c5627f4fe",
+      "instance_hash": "165c5627f4fec41e063cdd99d9be52f4f19ee728c770c4bcb36ac796fe6b4b98"
+    },
+    "validation": {
+      "status": "pass",
+      "failure_count": 0,
+      "failures": []
+    },
+    "evidence": {
+      "count": 1,
+      "records": [
+        {
+          "evidence_id": "ev-e421aad06b549f92",
+          "kind": "command_result",
+          "subject": "npm test",
+          "validation_status": "valid",
+          "event_hash": null
+        }
+      ]
+    },
+    "trace": {
+      "bundle_count": 1,
+      "record_count": 0,
+      "bundles": [
+        {
+          "trace_id": "trace-4f03e7e62f5ef151",
+          "provider": "codex",
+          "label": "development-branch",
+          "record_count": 0
+        }
+      ]
+    },
+    "recovery": null,
+    "sync": {
+      "endpoint_hint": "POST /projects/{project_id}/harness/runs/{run_id}/sync",
+      "mode": "append_only_mirror",
+      "raw_payload_stored": true
+    }
+  },
+  "receipt": {
+    "status": "synced",
+    "endpoint": "http://127.0.0.1:8787/projects/demo/harness/runs/dev-20260613/sync",
+    "method": "POST",
+    "response_status": 202,
+    "response_body": {
+      "status": "accepted",
+      "receipt_id": "mock-sync-2026-06-15T16-49-18-590Z",
+      "project_id": "demo",
+      "run_id": "dev-20260613",
+      "receipt_path": "D:\\harness_repos\\Harness_Next\\.harness\\cloud-sync\\mock\\demo\\dev-20260613\\mock-sync-2026-06-15T16-49-18-590Z.json"
+    }
+  }
+}

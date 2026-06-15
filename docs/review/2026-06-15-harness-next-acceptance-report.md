@@ -1,6 +1,6 @@
 # Harness_Next 成品级验收报告
 
-生成时间：2026-06-15T14:47:19.375Z
+生成时间：2026-06-15T16:50:36.322Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -14,11 +14,15 @@
 | Run 状态 | validated |
 | Validation | pass |
 | Validation failures | 0 |
-| Cloud Sync 回执 | 1 |
+| Cloud Sync 回执 | 5 |
 | Cloud Config Pull 回执 | 0 |
-| Cloud Config Release | 3 |
-| 最新 Release | ccfg-2026-06-15T14-35-02-741Z |
-| Mock Cloud 接收记录 | 1 |
+| Cloud Config Release | 5 |
+| 最新 Release | ccfg-2026-06-15T16-49-18-290Z |
+| Mock Cloud 接收记录 | 3 |
+| Cloud API Smoke | 2 |
+| Cloud API JSON 记录 | 4 |
+| Cloud API Audit Events | 4 |
+| 最新 Cloud API Smoke | D:\harness_repos\Harness_Next\.harness\cloud-api\smoke\2026-06-15T16-49-18-940Z.json |
 | Dogfood 报告 | 0 |
 
 ## Dogfood 报告

@@ -49,6 +49,9 @@ async function collectReport({ root, runId }) {
   const cloudConfigPulls = await countJsonFiles(join(harnessRoot, 'cloud-config', 'pulls'));
   const cloudConfigReleases = await readJsonFiles(join(harnessRoot, 'cloud-config', 'releases'));
   const mockCloudRecords = await countJsonFilesRecursive(join(harnessRoot, 'cloud-sync', 'mock'));
+  const cloudApiSmokeRecords = await readJsonFiles(join(harnessRoot, 'cloud-api', 'smoke'));
+  const cloudApiJsonRecords = await countJsonFilesRecursive(join(harnessRoot, 'cloud-api', 'projects'));
+  const cloudApiAuditEvents = await countCloudApiAuditEvents(join(harnessRoot, 'cloud-api', 'projects'));
   const dogfoodReports = await listMarkdownFiles(join(harnessRoot, 'dogfood', 'codeagentcli-execute'));
   return {
     generated_at: new Date().toISOString(),
@@ -66,6 +69,10 @@ async function collectReport({ root, runId }) {
       cloud_config_release_count: cloudConfigReleases.length,
       latest_cloud_config_release: cloudConfigReleases.at(-1) ?? null,
       mock_cloud_record_count: mockCloudRecords,
+      cloud_api_smoke_count: cloudApiSmokeRecords.length,
+      latest_cloud_api_smoke: cloudApiSmokeRecords.at(-1) ?? null,
+      cloud_api_json_record_count: cloudApiJsonRecords,
+      cloud_api_audit_event_count: cloudApiAuditEvents,
       dogfood_report_count: dogfoodReports.length,
       dogfood_reports: dogfoodReports
     },
@@ -98,6 +105,10 @@ function renderReport(report) {
 | Cloud Config Release | ${report.artifacts.cloud_config_release_count} |
 | 最新 Release | ${report.artifacts.latest_cloud_config_release?.release_id ?? 'none'} |
 | Mock Cloud 接收记录 | ${report.artifacts.mock_cloud_record_count} |
+| Cloud API Smoke | ${report.artifacts.cloud_api_smoke_count} |
+| Cloud API JSON 记录 | ${report.artifacts.cloud_api_json_record_count} |
+| Cloud API Audit Events | ${report.artifacts.cloud_api_audit_event_count} |
+| 最新 Cloud API Smoke | ${report.artifacts.latest_cloud_api_smoke?.smoke_path ?? 'none'} |
 | Dogfood 报告 | ${report.artifacts.dogfood_report_count} |
 
 ## Dogfood 报告
@@ -158,6 +169,17 @@ async function readJsonFiles(dir) {
 async function countJsonFilesRecursive(dir) {
   const files = await listFilesRecursive(dir);
   return files.filter((file) => file.endsWith('.json')).length;
+}
+
+async function countCloudApiAuditEvents(projectsRoot) {
+  const files = (await listFilesRecursive(projectsRoot))
+    .filter((file) => file.endsWith(join('audit', 'events.jsonl')));
+  let count = 0;
+  for (const file of files) {
+    const text = await readTextIfExists(file);
+    count += text.split(/\r?\n/).filter(Boolean).length;
+  }
+  return count;
 }
 
 async function listMarkdownFiles(dir) {

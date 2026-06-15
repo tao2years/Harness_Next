@@ -9,6 +9,8 @@
     "dogfood:codeagentcli": "node scripts/dogfood-codeagentcli-execute.mjs",
     "cloud-sync:run": "node scripts/cloud-sync-run.mjs",
     "cloud-sync:mock": "node scripts/mock-cloud-sync-server.mjs",
+    "cloud-api:server": "node scripts/cloud-api-server.mjs",
+    "cloud-api:smoke": "node scripts/cloud-api-smoke.mjs",
     "cloud-config:pull": "node scripts/cloud-config-pull.mjs",
     "cloud-config:release": "node scripts/cloud-config-release.mjs",
     "acceptance:plan": "node scripts/generate-acceptance-plan.mjs",

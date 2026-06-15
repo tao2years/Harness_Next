@@ -1,6 +1,6 @@
 # Harness_Next 统一验收执行记录
 
-生成时间：2026-06-15T14:35:03.596Z
+生成时间：2026-06-15T16:49:19.616Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -14,6 +14,7 @@
 | acceptance-plan | pass | 0 | `npm run acceptance:plan -- --root D:\harness_repos\Harness_Next` |
 | cloud-config-release | pass | 0 | `npm run cloud-config:release -- --root D:\harness_repos\Harness_Next` |
 | cloud-sync-mock | pass | 0 | `npm run cloud-sync:run -- --root D:\harness_repos\Harness_Next --run-id latest --project-id demo --endpoint http://127.0.0.1:8787/projects/{project_id}/harness/runs/{run_id}/sync` |
+| cloud-api-smoke | pass | 0 | `npm run cloud-api:smoke -- --root D:\harness_repos\Harness_Next --run-id latest --project-id demo` |
 | workbench-report | pass | 0 | `npm run workbench:report -- --root D:\harness_repos\Harness_Next` |
 | acceptance-report | pass | 0 | `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` |
 

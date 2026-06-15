@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "kind": "harness_next.cloud_api_smoke",
+  "generated_at": "2026-06-15T16:48:30.972Z",
+  "project_id": "demo",
+  "requested_run_id": "latest",
+  "resolved_run_id": "dev-20260613",
+  "health": {
+    "status": "ok",
+    "kind": "harness_next.cloud_api"
+  },
+  "config_count": 4,
+  "release": {
+    "status": "published",
+    "project_id": "demo",
+    "release_id": "cloud-rel-2026-06-15T16-48-30-955Z",
+    "release_hash": "7c74c134bb8fd50833f3ee2ceab867ac0316b5a2b848d0aef91830e5c9eca188",
+    "release_path": "D:\\harness_repos\\Harness_Next\\.harness\\cloud-api\\projects\\demo\\config-releases\\cloud-rel-2026-06-15T16-48-30-955Z.json",
+    "event_hash": "53d14c996833c51c350a2a3b0ef7a68447c10eac9a88305266133f7cfe038f9c"
+  },
+  "sync": {
+    "run_id": "dev-20260613",
+    "endpoint": "http://127.0.0.1:8791/projects/demo/harness/runs/dev-20260613/sync",
+    "status": "synced",
+    "response_status": 202,
+    "receipt_path": "D:\\harness_repos\\Harness_Next\\.harness\\runs\\dev-20260613\\cloud-sync\\2026-06-15T16-48-30-968Z.json"
+  },
+  "sync_record_count": 1,
+  "audit_event_count": 2,
+  "latest_audit_event_hash": "8d6774b2f1c5637562b0d7b26f71ec5c41f81c958f755734c0582ea321e6b63c",
+  "endpoints": {
+    "url": "http://127.0.0.1:8791",
+    "config_endpoint": "http://127.0.0.1:8791/projects/{project_id}/harness/configs",
+    "release_endpoint": "http://127.0.0.1:8791/projects/{project_id}/harness/config-releases",
+    "sync_endpoint": "http://127.0.0.1:8791/projects/{project_id}/harness/runs/{run_id}/sync",
+    "audit_endpoint": "http://127.0.0.1:8791/projects/{project_id}/harness/audit"
+  }
+}

@@ -119,6 +119,12 @@ function acceptanceSteps({ root, projectId, runId, mockPort }) {
       args: ['run', 'cloud-sync:run', '--', '--root', root, '--run-id', runId, '--project-id', projectId, '--endpoint', endpoint]
     },
     {
+      id: 'cloud-api-smoke',
+      title: 'cloud api config release sync audit smoke',
+      command: 'npm',
+      args: ['run', 'cloud-api:smoke', '--', '--root', root, '--run-id', runId, '--project-id', projectId]
+    },
+    {
       id: 'workbench-report',
       title: 'generate workbench report',
       command: 'npm',
