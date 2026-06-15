@@ -46,7 +46,17 @@ export async function runCloudApiSmoke(options = {}) {
       token
     });
     const health = await fetchJson(`${cloud.url}/health`, { token });
+    const issuedToken = await fetchJson(resolveEndpoint(cloud.auth_endpoint, { projectId, runId }), {
+      method: 'POST',
+      token,
+      body: {
+        actor: 'cloud-api-smoke',
+        scopes: ['configs:read', 'runs:sync', 'audit:read']
+      }
+    });
+    const projectToken = issuedToken.token;
     const configs = await fetchJson(resolveEndpoint(cloud.config_endpoint, { projectId, runId }), { token });
+    const configsWithIssuedToken = await fetchJson(resolveEndpoint(cloud.config_endpoint, { projectId, runId }), { token: projectToken });
     const release = await fetchJson(resolveEndpoint(cloud.release_endpoint, { projectId, runId }), {
       method: 'POST',
       token,
@@ -60,6 +70,13 @@ export async function runCloudApiSmoke(options = {}) {
       endpoint: cloud.sync_endpoint
     });
     const syncRecords = await fetchJson(resolveEndpoint(cloud.sync_endpoint, { projectId, runId: sync.run_id }), { token });
+    const tokenRegistryBeforeRevoke = await fetchJson(resolveEndpoint(cloud.auth_endpoint, { projectId, runId }), { token });
+    const revoke = await fetchJson(`${resolveEndpoint(cloud.auth_endpoint, { projectId, runId })}/${encodeURIComponent(issuedToken.token_id)}/revoke`, {
+      method: 'POST',
+      token,
+      body: { actor: 'cloud-api-smoke', reason: 'smoke rotation complete' }
+    });
+    const revokedAccess = await fetchJsonAllowFailure(resolveEndpoint(cloud.config_endpoint, { projectId, runId }), { token: projectToken });
     const audit = await fetchJson(resolveEndpoint(cloud.audit_endpoint, { projectId, runId: sync.run_id }), { token });
     const smokePath = join(root, '.harness', 'cloud-api', 'smoke', `${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     const record = {
@@ -72,13 +89,23 @@ export async function runCloudApiSmoke(options = {}) {
       resolved_run_id: sync.run_id,
       health,
       config_count: configs.configs?.length ?? 0,
+      issued_token: {
+        token_id: issuedToken.token_id,
+        token_hash: issuedToken.token_hash,
+        scopes: issuedToken.scopes
+      },
+      config_count_with_issued_token: configsWithIssuedToken.configs?.length ?? 0,
       release,
       sync,
       sync_record_count: syncRecords.records?.length ?? 0,
+      token_registry_count_before_revoke: tokenRegistryBeforeRevoke.tokens?.length ?? 0,
+      revoke,
+      revoked_token_access_status: revokedAccess.status,
       audit_event_count: audit.event_count ?? 0,
       latest_audit_event_hash: audit.latest_event_hash ?? null,
       endpoints: {
         url: cloud.url,
+        auth_endpoint: cloud.auth_endpoint,
         config_endpoint: cloud.config_endpoint,
         release_endpoint: cloud.release_endpoint,
         sync_endpoint: cloud.sync_endpoint,
@@ -91,6 +118,8 @@ export async function runCloudApiSmoke(options = {}) {
       project_id: projectId,
       run_id: sync.run_id,
       config_count: record.config_count,
+      issued_token_id: issuedToken.token_id,
+      revoked_token_access_status: revokedAccess.status,
       release_id: release.release_id,
       sync_status: sync.status,
       sync_record_count: record.sync_record_count,
@@ -119,6 +148,24 @@ async function fetchJson(url, { method = 'GET', token, body = null } = {}) {
     throw new Error(`Cloud API request failed: ${response.status} ${JSON.stringify(payload)}`);
   }
   return payload;
+}
+
+async function fetchJsonAllowFailure(url, { method = 'GET', token, body = null } = {}) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      accept: 'application/json',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const payload = await response.json();
+  return {
+    ok: response.ok,
+    status: response.status,
+    payload
+  };
 }
 
 function resolveEndpoint(endpoint, { projectId, runId }) {

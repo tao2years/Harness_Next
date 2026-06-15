@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,22 +45,31 @@ export async function startCloudApiServer(options = {}) {
   await ensureDir(storeRoot);
   const server = createServer(async (request, response) => {
     try {
-      if (!isAuthorized(request, token)) {
+      const url = new URL(request.url, `http://${request.headers.host}`);
+      const match = url.pathname.match(/^\/projects\/([^/]+)\/harness\/(.+)$/);
+      const projectId = match ? decodeURIComponent(match[1]) : null;
+      if (!await isAuthorized({ request, bootstrapToken: token, root, projectId })) {
         sendJson(response, 401, { error: 'unauthorized' });
         return;
       }
-      const url = new URL(request.url, `http://${request.headers.host}`);
       if (url.pathname === '/health') {
         sendJson(response, 200, { status: 'ok', kind: 'harness_next.cloud_api' });
         return;
       }
-      const match = url.pathname.match(/^\/projects\/([^/]+)\/harness\/(.+)$/);
       if (!match) {
         sendJson(response, 404, { error: 'not_found' });
         return;
       }
-      const projectId = decodeURIComponent(match[1]);
       const suffix = match[2];
+      if (suffix === 'auth/tokens') {
+        await handleAuthTokens({ request, response, root, projectId });
+        return;
+      }
+      const revokeTokenMatch = suffix.match(/^auth\/tokens\/([^/]+)\/revoke$/);
+      if (revokeTokenMatch) {
+        await handleAuthTokenRevoke({ request, response, root, projectId, tokenId: decodeURIComponent(revokeTokenMatch[1]) });
+        return;
+      }
       if (suffix === 'configs') {
         await handleConfigs({ request, response, root, projectId });
         return;
@@ -86,12 +96,112 @@ export async function startCloudApiServer(options = {}) {
   return {
     server,
     url: `http://${host}:${port}`,
+    auth_endpoint: `http://${host}:${port}/projects/{project_id}/harness/auth/tokens`,
     config_endpoint: `http://${host}:${port}/projects/{project_id}/harness/configs`,
     release_endpoint: `http://${host}:${port}/projects/{project_id}/harness/config-releases`,
     sync_endpoint: `http://${host}:${port}/projects/{project_id}/harness/runs/{run_id}/sync`,
     audit_endpoint: `http://${host}:${port}/projects/{project_id}/harness/audit`,
     store_root: storeRoot
   };
+}
+
+async function handleAuthTokens({ request, response, root, projectId }) {
+  if (request.method === 'GET') {
+    const registry = await readTokenRegistry(root, projectId);
+    sendJson(response, 200, {
+      schema_version: 1,
+      kind: 'harness_next.cloud_api_tokens',
+      project_id: projectId,
+      tokens: registry.tokens.map(redactTokenRecord)
+    });
+    return;
+  }
+  if (request.method === 'POST') {
+    const payload = await readJsonBody(request);
+    const issuedAt = new Date().toISOString();
+    const rawToken = `hca_${randomBytes(24).toString('base64url')}`;
+    const tokenHash = sha256Hex(rawToken);
+    const tokenId = payload.token_id ?? `tok-${tokenHash.slice(0, 12)}`;
+    const registry = await readTokenRegistry(root, projectId);
+    if (registry.tokens.some((item) => item.token_id === tokenId && item.status !== 'revoked')) {
+      sendJson(response, 409, { error: 'token_id_conflict', token_id: tokenId });
+      return;
+    }
+    const record = {
+      schema_version: 1,
+      kind: 'harness_next.cloud_api_token',
+      project_id: projectId,
+      token_id: tokenId,
+      token_hash: tokenHash,
+      status: 'active',
+      scopes: Array.isArray(payload.scopes) && payload.scopes.length > 0 ? payload.scopes : ['configs:read', 'runs:sync', 'audit:read'],
+      issued_at: issuedAt,
+      expires_at: payload.expires_at ?? null,
+      actor: payload.actor ?? 'cloud-api'
+    };
+    registry.tokens = [
+      ...registry.tokens.filter((item) => item.token_id !== tokenId),
+      record
+    ];
+    await writeJsonFile(projectTokenRegistryPath(root, projectId), registry);
+    const event = await appendCloudApiEvent(root, projectId, {
+      type: 'cloud_api.auth.token_issued',
+      actor: { actor_id: record.actor, actor_type: 'system' },
+      token_id: tokenId,
+      token_hash: tokenHash,
+      scopes: record.scopes,
+      result: { status: 'issued' }
+    });
+    sendJson(response, 201, {
+      status: 'issued',
+      project_id: projectId,
+      token_id: tokenId,
+      token: rawToken,
+      token_hash: tokenHash,
+      scopes: record.scopes,
+      event_hash: event.event_hash
+    });
+    return;
+  }
+  sendJson(response, 405, { error: 'method_not_allowed' });
+}
+
+async function handleAuthTokenRevoke({ request, response, root, projectId, tokenId }) {
+  if (request.method !== 'POST') {
+    sendJson(response, 405, { error: 'method_not_allowed' });
+    return;
+  }
+  const payload = await readJsonBody(request);
+  const registry = await readTokenRegistry(root, projectId);
+  const existing = registry.tokens.find((item) => item.token_id === tokenId);
+  if (!existing) {
+    sendJson(response, 404, { error: 'token_not_found', token_id: tokenId });
+    return;
+  }
+  const revokedAt = new Date().toISOString();
+  registry.tokens = registry.tokens.map((item) => item.token_id === tokenId
+    ? {
+        ...item,
+        status: 'revoked',
+        revoked_at: revokedAt,
+        revoked_by: payload.actor ?? 'cloud-api',
+        revoke_reason: payload.reason ?? 'rotation'
+      }
+    : item);
+  await writeJsonFile(projectTokenRegistryPath(root, projectId), registry);
+  const event = await appendCloudApiEvent(root, projectId, {
+    type: 'cloud_api.auth.token_revoked',
+    actor: { actor_id: payload.actor ?? 'cloud-api', actor_type: 'system' },
+    token_id: tokenId,
+    token_hash: existing.token_hash,
+    result: { status: 'revoked', reason: payload.reason ?? 'rotation' }
+  });
+  sendJson(response, 200, {
+    status: 'revoked',
+    project_id: projectId,
+    token_id: tokenId,
+    event_hash: event.event_hash
+  });
 }
 
 async function handleConfigs({ request, response, root, projectId }) {
@@ -316,10 +426,6 @@ function normalizeConfigBundle(payload) {
   return normalized;
 }
 
-async function appendCloudApiEvent(root, projectId, event) {
-  return appendEvent(projectAuditPath(root, projectId), event);
-}
-
 async function readJsonBody(request) {
   const chunks = [];
   for await (const chunk of request) {
@@ -329,11 +435,26 @@ async function readJsonBody(request) {
   return text ? JSON.parse(text) : {};
 }
 
-function isAuthorized(request, token) {
-  if (!token) {
+async function isAuthorized({ request, bootstrapToken, root, projectId }) {
+  if (!bootstrapToken) {
     return true;
   }
-  return request.headers.authorization === `Bearer ${token}`;
+  const auth = request.headers.authorization;
+  if (auth === `Bearer ${bootstrapToken}`) {
+    return true;
+  }
+  if (!projectId || !auth?.startsWith('Bearer ')) {
+    return false;
+  }
+  const presented = auth.slice('Bearer '.length);
+  const presentedHash = sha256Hex(presented);
+  const registry = await readTokenRegistry(root, projectId);
+  const now = Date.now();
+  return registry.tokens.some((item) =>
+    item.status === 'active' &&
+    item.token_hash === presentedHash &&
+    (!item.expires_at || Date.parse(item.expires_at) > now)
+  );
 }
 
 function sendJson(response, statusCode, body) {
@@ -381,6 +502,41 @@ function projectAuditPath(root, projectId) {
   return join(projectRoot(root, projectId), 'audit', 'events.jsonl');
 }
 
+function projectTokenRegistryPath(root, projectId) {
+  return join(projectRoot(root, projectId), 'auth', 'tokens.json');
+}
+
+async function readTokenRegistry(root, projectId) {
+  return await readJsonFile(projectTokenRegistryPath(root, projectId), {
+    schema_version: 1,
+    kind: 'harness_next.cloud_api_token_registry',
+    project_id: projectId,
+    tokens: []
+  });
+}
+
+function redactTokenRecord(record) {
+  return {
+    schema_version: record.schema_version,
+    kind: record.kind,
+    project_id: record.project_id,
+    token_id: record.token_id,
+    token_hash: record.token_hash,
+    status: record.status,
+    scopes: record.scopes,
+    issued_at: record.issued_at,
+    expires_at: record.expires_at ?? null,
+    revoked_at: record.revoked_at ?? null,
+    revoked_by: record.revoked_by ?? null,
+    revoke_reason: record.revoke_reason ?? null,
+    actor: record.actor
+  };
+}
+
+async function appendCloudApiEvent(root, projectId, event) {
+  return appendEvent(projectAuditPath(root, projectId), event);
+}
+
 function usage() {
   return [
     'Usage: node scripts/cloud-api-server.mjs --root <project> --host 127.0.0.1 --port 8791',
@@ -392,6 +548,9 @@ function usage() {
     '  GET  /health',
     '  GET  /projects/{project_id}/harness/configs',
     '  POST /projects/{project_id}/harness/configs',
+    '  GET  /projects/{project_id}/harness/auth/tokens',
+    '  POST /projects/{project_id}/harness/auth/tokens',
+    '  POST /projects/{project_id}/harness/auth/tokens/{token_id}/revoke',
     '  GET  /projects/{project_id}/harness/config-releases',
     '  POST /projects/{project_id}/harness/config-releases',
     '  GET  /projects/{project_id}/harness/runs/{run_id}/sync',
@@ -409,6 +568,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       }
       console.log(JSON.stringify({
         url: result.url,
+        auth_endpoint: result.auth_endpoint,
         config_endpoint: result.config_endpoint,
         release_endpoint: result.release_endpoint,
         sync_endpoint: result.sync_endpoint,

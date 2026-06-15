@@ -1,6 +1,6 @@
 # Harness_Next 进度总表
 
-更新时间：2026-06-15
+更新时间：2026-06-16
 
 当前分支：`wt/runtime-kernel-dev`
 
@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮已执行统一大阶段验收，`npm run acceptance:run -- --root D:\harness_repos\Harness_Next --execute` 通过；提交后以最新远端分支为准。
+当前工作区状态：本轮不执行碎片化 dogfood 或全量测试；已修正成品级验收报告汇总口径，并补齐本地 Cloud API 项目级 token 签发/撤销/审计链。`npm run cloud-api:smoke -- --root D:\harness_repos\Harness_Next --project-id demo --run-id latest` 通过；随后 `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` 已重新生成报告，Dogfood 报告数为 3，Dogfood Trace Correlation 为 6，Cloud API Smoke 为 3，Cloud API Audit Events 为 8。
 
 ## 总体判断
 
@@ -18,7 +18,7 @@
 | 可运行性 | 部分完成 | 本地 plugin、CLI、Runtime、Workbench、测试链路可运行；还不是完整生产级系统。 |
 | 代码验证 | 持续通过 | 本轮全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过；MOCO dogfood 复跑通过。 |
 | 文档语言 | 已纠正为中文 | 进度、审计、trace、记忆文档已按中文维护。 |
-| 可追溯性 | 部分完成 | trace 文档和 git checkpoint 持续增加；还需要把 dogfood trace、云端请求、失败恢复过程纳入统一索引。 |
+| 可追溯性 | 部分完成 | trace 文档和 git checkpoint 持续增加；dogfood 报告、cloud sync 摘要和 trace correlation 已纳入成品级验收报告索引；真实云端请求和新 ccrt 会话仍需进一步归档。 |
 
 ## 关键文档入口
 
@@ -56,10 +56,10 @@
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
 | Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
-| MOCO / 外部项目 dogfood | 部分完成 | 88% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 与 `run-codeagentcli-screen-pack-20260615` 均通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成 | 成品级全链路验收仍缺严格 ccrt correlation 对齐和 MOCO Workbench 联动截图 | 2-4 小时 |
+| MOCO / 外部项目 dogfood | 部分完成 | 90% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 与 `run-codeagentcli-screen-pack-20260615` 均通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成；成品级验收报告已统一索引 3 份 dogfood 报告、1 份 dogfood cloud sync 摘要和 6 个 trace correlation | 成品级全链路验收仍缺严格 ccrt correlation 新会话对齐和 MOCO Workbench 联动截图 | 2-4 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 65% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation；已从真实 ccrt REST provider 拉取 session trace 到 MOCO run；本轮复查 `http://127.0.0.1:3001` 不可连接，因此未新建 ccrt 会话 | 用 `CCRT_TARGET=codeagentcli` 新发起长任务并按同一 correlation 精确归档 | 4-8 小时 |
-| 云端对接 | 未完成 | 90% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 config/sync receiver、mock bearer token 鉴权、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护、`npm run cloud-config:release` 本地 release 发布已成形；Workbench 可触发 Cloud Config Pull / Release / Run Cloud Sync 并展示回执状态；统一验收已启动本地 mock cloud 并真实 POST 回传 run 摘要；新增 `npm run cloud-api:server` 和 `npm run cloud-api:smoke`，覆盖配置读取、云端 release、run sync、audit 事件链 | 真实部署的多租户云端服务、组织级鉴权、审批流和密钥轮换仍未完成 | 4-8 小时 |
-| 成品级验收包 | 部分完成 | 87% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；`npm run acceptance:plan` 可生成中文验收计划；`npm run acceptance:report` 可汇总现有验收产物并覆盖 Cloud Config Release / Cloud Sync / Mock Cloud / Cloud API；`npm run workbench:report` 可汇总 Workbench 演示面并覆盖 Pull / Release / Sync；`npm run acceptance:run -- --execute` 已执行并通过 9 个步骤，其中 Cloud Sync 已真实 POST 到本地 mock cloud，Cloud API smoke 已覆盖配置、release、run sync 和 audit；MOCO 已生成成品验收摘要 | 仍缺严格 trace correlation 对齐、多场景 dogfood 汇总和真实部署云端验收 | 2-4 小时 |
+| 云端对接 | 未完成 | 92% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 config/sync receiver、mock bearer token 鉴权、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护、`npm run cloud-config:release` 本地 release 发布已成形；Workbench 可触发 Cloud Config Pull / Release / Run Cloud Sync 并展示回执状态；统一验收已启动本地 mock cloud 并真实 POST 回传 run 摘要；`npm run cloud-api:server` 和 `npm run cloud-api:smoke` 覆盖配置读取、云端 release、run sync、audit 事件链；本轮新增项目级 token 签发、token registry、撤销和撤销后 401 验证，审计事件进入 Cloud API audit ledger | 真实部署的多租户云端服务、组织级鉴权策略细化、审批流和密钥轮换运营面仍未完成 | 4-8 小时 |
+| 成品级验收包 | 部分完成 | 90% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；`npm run acceptance:plan` 可生成中文验收计划；`npm run acceptance:report` 可汇总现有验收产物并覆盖 Cloud Config Release / Cloud Sync / Mock Cloud / Cloud API / Dogfood evidence / Trace Correlation；`npm run workbench:report` 可汇总 Workbench 演示面并覆盖 Pull / Release / Sync；`npm run acceptance:run -- --execute` 已执行并通过 9 个步骤，其中 Cloud Sync 已真实 POST 到本地 mock cloud，Cloud API smoke 已覆盖配置、release、run sync、token issue/revoke 和 audit；MOCO 已生成成品验收摘要 | 仍缺严格 trace correlation 新会话对齐、MOCO Workbench 联动截图和真实部署云端验收 | 2-4 小时 |
 
 ## 已推送 checkpoint
 
@@ -75,7 +75,15 @@
 
 ## 当前未提交改动
 
-无。
+| 文件 | 内容 | 状态 |
+| --- | --- | --- |
+| `scripts/generate-acceptance-report.mjs` | 重写成中文验收报告模板，并把 dogfood 报告、cloud sync 摘要和 trace correlation 纳入统一索引 | 待提交 |
+| `scripts/cloud-api-server.mjs` | 新增项目级 token 签发、列出、撤销接口，并把 token issue/revoke 写入 Cloud API audit ledger | 待提交 |
+| `scripts/cloud-api-smoke.mjs` | 覆盖 bootstrap token 创建项目 token、项目 token 访问配置、撤销后 401、审计事件增长 | 待提交 |
+| `docs/review/2026-06-15-harness-next-acceptance-report.md` | 重新生成成品级验收报告，Dogfood 报告 3、Dogfood Cloud Sync 摘要 1、Dogfood Trace Correlation 6 | 待提交 |
+| `docs/trace/2026-06-16-cloud-api-token-rotation.md` | 记录 Cloud API token 轮换设计、接口和验收证据 | 待提交 |
+| `.harness/cloud-api/**` 与 `.harness/runs/dev-20260613/cloud-sync/**` | Cloud API smoke 生成的 token registry、release、sync、audit 和 smoke 证据 | 待提交 |
+| `progress_table.md` | 同步当前进度、证据口径和剩余缺口 | 待提交 |
 
 ## 为什么跑了很久还没有“最终结果”
 
@@ -92,6 +100,6 @@
 | --- | --- | --- | --- |
 | 1 | 完整需求-实现对照表 | 把所有成品诉求、当前证据、缺口、验收方式收束到一份中文文档 | 2-4 小时 |
 | 2 | 补 Task graph 与 trace / evidence / event detail 节点联动 | 让 Workbench 可排障而不是只展示 | 4-8 小时 |
-| 3 | 补齐 MOCO 成品级 dogfood | 已补报告生成、recovery demo、真实 ccrt REST trace pull、cloud sync JSON、Workbench Run action strip；继续补演示报告和严格 correlation 对齐 | 3-6 小时 |
-| 4 | 产出 dogfood 验收报告 | 已可由脚本生成 Markdown 报告和云端 JSON 摘要；继续做多场景汇总 | 4-8 小时 |
-| 5 | 云端 API contract 对接设计与第一版实现 | 已补 Runtime -> Cloud run sync、mock receiver、Cloud -> Runtime config pull 和 hash 冲突保护；继续做鉴权和版本发布策略 | 12-24 小时 |
+| 3 | 补齐 MOCO 成品级 dogfood | 已补报告生成、recovery demo、真实 ccrt REST trace pull、cloud sync JSON、Workbench Run action strip，并已进入成品级验收报告索引；继续补 MOCO Workbench 联动截图和严格 correlation 新会话对齐 | 2-4 小时 |
+| 4 | 产出 dogfood 验收报告 | 已可由脚本生成 Markdown 报告、云端 JSON 摘要，并已被 acceptance report 汇总；继续做多场景汇总和严格 trace 校验 | 2-4 小时 |
+| 5 | 云端 API contract 对接设计与第一版实现 | 已补 Runtime -> Cloud run sync、mock receiver、Cloud -> Runtime config pull、hash 冲突保护、本地 Cloud API server/smoke/audit；继续做真实部署形态、组织级鉴权和密钥轮换 | 8-16 小时 |
