@@ -117,6 +117,8 @@ test('compilePackage compiles a multi-stage spec into deterministic product pack
             capability_refs: ['agent.plan'],
             constraints: [],
             constraint_refs: [],
+            acceptance: [],
+            acceptance_refs: [],
             need_confirm: false,
             required: true
           }
@@ -136,6 +138,8 @@ test('compilePackage compiles a multi-stage spec into deterministic product pack
             capability_refs: ['bash_command'],
             constraints: [],
             constraint_refs: [],
+            acceptance: [],
+            acceptance_refs: [],
             need_confirm: false,
             required: true
           }

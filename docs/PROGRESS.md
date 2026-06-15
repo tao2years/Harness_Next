@@ -1,5 +1,41 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task 后置验收 Evaluator
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task acceptance 从设计字段推进到 Runtime 主链。Task capability 执行完成后，Runtime 会独立执行后置验收；验收失败会阻断当前 task，写入 `task.acceptance_failed`、创建 `on_error` checkpoint，并刷新 `next-action.json` 为 `acceptance_failed`。
+
+已完成：
+
+- `HarnessSpec.stages[].tasks[].acceptance[]` 进入 `runtime_plan`。
+- `task-graph.json` 输出 `acceptance`。
+- Task capability 执行后写入 `acceptance.evaluated`。
+- 后置验收失败时写入 `task.acceptance_failed`。
+- 失败 task record 带出 `reason: acceptance_not_satisfied` 和失败 acceptance 明细。
+- `next-action.json` 输出 `acceptance_failed`。
+- `resume-stage` 在补齐验收条件后复用已有 capability evidence，继续 validation / advance。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-task-acceptance-evaluator.md
+```
+
+已通过验证：
+
+```text
+node --test test\assembler.test.mjs --test-name-pattern "compilePackage"
+node --test test\kernel.test.mjs --test-name-pattern "task acceptance|task pre-constraints|need_confirm|explicit task DAG"
+```
+
+下一步优先级：
+
+1. Task Scheduler worker：把并发、retry、lease、stale detection 下沉到 Task 层。
+2. Workbench Task Runtime UI：展示 task graph、constraint/acceptance 失败、confirmation next-action。
+3. runtime.log offset 同步与脱敏策略。
+
 ## 最新增量：Task 约束求值与确认暂停
 
 更新时间：2026-06-15

@@ -4828,6 +4828,50 @@ export async function executeCurrentStage({
           }
         });
       }
+      let acceptanceEvaluation = { status: 'pass', results: [] };
+      if (taskStatus === 'completed') {
+        acceptanceEvaluation = await evaluateTaskAcceptance({
+          root,
+          runDir,
+          task,
+          stageId: currentStage
+        });
+        for (const acceptance of acceptanceEvaluation.results) {
+          await appendRuntimeLifecycleEvent({
+            runDir,
+            eventsPath,
+            runId: resolvedRunId,
+            type: 'acceptance.evaluated',
+            stageId: currentStage,
+            taskId: task.task_id,
+            actor,
+            result: {
+              status: acceptance.status,
+              expression: acceptance.expression,
+              timing: 'after_task',
+              reason: acceptance.reason ?? null
+            }
+          });
+        }
+        if (acceptanceEvaluation.status !== 'pass') {
+          taskStatus = 'failed';
+          executionStatus = 'blocked';
+          await appendRuntimeLifecycleEvent({
+            runDir,
+            eventsPath,
+            runId: resolvedRunId,
+            type: 'task.acceptance_failed',
+            stageId: currentStage,
+            taskId: task.task_id,
+            actor,
+            result: {
+              status: 'failed',
+              reason: 'acceptance_not_satisfied',
+              failed_acceptance: acceptanceEvaluation.results.filter((item) => item.status !== 'pass')
+            }
+          });
+        }
+      }
       const taskCompletedEvent = await appendRuntimeLifecycleEvent({
         runDir,
         eventsPath,
@@ -4854,6 +4898,9 @@ export async function executeCurrentStage({
         title: task.title,
         previous_tasks: task.previous_tasks,
         need_confirm: task.need_confirm,
+        reason: acceptanceEvaluation.status !== 'pass' ? 'acceptance_not_satisfied' : taskStatus,
+        constraints: constraintEvaluation.results,
+        acceptance: acceptanceEvaluation.results,
         status: taskStatus,
         capabilities: taskCapabilityResults
       });
@@ -9038,6 +9085,7 @@ function taskPlanForStage(packageLock, currentStage) {
       previous_tasks: Array.isArray(task.previous_tasks) ? task.previous_tasks.map(String) : [],
       capability_refs: Array.isArray(task.capability_refs) ? task.capability_refs.map(String) : [],
       constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
+      acceptance: Array.isArray(task.acceptance) ? structuredClone(task.acceptance) : [],
       need_confirm: Boolean(task.need_confirm ?? false),
       required: task.required !== false
     }));
@@ -9048,6 +9096,7 @@ function taskPlanForStage(packageLock, currentStage) {
     previous_tasks: index === 0 ? [] : [`${currentStage}-capability-${index}`],
     capability_refs: [String(capability)],
     constraints: [],
+    acceptance: [],
     need_confirm: false,
     required: true
   }));
@@ -9062,6 +9111,20 @@ async function evaluateTaskConstraints({ root, runDir, task, stageId }) {
   const results = [];
   for (const constraint of constraints) {
     const normalized = normalizeTaskConstraint(constraint);
+    const result = await evaluateTaskConstraint({ root, runDir, stageId, constraint: normalized });
+    results.push(result);
+  }
+  return {
+    status: results.every((result) => result.status === 'pass' || result.required === false) ? 'pass' : 'fail',
+    results
+  };
+}
+
+async function evaluateTaskAcceptance({ root, runDir, task, stageId }) {
+  const acceptance = Array.isArray(task.acceptance) ? task.acceptance : [];
+  const results = [];
+  for (const item of acceptance) {
+    const normalized = normalizeTaskConstraint(item);
     const result = await evaluateTaskConstraint({ root, runDir, stageId, constraint: normalized });
     results.push(result);
   }
@@ -9197,6 +9260,7 @@ async function writeTaskGraphProjection({ runDir, packageLock }) {
         previous_tasks: task.previous_tasks,
         capability_refs: task.capability_refs,
         constraints: task.constraints,
+        acceptance: task.acceptance,
         need_confirm: task.need_confirm,
         required: task.required
       }))
@@ -9238,6 +9302,15 @@ function nextActionForStageExecution({ packageLock, stageId, executionStatus, ta
     };
   }
   if (failedTask) {
+    if (failedTask.reason === 'acceptance_not_satisfied' || failedTask.acceptance?.some((item) => item.status !== 'pass')) {
+      return {
+        type: 'acceptance_failed',
+        stage_id: stageId,
+        task_id: failedTask.task_id,
+        failed_acceptance: failedTask.acceptance?.filter((item) => item.status !== 'pass') ?? [],
+        allowed_actions: ['resume-stage', 'recover', 'status']
+      };
+    }
     return {
       type: failedTask.status === 'blocked' ? 'blocked_task' : 'failed_task',
       stage_id: stageId,

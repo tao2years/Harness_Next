@@ -2,6 +2,30 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task 后置验收 Evaluator
+
+Task acceptance 已进入 Runtime 主链：
+
+```text
+docs/trace/2026-06-15-task-acceptance-evaluator.md
+```
+
+已关闭的缺口：
+
+- `HarnessSpec.stages[].tasks[].acceptance[]` 可以被编译。
+- `task-graph.json` 会输出 acceptance。
+- Runtime 会在 capability execution 后写入 `acceptance.evaluated`。
+- 验收失败会写入 `task.acceptance_failed`。
+- 验收失败会创建 `on_error` checkpoint。
+- `next-action.json` 会输出 `acceptance_failed`。
+- `resume-stage` 可复用已有 capability evidence，在补齐验收条件后继续推进。
+
+仍未完成的执行引擎成品缺口：
+
+- 完整约束 / 验收 DSL 尚未实现。
+- Task Scheduler worker / retry / lease 尚未下沉。
+- Workbench Task Runtime UI 尚未展示 constraint / acceptance 明细。
+
 ## 最新审计增量：Task 约束求值与确认暂停
 
 Task Runtime 已经具备前置约束求值和确认暂停能力：

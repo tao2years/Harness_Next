@@ -322,6 +322,7 @@ function normalizeStageTasks(stage) {
           ? [String(task.capability)]
           : [],
       constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
+      acceptance: Array.isArray(task.acceptance) ? structuredClone(task.acceptance) : [],
       need_confirm: Boolean(task.need_confirm ?? false),
       required: task.required !== false
     }));
@@ -332,6 +333,7 @@ function normalizeStageTasks(stage) {
     previous_tasks: index === 0 ? [] : [`${stage.stage_id}-capability-${index}`],
     capabilities: [String(capability)],
     constraints: [],
+    acceptance: [],
     need_confirm: false,
     required: true
   }));
@@ -351,6 +353,8 @@ function compileRuntimePlan(spec) {
         capability_refs: task.capabilities,
         constraints: task.constraints,
         constraint_refs: task.constraints.map((constraint) => constraint.expression ?? constraint.constraint_id ?? String(constraint)),
+        acceptance: task.acceptance,
+        acceptance_refs: task.acceptance.map((acceptance) => acceptance.expression ?? acceptance.acceptance_id ?? String(acceptance)),
         need_confirm: task.need_confirm,
         required: task.required
       }))

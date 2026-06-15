@@ -2016,6 +2016,73 @@ test('executeCurrentStage blocks task pre-constraints and resumes after constrai
   assert.equal(resumedExecution.validation.status, 'pass');
 });
 
+test('executeCurrentStage evaluates task acceptance after capability execution', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-acceptance-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-acceptance-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['acceptance-gate'],
+          tasks: [
+            {
+              task_id: 'verify-output',
+              capabilities: ['ci.run_check'],
+              acceptance: [{ expression: 'file_exists', path: 'acceptance.md' }]
+            }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'acceptance-gate',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci.run_check' }]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({ root, packageLockPath: compiled.packageLockPath, request: 'acceptance validation' });
+  await startRun({ root, runId: 'run-task-acceptance', request: 'acceptance validation', packageLockPath: compiled.packageLockPath, instanceLockPath: instance.instanceLockPath });
+
+  const firstExecution = await executeCurrentStage({
+    root,
+    runId: 'run-task-acceptance',
+    inputs: {
+      'ci.run_check': { check: 'acceptance', command: process.execPath, args: ['-e', 'console.log("acceptance-ok")'] }
+    }
+  });
+  const firstNextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-task-acceptance', 'next-action.json'), 'utf8'));
+  assert.equal(firstExecution.status, 'blocked');
+  assert.equal(firstExecution.tasks[0].status, 'failed');
+  assert.equal(firstExecution.tasks[0].reason, 'acceptance_not_satisfied');
+  assert.equal(firstExecution.tasks[0].acceptance[0].reason, 'file_missing');
+  assert.equal(firstNextAction.next_action.type, 'acceptance_failed');
+
+  await writeFile(join(root, 'acceptance.md'), '# Accepted\n', 'utf8');
+  const resumedExecution = await resumeCurrentStageExecution({
+    root,
+    runId: 'run-task-acceptance',
+    executionId: firstExecution.execution_id,
+    inputs: {}
+  });
+  assert.equal(resumedExecution.status, 'completed');
+  assert.equal(resumedExecution.tasks[0].status, 'completed');
+  assert.equal(resumedExecution.capabilities[0].status, 'reused');
+  assert.equal(resumedExecution.validation.status, 'pass');
+});
+
 test('executeCurrentStage pauses need_confirm tasks and resumes after confirmation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-confirm-'));
   const compiled = await compilePackage({
