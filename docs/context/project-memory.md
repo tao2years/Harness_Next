@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench 云端配置治理面板
+
+更新时间：2026-06-15
+
+Workbench Governance Audit 面板已经展示 Cloud Config 治理结果。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
+```
+
+当前事实：
+- `readLatestGovernanceAuditReport()` 会从完整 Governance Audit Report 中补齐轻量 findings。
+- `renderGovernanceAudit()` 已新增 `Cloud Config Governance` 卡片。
+- 卡片展示 Cloud Config 总数、有效数、无效数、默认数、草稿数和事件数。
+- 卡片会筛选 `cloud_config.*` finding 并展示错误原因。
+- Workbench 测试已覆盖渲染入口、coverage 和 finding subject。
+
+当前仍待深化：
+- Cloud Config Center 到对应 Governance finding 的点击跳转。
+- ProjectProfile `default_policy_set_ids` 进入正式策略集审查。
+- 外部项目 dogfood 中验证云端配置审计视图的真实可读性。
+
 ## 最新记忆：云端配置校验进入治理审查
 
 更新时间：2026-06-15
@@ -22,7 +45,7 @@ docs/trace/2026-06-15-cloud-config-governance-findings.md
 
 当前仍待深化：
 
-- Workbench Governance Audit 面板展示 Cloud Config coverage。
+- Workbench Governance Audit 面板已经展示 Cloud Config coverage。
 - 配置中心 UI 跳转对应 Governance finding。
 - ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
 

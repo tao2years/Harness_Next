@@ -2,6 +2,27 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Workbench 云端配置治理面板
+
+云端配置治理结果已经进入 Workbench Governance Audit 面板：
+
+```text
+docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
+```
+
+已关闭的缺口：
+
+- Workbench snapshot 会从完整 Governance Audit Report 中补齐轻量 findings。
+- Governance Audit 面板新增 `Cloud Config Governance` 卡片。
+- 卡片展示 Cloud Config 总数、有效数、无效数、默认数、草稿数和事件数。
+- 卡片展示 `cloud_config.*` finding。
+- Workbench 测试覆盖渲染入口、coverage 和 finding subject。
+
+剩余缺口：
+
+- Cloud Config Center 到对应 Governance finding 的点击跳转。
+- ProjectProfile 默认策略集接入正式策略审查。
+
 ## 最新审计增量：云端配置校验进入治理审查
 
 云端配置 schema validation 已进入 Governance Audit Report 和发布前治理审查：
@@ -21,7 +42,7 @@ docs/trace/2026-06-15-cloud-config-governance-findings.md
 
 因此，云端配置缺口已从“schema 能校验但治理审查不知道配置漂移”缩小为：
 
-- 在 Workbench Governance Audit 面板增加 Cloud Config coverage 明细卡片。
+- Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
 - 在配置中心 UI 中展示对应 Governance finding 的跳转。
 - 将 ProjectProfile 默认策略集接入发布前治理审查。
 

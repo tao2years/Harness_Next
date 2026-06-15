@@ -108,6 +108,6 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 
 ## 6. 后续
 
-1. 在 Workbench Governance Audit 面板增加 Cloud Config coverage 明细卡片。
-2. 在配置中心 UI 中展示对应 Governance finding 的跳转。
+1. Workbench Governance Audit 面板已在 `docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md` 展示 Cloud Config coverage 与 finding。
+2. 配置中心 UI 仍需跳转对应 Governance finding。
 3. 将 ProjectProfile `default_policy_set_ids` 解析为正式 policy set 快照并进入发布前审查。

@@ -12,6 +12,8 @@
    云端 ProjectProfile 默认值推导，记录项目级 runtime、trace、target path、owner 如何进入 HarnessSpec、InstanceConfig 和 RunRequest 默认草稿。
 2. `docs/trace/2026-06-15-cloud-config-governance-findings.md`
    云端配置校验进入治理审查，记录 schema validation 如何进入 Governance Audit Report 和发布前审查阻断。
+2. `docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md`
+   Workbench 云端配置治理面板，记录 Cloud Config coverage 和 finding 如何进入 Governance Audit 可视化面。
 2. `docs/trace/2026-06-15-cloud-run-request-to-run.md`
    云端 RunRequest 草稿进入 Run 启动链路的实现和验证记录。
 2. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`

@@ -213,6 +213,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/templates\/create/);
     assert.match(appScript, /api\/cloud-config\/save/);
     assert.match(appScript, /renderCloudConfigs/);
+    assert.match(appScript, /Cloud Config Governance/);
+    assert.match(appScript, /cloud_config_invalid_count/);
+    assert.match(appScript, /cloud_config_schema_invalid/);
     assert.match(appScript, /populateCloudConfigEditor/);
     assert.match(appScript, /spec_source/);
     assert.match(appScript, /api\/templates\/instantiate/);
@@ -1971,6 +1974,9 @@ test('workbench contract publication governance review blocks failed audit state
     assert.equal(review.checks.audit_report.report_id, auditReport.report_id);
     assert.equal(review.checks.audit_findings.some((finding) => finding.finding_id && finding.subject === 'policy_violation'), true);
     assert.equal(review.checks.audit_findings.some((finding) => finding.finding_id && finding.subject === 'cloud_config.project_profile'), true);
+    assert.equal(snapshot.governance.audit.latest_report.coverage.cloud_config_invalid_count, 1);
+    assert.equal(snapshot.governance.audit.latest_report.coverage.cloud_config_count, 4);
+    assert.equal(snapshot.governance.audit.latest_report.findings.some((finding) => finding.subject === 'cloud_config.project_profile'), true);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_anchor_missing'), true);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_failed'), true);
     assert.equal(publishResponse.status, 400);

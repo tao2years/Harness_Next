@@ -1,5 +1,24 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Workbench 云端配置治理面板
+
+本轮关闭 Cloud Config 治理结果只存在于报告、缺少工作台可见面的缺口：Workbench Governance Audit 面板现在可以展示 Cloud Config coverage 和 `cloud_config.*` finding。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
+```
+
+已关闭：
+- Workbench snapshot 从完整 Governance Audit Report 补齐轻量 findings。
+- Governance Audit 面板新增 `Cloud Config Governance` 卡片。
+- 卡片展示配置总数、有效数、无效数、默认数、草稿数和事件数。
+- 卡片展示 Cloud Config finding。
+
+仍需深化：
+- Cloud Config Center 到 Governance finding 的点击跳转。
+- ProjectProfile 默认策略集接入正式策略审查。
+
 ## 最新更新：云端 ProjectProfile 默认值推导
 
 更新时间：2026-06-15
@@ -18,7 +37,7 @@
 剩余缺口更新：
 
 - ProjectProfile 默认策略集仍需接入发布前治理审查。
-- schema validation finding 仍需进入 Governance Audit Report。
+- schema validation finding 已进入 Governance Audit Report，剩余是配置中心到 finding 的点击跳转。
 - Workbench 配置中心需要展示默认值来源。
 
 ## 最新更新：云端配置校验进入治理审查
@@ -38,7 +57,7 @@
 
 剩余缺口更新：
 
-- Workbench Governance Audit 面板需要展示 Cloud Config coverage。
+- Workbench Governance Audit 面板已经展示 Cloud Config coverage，剩余是配置中心到 finding 的点击跳转。
 - 配置中心 UI 需要关联对应 Governance finding。
 - ProjectProfile 默认策略集仍需接入发布前治理审查。
 

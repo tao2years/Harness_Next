@@ -1281,6 +1281,8 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
   if (!latest) {
     return null;
   }
+  const reportBody = latest.findings ? latest : await readJsonFile(latest.report_path, null);
+  const findings = latest.findings ?? reportBody?.findings ?? [];
   return {
     report_id: latest.report_id,
     report_hash: latest.report_hash,
@@ -1290,11 +1292,12 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
     status: latest.status ?? latest.coverage?.status ?? null,
     scope: latest.scope ?? null,
     finding_count: latest.finding_count ?? latest.coverage?.finding_count ?? 0,
-    findings: (latest.findings ?? []).map((finding) => ({
+    findings: findings.map((finding) => ({
       finding_id: finding.finding_id ?? null,
       severity: finding.severity,
       subject: finding.subject,
       reason: finding.reason,
+      detail: finding.detail ?? null,
       refs: finding.refs ?? {}
     })),
     coverage: latest.coverage ?? {},

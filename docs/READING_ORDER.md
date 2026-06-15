@@ -7,6 +7,7 @@
 3. `docs/design/cloud-config-contract.md`
 4. `docs/trace/2026-06-15-cloud-project-profile-defaults.md`
 5. `docs/trace/2026-06-15-cloud-config-governance-findings.md`
+6. `docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md`
 6. `docs/trace/2026-06-15-cloud-run-request-to-run.md`
 4. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`
 5. `docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md`

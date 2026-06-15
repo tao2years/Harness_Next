@@ -1,5 +1,41 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench 云端配置治理面板
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Cloud Config 的治理审计结果接入 Workbench Governance Audit 面板。云端配置不再只是写入 `.harness/cloud-config/` 并进入 Governance Audit Report，工作台现在可以直接看到配置覆盖度、无效数量、事件数和对应 finding。
+
+已完成：
+
+- Workbench snapshot 的 `latest_report.findings` 会从完整 Governance Audit Report 中补齐轻量 finding 摘要。
+- Governance Audit 面板新增 `Cloud Config Governance` 卡片。
+- 卡片展示 `cloud_config_count`、`cloud_config_valid_count`、`cloud_config_invalid_count`、`cloud_config_default_count`、`cloud_config_draft_count`、`cloud_config_event_count`。
+- 卡片筛选并展示 `cloud_config.*` finding。
+- 发布治理阻断测试同时覆盖 Cloud Config coverage 与 finding subject。
+- App shell 测试覆盖 Cloud Config Governance 渲染入口。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
+```
+
+已通过验证：
+
+```text
+node --test test/workbench.test.mjs
+```
+
+下一步优先级：
+1. ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
+2. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
+3. Stage executor resume / recover。
+4. Auto Driver 长任务后台队列、租约和暂停恢复。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：云端配置校验进入治理审查
 
 更新时间：2026-06-15
@@ -35,7 +71,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 
 下一步优先级：
 
-1. 在 Workbench Governance Audit 面板增加 Cloud Config coverage 明细卡片。
+1. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
 2. 将 ProjectProfile 默认策略集接入发布前治理审查。
 3. Stage executor resume / recover。
 4. Auto Driver 长任务后台队列、租约和暂停恢复。
