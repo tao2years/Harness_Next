@@ -1489,5 +1489,26 @@ docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
 
 剩余缺口更新：
 - 真正后台进程或云端定时任务托管仍需深化。
-- Lifecycle phase 级 scheduler / heartbeat / stale retry 汇总仍需深化。
+- Lifecycle phase 级 scheduler / heartbeat / stale retry 汇总已在后续增量落地。
 - Workbench Scheduler Console 仍可继续增强。
+
+# 最新更新：Lifecycle Recovery Phase View
+
+本轮关闭 Lifecycle Detail 缺少 phase 级恢复视图的缺口。生命周期详情现在能按 run、Auto Driver queue、Auto Driver scheduler 和 Recovery plan 汇总状态，并输出建议动作。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-lifecycle-recovery-view.md
+```
+
+已关闭：
+- `lifecycle_recovery` 结构。
+- `run` / `auto_driver_queue` / `auto_driver_scheduler` / `recovery` 四个 phase。
+- heartbeat、requeue、stale failure、scheduler result 与 recovery plan 的汇总。
+- `needs_recovery` 状态和建议动作。
+- Workbench `Lifecycle Recovery` 渲染入口。
+
+剩余缺口更新：
+- Lifecycle resume / recover Runtime API 仍需深化。
+- Governance Audit coverage 仍需纳入 Lifecycle Recovery phase。
+- Workbench phase drilldown 仍可继续增强。

@@ -251,6 +251,7 @@ export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
   const recovery = await readRecovery(harnessRoot);
   const evolution = await readEvolution(harnessRoot);
   const auditReport = await readLatestGovernanceAuditReportBody(harnessRoot);
+  const autoDriverScheduler = await readAutoDriverScheduler(harnessRoot);
   const runId = record.run?.run_id ?? null;
   const run = runId ? runs.find((item) => item.run_id === runId) ?? null : null;
   const runEvidence = runId ? evidenceGroups.find((item) => item.run_id === runId)?.records ?? [] : [];
@@ -259,6 +260,12 @@ export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
   const runRecovery = runId ? recovery.find((item) => item.run_id === runId) ?? null : null;
   const runEvents = runId ? await readRunEvents(join(harnessRoot, 'runs', runId)) : [];
   const relatedEvolution = summarizeLifecycleEvolution(evolution, runId, runEvidence);
+  const lifecycleRecovery = summarizeLifecycleRecovery({
+    run,
+    runEvents,
+    recovery: runRecovery,
+    autoDriverScheduler
+  });
   const auditFindings = auditReport?.report
     ? (auditReport.report.findings ?? [])
       .map((finding, index) => summarizeAuditFinding(finding, index))
@@ -294,10 +301,122 @@ export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
     traces: runTraces,
     context: runContext,
     recovery: runRecovery,
+    lifecycle_recovery: lifecycleRecovery,
     evolution: relatedEvolution,
     audit_report: auditReport?.report ? summarizeGovernanceAuditReport(auditReport.report, auditReport.path) : null,
     audit_findings: auditFindings
   };
+}
+
+function summarizeLifecycleRecovery({ run, runEvents = [], recovery = null, autoDriverScheduler = null }) {
+  const autoDriver = run?.auto_driver ?? {};
+  const queue = autoDriver.queue ?? [];
+  const schedulerResult = run?.run_id
+    ? (autoDriverScheduler?.latest?.results ?? []).find((result) => result.run_id === run.run_id) ?? null
+    : null;
+  const eventCounts = countLifecycleRecoveryEvents(runEvents);
+  const failedQueue = queue.filter((job) => job.status === 'failed');
+  const runningQueue = queue.filter((job) => job.status === 'running');
+  const pendingQueue = queue.filter((job) => job.status === 'pending');
+  const recoveryExecutions = recovery?.executions ?? [];
+  const phases = [
+    {
+      phase_id: 'run',
+      title: 'Runtime Run',
+      status: run?.status ?? 'missing',
+      current_stage: run?.current_stage ?? null,
+      blocked_reason: run?.blocked_reason ?? null
+    },
+    {
+      phase_id: 'auto_driver_queue',
+      title: 'Auto Driver Queue',
+      status: failedQueue.length > 0
+        ? 'failed'
+        : runningQueue.length > 0
+          ? 'running'
+          : pendingQueue.length > 0
+            ? 'pending'
+            : autoDriver.latest_lease?.status ?? 'idle',
+      pending_count: pendingQueue.length,
+      running_count: runningQueue.length,
+      failed_count: failedQueue.length,
+      heartbeat_count: eventCounts.worker_heartbeat,
+      requeued_count: eventCounts.scheduler_requeued,
+      stale_failure_count: eventCounts.scheduler_failed_stale_job,
+      latest_lease_status: autoDriver.latest_lease?.status ?? null
+    },
+    {
+      phase_id: 'auto_driver_scheduler',
+      title: 'Auto Driver Scheduler',
+      status: schedulerResult?.status ?? autoDriverScheduler?.latest?.status ?? 'idle',
+      scheduler_id: autoDriverScheduler?.latest?.scheduler_id ?? null,
+      processed_job_count: schedulerResult?.worker?.processed_count ?? 0,
+      requeued_count: schedulerResult?.reconciliation?.requeued_count ?? 0,
+      failed_stale_count: schedulerResult?.reconciliation?.failed_count ?? 0,
+      latest_tick_status: autoDriverScheduler?.latest?.status ?? null
+    },
+    {
+      phase_id: 'recovery',
+      title: 'Recovery Plan',
+      status: recovery?.plan?.status ?? (recoveryExecutions.length > 0 ? 'executed' : 'idle'),
+      recovery_id: recovery?.plan?.recovery_id ?? null,
+      failure_code: recovery?.plan?.failure_code ?? null,
+      action_count: recovery?.plan?.next_actions?.length ?? 0,
+      execution_count: recoveryExecutions.length
+    }
+  ];
+  const status = phases.some((phase) => ['failed', 'blocked'].includes(phase.status))
+    ? 'needs_recovery'
+    : phases.some((phase) => ['pending', 'running', 'approval_required'].includes(phase.status))
+      ? 'in_progress'
+      : run?.status === 'completed'
+        ? 'completed'
+        : 'observed';
+  return {
+    status,
+    phase_count: phases.length,
+    event_counts: eventCounts,
+    recommended_actions: recommendedLifecycleRecoveryActions({ run, phases }),
+    phases
+  };
+}
+
+function countLifecycleRecoveryEvents(events) {
+  const interesting = {
+    worker_heartbeat: 'run.auto_driver.worker_heartbeat',
+    scheduler_requeued: 'run.auto_driver.scheduler_requeued',
+    scheduler_failed_stale_job: 'run.auto_driver.scheduler_failed_stale_job',
+    lease_expired: 'run.auto_driver.lease_expired',
+    lease_renewed: 'run.auto_driver.lease_renewed',
+    paused: 'run.auto_driver.paused',
+    resumed: 'run.auto_driver.resumed'
+  };
+  return Object.fromEntries(
+    Object.entries(interesting).map(([key, type]) => [
+      key,
+      events.filter((event) => event.type === type).length
+    ])
+  );
+}
+
+function recommendedLifecycleRecoveryActions({ run, phases }) {
+  const actions = [];
+  const queuePhase = phases.find((phase) => phase.phase_id === 'auto_driver_queue');
+  const schedulerPhase = phases.find((phase) => phase.phase_id === 'auto_driver_scheduler');
+  const recoveryPhase = phases.find((phase) => phase.phase_id === 'recovery');
+  if (queuePhase?.failed_count > 0 || schedulerPhase?.failed_stale_count > 0) {
+    actions.push('review_auto_driver_stale_failure');
+  }
+  if (queuePhase?.pending_count > 0) {
+    actions.push('run_auto_driver_scheduler');
+  }
+  if (run?.status === 'blocked' || recoveryPhase?.recovery_id) {
+    actions.push('review_recovery_plan');
+  }
+  if (run?.status === 'approval_required' || queuePhase?.latest_lease_status === 'paused') {
+    actions.push('resolve_pending_approval');
+  }
+  return actions;
 }
 
 export async function buildGovernanceAuditReportDetail({ root, reportId = 'latest', findingIndex = null, findingId = null }) {
@@ -1900,7 +2019,14 @@ async function readAutoDriverScheduler(harnessRoot) {
           requeued_job_count: latest.requeued_job_count ?? 0,
           failed_stale_job_count: latest.failed_stale_job_count ?? 0,
           stale_job_ms: latest.stale_job_ms ?? null,
-          retry_limit: latest.retry_limit ?? null
+          retry_limit: latest.retry_limit ?? null,
+          results: (latest.results ?? []).map((result) => ({
+            run_id: result.run_id,
+            status: result.status,
+            pending_count: result.pending_count ?? 0,
+            reconciliation: result.reconciliation ?? null,
+            worker: result.worker ?? null
+          }))
         }
       : null,
     event_log: {

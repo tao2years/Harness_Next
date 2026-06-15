@@ -85,7 +85,7 @@ node --test test/workbench.test.mjs --test-name-pattern "lifecycle orchestrator|
 
 ## 下一步
 
-1. Lifecycle resume / recover。
+1. Lifecycle phase 级恢复视图已在 `docs/trace/2026-06-15-lifecycle-recovery-view.md` 落地，下一步是 Runtime API 执行动作。
 2. Runtime stage executor。
 3. Hook Gateway 一等化。
 4. 外部项目 `codeagentcli --plugin-dir` dogfood。

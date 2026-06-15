@@ -99,5 +99,5 @@ node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 ## 后续
 
 - 需要把 scheduler tick 托管为真正后台进程或云端定时任务，并定义部署级锁、循环间隔和关闭语义。
-- Lifecycle 需要把 Auto Driver scheduler tick、heartbeat、stale retry 和 stale failure 纳入 phase 级恢复视图。
+- Lifecycle 已在 `docs/trace/2026-06-15-lifecycle-recovery-view.md` 纳入 Auto Driver scheduler tick、heartbeat、stale retry 和 stale failure 的 phase 级恢复视图。
 - Workbench 可以进一步提供 Scheduler Console，集中展示 scheduler ledger、stale job 和 retry history。

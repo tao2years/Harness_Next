@@ -156,6 +156,6 @@ node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
 ## 下一步
 
 1. 把 Lifecycle record 与 Evidence / Recovery / Evolution 的后续状态建立更强汇总视图。
-2. 增加 lifecycle resume / recover 入口，让失败链路可以从 last completed phase 继续。
+2. Lifecycle phase 级恢复视图已在 `docs/trace/2026-06-15-lifecycle-recovery-view.md` 落地，下一步是 Runtime API 执行动作。
 3. 把 Workbench Lifecycle 面板从单次启动扩展为 lifecycle detail drilldown。
 4. 用真实 `codeagentcli --plugin-dir` 在外部测试项目执行端到端 dogfood。

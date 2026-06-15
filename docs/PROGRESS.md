@@ -1,5 +1,44 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Lifecycle Recovery Phase View
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Auto Driver scheduler tick、worker heartbeat、stale retry 和 stale failure 纳入 Lifecycle Detail 的 phase 级恢复视图。生命周期详情现在不只是列出 Run event / Evidence / Recovery，而是输出结构化 `lifecycle_recovery`，按 run、Auto Driver queue、Auto Driver scheduler、Recovery plan 四个 phase 汇总状态、计数和建议动作。
+
+已完成：
+
+- `buildLifecycleDetail()` 新增 `lifecycle_recovery`。
+- `lifecycle_recovery.phases[]` 固定覆盖 `run`、`auto_driver_queue`、`auto_driver_scheduler`、`recovery`。
+- `auto_driver_queue` phase 汇总 pending / running / failed queue job、heartbeat、requeue、stale failure 和 latest lease。
+- `auto_driver_scheduler` phase 汇总 latest scheduler tick、当前 run 的 scheduler result、processed / requeued / failed stale。
+- `recovery` phase 汇总 recovery plan、failure code、action count 和 execution count。
+- `lifecycle_recovery.status` 汇总为 `completed`、`in_progress`、`needs_recovery` 或 `observed`。
+- `lifecycle_recovery.recommended_actions[]` 输出恢复建议动作。
+- Workbench Lifecycle Detail 新增 `Lifecycle Recovery` 小节。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-lifecycle-recovery-view.md
+```
+
+已通过验证：
+
+```text
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/workbench.test.mjs --test-name-pattern "lifecycle detail|lifecycle orchestrator|app shell|Auto Driver scheduler"
+```
+
+下一步优先级：
+1. Lifecycle resume / recover Runtime API，基于 `lifecycle_recovery.recommended_actions` 执行动作。
+2. 将 scheduler tick 托管为后台进程或云端定时任务，定义部署级锁、循环间隔和关闭语义。
+3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+5. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Auto Driver Scheduler / Heartbeat / Stale Retry
 
 更新时间：2026-06-15
@@ -38,7 +77,7 @@ node --test test/workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 ```
 
 下一步优先级：
-1. Lifecycle phase 级 resume / recover，将 scheduler tick、heartbeat、stale retry 和 stale failure 汇总到生命周期恢复视图。
+1. Lifecycle phase 级恢复视图已在后续增量落地，下一步是 Runtime API 执行动作。
 2. 将 scheduler tick 托管为后台进程或云端定时任务，定义部署级锁、循环间隔和关闭语义。
 3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
@@ -239,7 +278,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|ProjectProfil
 1. 将默认策略集解析来源展示为更细的来源标签。
 2. Stage executor resume / recover。
 3. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-4. Lifecycle resume / recover。
+4. Lifecycle resume / recover Runtime API。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：ProjectProfile 默认策略集治理审查
@@ -279,7 +318,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|contract publ
 2. 默认策略集解析结果已在后续增量展示到 Cloud Config Center 的 ProjectProfile 条目。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：Workbench 云端配置治理面板
@@ -315,7 +354,7 @@ node --test test/workbench.test.mjs
 2. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端配置校验进入治理审查
@@ -357,7 +396,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 2. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端 ProjectProfile 默认值推导
@@ -398,7 +437,7 @@ node --test test/cloud-config.test.mjs
 2. 将 schema validation finding 纳入 Governance Audit Report。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端 RunRequest 草稿启动 Run
@@ -455,7 +494,7 @@ node --test test/workbench.test.mjs --test-name-pattern "auto-drives automatic|e
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端 InstanceConfig 草稿进入 Instance Wizard
@@ -493,7 +532,7 @@ node --test test/workbench.test.mjs --test-name-pattern "cloud InstanceConfig|ap
 2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端 HarnessSpec 草稿进入 Runtime 主链路
@@ -537,7 +576,7 @@ node --test test/workbench.test.mjs --test-name-pattern "cloud HarnessSpec|cloud
 2. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：Workbench 云端配置契约中心
@@ -583,7 +622,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench server serves
 2. 用配置中心 InstanceConfig 驱动 Instance Wizard。
 3. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 4. Stage executor resume / recover。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端配置 JSON Schema
@@ -620,7 +659,7 @@ node --test test/cloud-config-schema.test.mjs
 
 1. Workbench 配置面已在后续增量接入云端配置 schema。
 2. Stage executor resume / recover。
-3. Lifecycle resume / recover。
+3. Lifecycle resume / recover Runtime API。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端用户配置契约
@@ -640,7 +679,7 @@ docs/design/cloud-config-contract.md
 
 1. 云端配置 JSON Schema 已在后续增量落地。
 2. 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
-3. 继续 Stage executor resume / recover 与 Lifecycle resume / recover。
+3. 继续 Stage executor resume / recover 与 Lifecycle resume / recover Runtime API。
 4. 继续 `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：Stage Executor 内部 Hook Gateway Slots
@@ -680,7 +719,7 @@ node --test test/kernel.test.mjs --test-name-pattern "executeCurrentStage"
 下一步优先级：
 
 1. Stage executor resume / recover。
-2. Lifecycle resume / recover。
+2. Lifecycle resume / recover Runtime API。
 3. Hook Gateway blocked 对 CodeAgentCLI host 的同步阻断回传协议深化。
 4. Hook Gateway 与 trace provider / Governance Audit Report 的正式关联。
 5. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
@@ -726,7 +765,7 @@ node --test test/workbench.test.mjs --test-name-pattern "Hook Gateway audit cove
 下一步优先级：
 1. Stage executor 内部 slots 已在后续增量接入 Hook Gateway。
 2. Stage executor resume / recover。
-3. Lifecycle resume / recover。
+3. Lifecycle resume / recover Runtime API。
 4. `codeagentcli.execute` adapter 与外部项目 dogfood。
 
 ## 最新增量：Runtime Stage Executor
@@ -770,7 +809,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench server execut
 下一步优先级：
 1. Hook Gateway 首层 Runtime 入口和 stage executor 内部 slots 已在后续增量落地。
 2. Stage executor resume / recover。
-3. Lifecycle resume / recover。
+3. Lifecycle resume / recover Runtime API。
 4. `codeagentcli.execute` adapter 与外部项目 dogfood。
 
 ## 最新增量：Lifecycle Detail 聚合视图
@@ -810,7 +849,7 @@ node --test test/workbench.test.mjs --test-name-pattern "lifecycle orchestrator|
 
 1. Hook Gateway 一等化：统一 codeagentcli hook、policy、trace、evidence。
 2. Stage executor resume / recover：支持从 blocked / failed / approval_required 执行恢复。
-3. Lifecycle resume / recover：支持从失败 phase 恢复。
+3. Lifecycle resume / recover Runtime API：支持从失败 phase 恢复。
 4. 外部项目 `codeagentcli --plugin-dir` dogfood。
 
 ## 最新增量：Lifecycle Orchestrator 成品链路入口
@@ -861,7 +900,7 @@ node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
 下一步优先级：
 
 1. Lifecycle detail drilldown：把 lifecycle 与 evidence、recovery、trace、evolution 后续状态汇总成单一细节页。
-2. Lifecycle resume / recover：支持从 last completed phase 恢复启动链路。
+2. Lifecycle resume / recover Runtime API：支持从 last completed phase 恢复启动链路。
 3. 真实外部项目 dogfood：使用 `codeagentcli --plugin-dir` 在 MOCO 或测试项目上执行端到端链路。
 
 ## 最新增量：正式化 Evolution 治理运行时接入

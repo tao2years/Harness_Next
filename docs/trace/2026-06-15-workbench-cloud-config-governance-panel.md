@@ -74,4 +74,4 @@ git diff --check
 2. Cloud Config Center 与 Governance Audit finding 已在 `docs/trace/2026-06-15-cloud-config-governance-linkage.md` 建立点击跳转关系。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover。
+5. Lifecycle resume / recover Runtime API。

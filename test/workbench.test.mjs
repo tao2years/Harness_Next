@@ -11,11 +11,12 @@ import {
   enqueueRunAutoDriver,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
+  startLifecycleRun,
   startRun
 } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 import { runHookBridge } from '../scripts/hook-bridge.mjs';
-import { buildGovernanceAuditReportDetail, buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
+import { buildGovernanceAuditReportDetail, buildLifecycleDetail, buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
 import { createWorkbenchServer } from '../src/workbench/server.mjs';
 
 test('workbench snapshot summarizes registry packages instances and runs from harness facts', async () => {
@@ -293,6 +294,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /renderLifecycles/);
     assert.match(appScript, /loadLifecycleDetail/);
     assert.match(appScript, /renderLifecycleDetail/);
+    assert.match(appScript, /Lifecycle Recovery/);
     assert.match(appScript, /parseJsonObjectTextarea/);
     assert.match(appScript, /Template v/);
     assert.match(appScript, /renderTemplateChannels/);
@@ -534,6 +536,9 @@ test('workbench lifecycle orchestrator starts package instance and run facts', a
     assert.equal(detail.lifecycle_events.length, 5);
     assert.equal(detail.run.run_id, 'run-workbench-api');
     assert.equal(detail.run.status, 'completed');
+    assert.equal(detail.lifecycle_recovery.status, 'completed');
+    assert.equal(detail.lifecycle_recovery.phase_count, 4);
+    assert.equal(detail.lifecycle_recovery.phases.some((phase) => phase.phase_id === 'auto_driver_scheduler'), true);
     assert.equal(detail.evidence.length, 1);
     assert.equal(detail.evidence[0].subject, 'npm test');
     assert.equal(detail.run_events.some((event) => event.type === 'evidence.created'), true);
@@ -541,6 +546,52 @@ test('workbench lifecycle orchestrator starts package instance and run facts', a
   } finally {
     await close(server);
   }
+});
+
+test('workbench lifecycle detail summarizes Auto Driver scheduler recovery phases', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-lifecycle-recovery-'));
+  await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-auto-recovery',
+    runId: 'run-auto-recovery',
+    request: 'lifecycle recovery phase visibility',
+    actor: 'recovery-test'
+  });
+  const job = await enqueueRunAutoDriver({
+    root,
+    runId: 'run-auto-recovery',
+    actor: 'recovery-test'
+  });
+  const queuePath = join(root, '.harness', 'runs', 'run-auto-recovery', 'executions', 'auto', 'queue', `${job.job_id}.json`);
+  await writeFile(
+    queuePath,
+    `${JSON.stringify({
+      ...job,
+      status: 'running',
+      worker: 'lost-worker',
+      attempt_count: 1,
+      heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+      updated_at: new Date(Date.now() - 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runAutoDriverScheduler({
+    root,
+    actor: 'recovery-scheduler',
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+
+  const detail = await buildLifecycleDetail({ root, lifecycleId: 'lc-auto-recovery' });
+  const queuePhase = detail.lifecycle_recovery.phases.find((phase) => phase.phase_id === 'auto_driver_queue');
+  const schedulerPhase = detail.lifecycle_recovery.phases.find((phase) => phase.phase_id === 'auto_driver_scheduler');
+
+  assert.equal(detail.lifecycle_recovery.status, 'needs_recovery');
+  assert.equal(queuePhase.status, 'failed');
+  assert.equal(queuePhase.failed_count, 1);
+  assert.equal(queuePhase.stale_failure_count, 1);
+  assert.equal(schedulerPhase.failed_stale_count, 1);
+  assert.equal(detail.lifecycle_recovery.recommended_actions.includes('review_auto_driver_stale_failure'), true);
 });
 
 test('workbench lifecycle orchestrator can start from the saved cloud HarnessSpec draft', async () => {

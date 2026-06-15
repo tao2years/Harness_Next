@@ -106,4 +106,4 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench server serves
 1. 用配置中心的 HarnessSpec 直接驱动 compile / publish，减少旧表单里的 `spec_json` 分叉。
 2. 用配置中心的 InstanceConfig 直接驱动 Instance Wizard。
 3. 用配置中心的 RunRequest 直接驱动 lifecycle / run 启动。
-4. 继续 Stage executor resume / recover 与 Lifecycle resume / recover。
+4. 继续 Stage executor resume / recover 与 Lifecycle resume / recover Runtime API。
