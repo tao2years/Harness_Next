@@ -6,6 +6,8 @@
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
 2. `docs/design/cloud-config-contract.md`
    云端用户配置契约，定义 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest 与锁定产物边界。
+2. `docs/trace/2026-06-15-workbench-cloud-config-center.md`
+   Workbench 云端配置契约中心，覆盖四类用户配置草稿、schema 校验、保存 API、事件账本和 UI 入口。
 2. `docs/trace/2026-06-15-cloud-config-json-schema.md`
    云端配置 JSON Schema，覆盖 ProjectProfile、HarnessSpec、InstanceConfig 与 RunRequest 的机器校验。
 2. `docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md`

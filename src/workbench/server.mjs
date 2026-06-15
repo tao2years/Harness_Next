@@ -3,6 +3,7 @@ import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
+import { buildCloudConfigCenter, saveCloudConfigDraft } from '../runtime/cloud-config.mjs';
 import {
   buildContextDetail,
   buildEventDetail,
@@ -94,6 +95,33 @@ export function createWorkbenchServer({ root }) {
           return;
         }
         sendJson(response, 200, await buildWorkbenchSnapshot({ root }));
+        return;
+      }
+      if (url.pathname === '/api/cloud-config') {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        sendJson(response, 200, await buildCloudConfigCenter({ root }));
+        return;
+      }
+      if (url.pathname === '/api/cloud-config/save') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        const configType = safeSegment(body.config_type, 'cloud config type');
+        const config = parseOptionalJsonField(body.config, body.config_json, null);
+        if (!config) {
+          throw new Error('Cloud config body is required');
+        }
+        sendJson(response, 201, await saveCloudConfigDraft({
+          root,
+          configType,
+          config,
+          actor: body.actor ?? 'workbench'
+        }));
         return;
       }
       if (url.pathname === '/api/lifecycle/start') {
@@ -908,6 +936,24 @@ function appHtml() {
     </section>
 
     <section class="grid">
+      <div class="panel wide">
+        <div class="panel-title"><h2>云端配置契约</h2></div>
+        <form id="cloud-config-form" class="form-grid">
+          <label>配置对象
+            <select name="config_type">
+              <option value="project_profile">ProjectProfile</option>
+              <option value="harness_spec">HarnessSpec</option>
+              <option value="instance_config">InstanceConfig</option>
+              <option value="run_request">RunRequest</option>
+            </select>
+          </label>
+          <label>Actor<input name="actor" value="workbench" autocomplete="off"></label>
+          <label class="full">配置 JSON<textarea name="config_json" rows="14" spellcheck="false">{}</textarea></label>
+          <button class="primary-button" type="submit">保存配置草稿</button>
+          <p id="cloud-config-status" class="muted full" role="status"></p>
+        </form>
+        <div id="cloud-configs" class="stack"></div>
+      </div>
       <div class="panel wide">
         <div class="panel-title"><h2>模板中心</h2></div>
         <form id="template-instantiate-form" class="form-grid">
@@ -2536,6 +2582,45 @@ function render(snapshot) {
   renderTraceGraphs(snapshot.trace_graphs ?? []);
   renderRecovery(snapshot.recovery);
   renderEvolution(snapshot.evolution);
+  renderCloudConfigs(snapshot.cloud_configs);
+}
+
+function renderCloudConfigs(center) {
+  const target = document.getElementById('cloud-configs');
+  if (!target) {
+    return;
+  }
+  const entries = center?.entries ?? [];
+  if (entries.length === 0) {
+    target.innerHTML = '<div class="empty">暂无云端配置契约</div>';
+    return;
+  }
+  target.innerHTML = entries.map((entry) => {
+    const status = entry.validation?.ok ? 'valid' : 'invalid';
+    const failures = (entry.validation?.failures ?? []).slice(0, 4).map((failure) => '<div class="muted">' + escapeHtml(failure) + '</div>').join('');
+    return '<article class="item-card detail-link" tabindex="0" data-cloud-config-type="' + escapeHtml(entry.config_type) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(entry.title) + '</div><div class="muted">' + escapeHtml(entry.schema_file) + '</div></div><span class="badge ' + className(status) + '">' + escapeHtml(status) + '</span></div><div class="muted">hash ' + escapeHtml(shortHash(entry.config_hash)) + ' · saved ' + escapeHtml(entry.draft_saved_at ?? 'default') + ' · actor ' + escapeHtml(entry.draft_actor ?? 'none') + '</div>' + failures + '</article>';
+  }).join('');
+  const log = center?.event_log;
+  if (log) {
+    target.insertAdjacentHTML('beforeend', '<article class="item-card"><div class="item-title">配置事件账本</div><div class="muted">status ' + escapeHtml(log.status) + ' · events ' + escapeHtml(log.event_count) + ' · latest ' + escapeHtml(shortHash(log.latest_event_hash)) + '</div></article>');
+  }
+  populateCloudConfigEditor();
+}
+
+function populateCloudConfigEditor(configType) {
+  const form = document.getElementById('cloud-config-form');
+  if (!form || !state.snapshot?.cloud_configs) {
+    return;
+  }
+  const select = form.querySelector('[name="config_type"]');
+  const textarea = form.querySelector('[name="config_json"]');
+  const targetType = configType ?? select.value;
+  const entry = (state.snapshot.cloud_configs.entries ?? []).find((item) => item.config_type === targetType);
+  if (!entry) {
+    return;
+  }
+  select.value = entry.config_type;
+  textarea.value = JSON.stringify(entry.config, null, 2);
 }
 
 function renderTemplates(templates) {
@@ -3477,6 +3562,54 @@ function loadAuditReportDetailFromElement(item) {
 }
 
 document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('cloud-configs').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-cloud-config-type]');
+  if (item) {
+    populateCloudConfigEditor(item.dataset.cloudConfigType);
+  }
+});
+document.getElementById('cloud-configs').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const item = event.target.closest('[data-cloud-config-type]');
+  if (item) {
+    populateCloudConfigEditor(item.dataset.cloudConfigType);
+  }
+});
+document.querySelector('#cloud-config-form [name="config_type"]').addEventListener('change', (event) => {
+  populateCloudConfigEditor(event.target.value);
+});
+document.getElementById('cloud-config-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('cloud-config-status');
+  const data = new FormData(event.currentTarget);
+  let config;
+  try {
+    config = JSON.parse(data.get('config_json') || '{}');
+  } catch (error) {
+    status.textContent = '配置 JSON 无效：' + error.message;
+    return;
+  }
+  const payload = {
+    config_type: data.get('config_type'),
+    actor: data.get('actor') || 'workbench',
+    config
+  };
+  status.textContent = '保存配置草稿中';
+  const response = await fetch('/api/cloud-config/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '配置草稿保存失败';
+    return;
+  }
+  status.textContent = '已保存 ' + result.config_type + ' · ' + shortHash(result.config_hash);
+  await load();
+});
 document.getElementById('changes').addEventListener('click', (event) => {
   const item = event.target.closest('[data-audit-report-id]');
   if (item) {

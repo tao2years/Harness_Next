@@ -13,6 +13,14 @@ schemas/cloud-config/instance-config.schema.json
 schemas/cloud-config/run-request.schema.json
 ```
 
+Workbench 配置中心已落地：
+
+```text
+GET  /api/cloud-config
+POST /api/cloud-config/save
+.harness/cloud-config/
+```
+
 ## 1. 配置分层
 
 | 层 | 用户是否配置 | 云端职责 | Runtime 职责 |

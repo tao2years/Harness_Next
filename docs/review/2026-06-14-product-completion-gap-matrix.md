@@ -1,5 +1,29 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Workbench 云端配置契约中心
+
+更新时间：2026-06-15
+
+本轮关闭云端配置契约没有 Workbench 操作面的缺口：ProjectProfile、HarnessSpec、InstanceConfig 和 RunRequest 已可在 Workbench 中展示、编辑、按 schema 校验并保存为可追溯草稿。
+
+已完成：
+
+- 新增 `src/runtime/cloud-config.mjs`。
+- Workbench snapshot 新增 `cloud_configs`。
+- Workbench API 新增 `GET /api/cloud-config`。
+- Workbench API 新增 `POST /api/cloud-config/save`。
+- Workbench 首页新增“云端配置契约”面板。
+- 配置草稿保存到 `.harness/cloud-config/`。
+- 配置保存写入 `.harness/cloud-config/events.jsonl`。
+- 新增 `test/cloud-config.test.mjs`。
+
+剩余缺口更新：
+
+- 用配置中心 HarnessSpec 驱动 compile / publish。
+- 用配置中心 InstanceConfig 驱动 Instance Wizard。
+- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 发布前治理审查仍需纳入 schema validation finding。
+
 ## 最新更新：云端配置 JSON Schema
 
 更新时间：2026-06-15
@@ -17,7 +41,7 @@
 
 剩余缺口更新：
 
-- Workbench 配置面仍需与 schema 对齐。
+- Workbench 配置面已在后续增量接入 schema。
 - 云端 draft / compile / instance / run API 仍需标准化 schema 错误返回。
 - 发布前治理审查仍需纳入 schema validation finding。
 

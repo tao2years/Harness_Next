@@ -1,5 +1,52 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench 云端配置契约中心
+
+更新时间：2026-06-15
+
+Workbench 已经接入云端配置契约中心：
+
+```text
+src/runtime/cloud-config.mjs
+docs/trace/2026-06-15-workbench-cloud-config-center.md
+```
+
+当前可编辑并可按 schema 校验的用户配置：
+
+- `ProjectProfile`
+- `HarnessSpec`
+- `InstanceConfig`
+- `RunRequest`
+
+Workbench snapshot 字段：
+
+```text
+cloud_configs
+```
+
+Workbench API：
+
+```text
+GET  /api/cloud-config
+POST /api/cloud-config/save
+```
+
+草稿和事件账本：
+
+```text
+.harness/cloud-config/
+.harness/cloud-config/events.jsonl
+```
+
+当前最高优先级：
+
+1. 用配置中心 HarnessSpec 驱动 compile / publish。
+2. 用配置中心 InstanceConfig 驱动 Instance Wizard。
+3. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新记忆：云端配置 JSON Schema
 
 更新时间：2026-06-15
@@ -28,7 +75,7 @@ test/cloud-config-schema.test.mjs
 
 当前最高优先级：
 
-1. 将 Workbench 配置面与云端配置 schema 对齐。
+1. Workbench 配置面已在后续增量接入云端配置 schema。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。

@@ -167,11 +167,31 @@ test('workbench server serves the app shell and snapshot api', async () => {
     const appScript = await appScriptResponse.text();
     const snapshotResponse = await fetch(`http://127.0.0.1:${port}/api/snapshot`);
     const snapshot = await snapshotResponse.json();
+    const cloudConfigResponse = await fetch(`http://127.0.0.1:${port}/api/cloud-config`);
+    const cloudConfigCenter = await cloudConfigResponse.json();
+    const saveCloudConfigResponse = await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'run_request',
+        actor: 'workbench-test',
+        config: cloudConfigCenter.entries.find((entry) => entry.config_type === 'run_request').config
+      })
+    });
+    const savedCloudConfig = await saveCloudConfigResponse.json();
 
     assert.equal(appResponse.status, 200);
     assert.equal(appScriptResponse.status, 200);
+    assert.equal(cloudConfigResponse.status, 200);
+    assert.equal(saveCloudConfigResponse.status, 201);
+    assert.equal(savedCloudConfig.status, 'saved');
+    assert.equal(snapshot.cloud_configs.entries.length, 4);
+    assert.equal(snapshot.cloud_configs.entries[0].validation.ok, true);
     assert.match(app, /Harness_Next Workbench/);
     assert.match(app, /api\/snapshot/);
+    assert.match(app, /云端配置契约/);
+    assert.match(app, /id="cloud-config-form"/);
+    assert.match(app, /id="cloud-configs"/);
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="template-publish-form"/);
@@ -187,6 +207,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="parameter_defaults_json"/);
     assert.match(app, /name="template_version"/);
     assert.match(appScript, /api\/templates\/create/);
+    assert.match(appScript, /api\/cloud-config\/save/);
+    assert.match(appScript, /renderCloudConfigs/);
+    assert.match(appScript, /populateCloudConfigEditor/);
     assert.match(appScript, /api\/templates\/instantiate/);
     assert.match(appScript, /api\/templates\/publish/);
     assert.match(appScript, /api\/templates\/promote/);

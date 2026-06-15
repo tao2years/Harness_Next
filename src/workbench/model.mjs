@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { readJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
 import { loadAdapterRegistry } from '../runtime/adapter-registry.mjs';
+import { buildCloudConfigCenter } from '../runtime/cloud-config.mjs';
 import { listEvidence, listPackages, listTemplates } from '../runtime/kernel.mjs';
 import { readEvents, validateEventChain } from '../runtime/events.mjs';
 
@@ -22,6 +23,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const evolution = await readEvolution(harnessRoot);
   const governance = await readGovernanceAudit(harnessRoot, instances, runs, evidence);
   const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces, governance.audit);
+  const cloudConfigs = await buildCloudConfigCenter({ root });
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -44,6 +46,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     recovery,
     lifecycles,
     evolution,
+    cloud_configs: cloudConfigs,
     governance,
     latest_run: latestRun
       ? runs.find((run) => run.run_id === latestRun.run_id) ?? { run_id: latestRun.run_id }

@@ -2,6 +2,31 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Workbench 云端配置契约中心
+
+云端用户配置契约已经接入 Workbench：
+
+```text
+src/runtime/cloud-config.mjs
+docs/trace/2026-06-15-workbench-cloud-config-center.md
+```
+
+已完成：
+
+- Workbench snapshot 输出 `cloud_configs`。
+- `GET /api/cloud-config` 返回四类配置对象、schema、校验状态和事件账本。
+- `POST /api/cloud-config/save` 按 schema 校验并保存配置草稿。
+- 配置草稿落在 `.harness/cloud-config/`。
+- 配置保存写入 `.harness/cloud-config/events.jsonl`。
+- Workbench 首页新增“云端配置契约”面板。
+
+因此，云端配置缺口已从“字段边界和 schema 已有但 Workbench 不可编辑”缩小为：
+
+- 用配置中心 HarnessSpec 驱动 compile / publish。
+- 用配置中心 InstanceConfig 驱动 Instance Wizard。
+- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 将 schema validation finding 纳入发布前治理审查。
+
 ## 最新审计增量：云端配置 JSON Schema
 
 云端用户配置契约已经推进为机器可校验 schema：
@@ -21,7 +46,7 @@ test/cloud-config-schema.test.mjs
 
 因此，云端配置缺口已从“字段边界有中文契约但不可机器校验”缩小为：
 
-- 将 Workbench 配置面与 schema 对齐。
+- Workbench 配置面已在后续增量接入 schema。
 - 将云端 draft / compile / instance / run API 与 schema 错误返回格式对齐。
 - 将 schema validation 接入发布前治理审查。
 

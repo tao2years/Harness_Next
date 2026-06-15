@@ -1,5 +1,51 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench 云端配置契约中心
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把云端配置契约接入 Workbench 和 Runtime 模块，四类用户可编辑配置 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest 现在可以在 Workbench 中查看、编辑、按 schema 校验并保存为可追溯草稿。
+
+已完成：
+
+- 新增 `src/runtime/cloud-config.mjs`。
+- Workbench snapshot 新增 `cloud_configs`。
+- Workbench API 新增 `GET /api/cloud-config`。
+- Workbench API 新增 `POST /api/cloud-config/save`。
+- Workbench 首页新增“云端配置契约”面板。
+- 配置草稿保存到 `.harness/cloud-config/`。
+- 配置保存写入 `.harness/cloud-config/events.jsonl`。
+- 配置校验复用本地 `schemas/cloud-config/*.schema.json`。
+- 新增 `test/cloud-config.test.mjs`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-cloud-config-center.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/cloud-config.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check test/cloud-config.test.mjs
+node --check test/workbench.test.mjs
+node --test test/cloud-config.test.mjs test/cloud-config-schema.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "workbench server serves the app shell and snapshot api"
+```
+
+下一步优先级：
+
+1. 用配置中心 HarnessSpec 驱动 compile / publish。
+2. 用配置中心 InstanceConfig 驱动 Instance Wizard。
+3. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：云端配置 JSON Schema
 
 更新时间：2026-06-15
@@ -32,7 +78,7 @@ node --test test/cloud-config-schema.test.mjs
 
 下一步优先级：
 
-1. 将 Workbench 配置面与云端配置 schema 对齐。
+1. Workbench 配置面已在后续增量接入云端配置 schema。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
