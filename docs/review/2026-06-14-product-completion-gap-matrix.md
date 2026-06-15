@@ -4,7 +4,7 @@
 
 更新时间：2026-06-15
 
-本轮关闭配置中心 `RunRequest` 不能启动 Runtime Run、且运行输入没有事实化的问题：保存的 cloud `RunRequest` 草稿现在可以进入 `/api/runs/start`，并通过 `instance_ref` 加载 InstanceLock，同时把 `spec_ref`、`inputs`、`execution`、`trace` 写入 Runtime run facts。
+本轮关闭配置中心 `RunRequest` 不能启动 Runtime Run、运行输入没有事实化、且不能驱动 Stage Executor 默认输入的问题：保存的 cloud `RunRequest` 草稿现在可以进入 `/api/runs/start`，并通过 `instance_ref` 加载 InstanceLock，同时把 `spec_ref`、`inputs`、`execution`、`trace` 写入 Runtime run facts，并为 Stage Executor 提供默认输入与自动推进策略。
 
 已完成：
 
@@ -14,13 +14,15 @@
 - Runtime 写入 `.harness/runs/{run_id}/run.request.json`。
 - Runtime 追加 `run.request.captured` 事件。
 - Workbench snapshot 展示 `run_request` 摘要。
+- `executeCurrentStage()` 默认读取 `RunRequest.inputs`。
+- `executeCurrentStage()` 默认读取 `RunRequest.execution.auto_advance`。
+- Stage execution record 写入 `input_source`。
 - Workbench “启动 Run”表单可使用 RunRequest 草稿。
 - Workbench 测试覆盖 cloud `RunRequest` 启动 Run。
 
 剩余缺口更新：
 
-- 将 `RunRequest.execution.auto_advance` 接入 Stage Executor 调度策略。
-- 将 `RunRequest.inputs` 接入 Stage input resolver / capability invocation。
+- 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
 

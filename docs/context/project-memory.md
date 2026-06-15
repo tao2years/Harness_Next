@@ -4,7 +4,7 @@
 
 更新时间：2026-06-15
 
-配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路，并写入 Runtime run facts：
+配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路、写入 Runtime run facts，并驱动 Stage Executor：
 
 ```text
 docs/trace/2026-06-15-cloud-run-request-to-run.md
@@ -38,15 +38,21 @@ docs/trace/2026-06-15-cloud-run-request-to-run.md
 run.request.captured
 ```
 
+Stage Executor 行为：
+
+- 未显式传入 stage inputs 时，使用 `RunRequest.inputs`。
+- 显式传入 stage inputs 时，同名顶层 key 覆盖 `RunRequest.inputs`。
+- 未显式传入 `autoAdvance` 时，使用 `RunRequest.execution.auto_advance`。
+- Stage execution record 写入 `input_source`。
+
 当前最高优先级：
 
-1. 将 `RunRequest.execution.auto_advance` 接入 Stage Executor 调度策略。
-2. 将 `RunRequest.inputs` 接入 Stage input resolver / capability invocation。
-3. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
-4. 将 schema validation finding 纳入发布前治理审查。
-5. Stage executor resume / recover。
-6. Lifecycle resume / recover。
-7. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+1. 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
+2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：云端 InstanceConfig 草稿进入 Instance Wizard
 

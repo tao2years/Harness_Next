@@ -4135,26 +4135,31 @@ export async function executeCurrentStage({
   root,
   runId,
   inputs = {},
-  autoAdvance = true,
+  autoAdvance = null,
   actor = 'runtime'
 }) {
   const resolvedRunId = await resolveRunId(root, runId ?? 'latest');
   const runDir = runPath(root, resolvedRunId);
   const eventsPath = join(runDir, 'events.jsonl');
   const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const runRequestFacts = await readJsonFile(join(runDir, 'run.request.json'), null);
   const state = await statusRun({ root, runId: resolvedRunId });
   const currentStage = state.current_stage;
   if (!currentStage) {
     throw new Error(`Run does not have a current stage: ${resolvedRunId}`);
   }
   const capabilityRefs = capabilityRefsForStage(packageLock, currentStage);
-  const normalizedInputs = normalizeStageExecutionInputs(inputs);
+  const explicitInputs = normalizeStageExecutionInputs(inputs);
+  const runRequestInputs = normalizeStageExecutionInputs(runRequestFacts?.inputs ?? {});
+  const normalizedInputs = mergeStageExecutionInputs(runRequestInputs, explicitInputs);
+  const effectiveAutoAdvance = resolveStageAutoAdvance(autoAdvance, runRequestFacts);
   const startedAt = new Date().toISOString();
   const executionId = `stage-exec-${sha256Hex({
     run_id: resolvedRunId,
     stage_id: currentStage,
     started_at: startedAt,
-    inputs: normalizedInputs
+    inputs: normalizedInputs,
+    run_request_hash: runRequestFacts?.run_request_hash ?? null
   }).slice(0, 16)}`;
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
@@ -4289,7 +4294,7 @@ export async function executeCurrentStage({
     validation = await validateRunById({ root, runId: resolvedRunId });
     if (validation.status !== 'pass') {
       executionStatus = 'blocked';
-    } else if (autoAdvance) {
+    } else if (effectiveAutoAdvance) {
       advance = await advanceRun({ root, runId: resolvedRunId });
       executionStatus = advance.status;
     } else {
@@ -4328,7 +4333,12 @@ export async function executeCurrentStage({
     actor,
     started_at: startedAt,
     completed_at: completedAt,
-    auto_advance: Boolean(autoAdvance),
+    auto_advance: Boolean(effectiveAutoAdvance),
+    input_source: {
+      run_request_hash: runRequestFacts?.run_request_hash ?? null,
+      run_request_input_keys: Object.keys(runRequestInputs).sort(),
+      explicit_input_keys: Object.keys(explicitInputs).sort()
+    },
     inputs: normalizedInputs,
     hooks: hookResults,
     capabilities: capabilityResults,
@@ -7076,6 +7086,21 @@ function normalizeStageExecutionInputs(inputs) {
     return {};
   }
   return structuredClone(inputs);
+}
+
+function mergeStageExecutionInputs(runRequestInputs, explicitInputs) {
+  return {
+    ...normalizeStageExecutionInputs(runRequestInputs),
+    ...normalizeStageExecutionInputs(explicitInputs)
+  };
+}
+
+function resolveStageAutoAdvance(autoAdvance, runRequestFacts) {
+  if (typeof autoAdvance === 'boolean') {
+    return autoAdvance;
+  }
+  const configured = runRequestFacts?.execution?.auto_advance;
+  return typeof configured === 'boolean' ? configured : true;
 }
 
 function inputForCapability(inputs, capability, binding) {

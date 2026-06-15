@@ -418,7 +418,7 @@ export function createWorkbenchServer({ root }) {
           root,
           runId: body.run_id ?? 'latest',
           inputs: body.inputs ?? {},
-          autoAdvance: body.auto_advance !== false,
+          autoAdvance: Object.hasOwn(body, 'auto_advance') ? body.auto_advance !== false : null,
           actor: body.actor ?? 'workbench'
         }));
         return;

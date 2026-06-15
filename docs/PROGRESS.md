@@ -5,7 +5,7 @@
 更新时间：2026-06-15
 当前分支：`wt/runtime-kernel-dev`
 
-本轮把 Workbench 配置中心保存的 `RunRequest` 草稿接入 Run 启动链路，云端单次运行输入现在可以直接创建 Runtime Run，并写入 Runtime run facts。
+本轮把 Workbench 配置中心保存的 `RunRequest` 草稿接入 Run 启动链路，云端单次运行输入现在可以直接创建 Runtime Run、写入 Runtime run facts，并驱动 Stage Executor 默认输入与自动推进策略。
 
 已完成：
 
@@ -16,6 +16,9 @@
 - Runtime 追加 `run.request.captured` 事件。
 - `RunRequest.spec_ref`、`inputs`、`execution`、`trace` 进入运行事实。
 - Workbench snapshot 展示 `run_request` 摘要。
+- `executeCurrentStage()` 默认读取 `RunRequest.inputs`。
+- `executeCurrentStage()` 默认读取 `RunRequest.execution.auto_advance`。
+- Stage execution record 写入 `input_source`。
 - “启动 Run”表单新增“使用 RunRequest 草稿启动”。
 - 新增 Workbench 测试覆盖 cloud `RunRequest` 启动 Run。
 
@@ -34,18 +37,19 @@ node --check src/workbench/server.mjs
 node --check test/kernel.test.mjs
 node --check test/workbench.test.mjs
 node --test test/kernel.test.mjs --test-name-pattern "startRun"
+node --test test/kernel.test.mjs --test-name-pattern "executeCurrentStage|RunRequest inputs"
 node --test test/workbench.test.mjs --test-name-pattern "cloud RunRequest|app shell"
+node --test test/workbench.test.mjs --test-name-pattern "cloud RunRequest|execute stage uses saved cloud|app shell"
 ```
 
 下一步优先级：
 
-1. 将 `RunRequest.execution.auto_advance` 接入 Stage Executor 调度策略。
-2. 将 `RunRequest.inputs` 接入 Stage input resolver / capability invocation。
-3. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
-4. 将 schema validation finding 纳入发布前治理审查。
-5. Stage executor resume / recover。
-6. Lifecycle resume / recover。
-7. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+1. 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
+2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新增量：云端 InstanceConfig 草稿进入 Instance Wizard
 

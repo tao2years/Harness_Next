@@ -1238,6 +1238,110 @@ test('executeCurrentStage runs stage capabilities, validates gates, and advances
   assert.equal(events.some((event) => event.type === 'stage.execution.completed'), true);
 });
 
+test('executeCurrentStage uses RunRequest inputs and auto advance defaults', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-run-request-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'stage-run-request-flow',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          title: 'Implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        },
+        {
+          stage_id: 'review',
+          title: 'Review',
+          gates: []
+        }
+      ],
+      transitions: [
+        { from: 'implementation', to: 'review', condition: 'validation.pass' }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'run request stage input validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-stage-run-request',
+    request: 'run request stage input validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'run request stage input validation',
+      spec_ref: { package_id: 'stage-run-request-flow', version: '1.0.0' },
+      instance_ref: instance.instanceId,
+      inputs: {
+        'ci.run_check': {
+          check: 'unit',
+          command: process.execPath,
+          args: ['-e', 'console.log("run-request-input-ok")']
+        }
+      },
+      execution: {
+        mode: 'supervised',
+        auto_advance: false
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const execution = await executeCurrentStage({
+    root,
+    runId: 'run-stage-run-request'
+  });
+  const state = await statusRun({ root, runId: 'run-stage-run-request' });
+
+  assert.equal(execution.status, 'validated');
+  assert.equal(execution.auto_advance, false);
+  assert.equal(execution.validation.status, 'pass');
+  assert.equal(execution.advance, null);
+  assert.equal(execution.capabilities[0].status, 'valid');
+  assert.deepEqual(execution.input_source.run_request_input_keys, ['ci.run_check']);
+  assert.deepEqual(execution.input_source.explicit_input_keys, []);
+  assert.equal(execution.inputs['ci.run_check'].check, 'unit');
+  assert.equal(state.status, 'validated');
+  assert.equal(state.current_stage, 'implementation');
+});
+
 test('executeCurrentStage blocks before capability execution when Hook Gateway policy denies the capability slot', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-hook-deny-'));
   const compiled = await compilePackage({

@@ -2415,6 +2415,139 @@ test('workbench run start can use the saved cloud RunRequest draft', async () =>
   }
 });
 
+test('workbench execute stage uses saved cloud RunRequest inputs and execution defaults', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-run-execute-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        spec: {
+          package_id: 'cloud-run-execute-flow',
+          version: '1.0.0',
+          entry_stage: 'implementation',
+          stages: [
+            {
+              stage_id: 'implementation',
+              title: 'Implementation',
+              gates: ['ci-check'],
+              capabilities: ['ci.run_check']
+            },
+            {
+              stage_id: 'review',
+              title: 'Review',
+              gates: []
+            }
+          ],
+          transitions: [
+            { from: 'implementation', to: 'review', condition: 'validation.pass' }
+          ],
+          gates: [
+            {
+              gate_id: 'ci-check',
+              required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+            }
+          ],
+          capability_bindings: [
+            {
+              capability_id: 'ci.run_check',
+              adapter_id: 'ci',
+              operation: 'run_check',
+              enforceability: 'observed'
+            }
+          ],
+          policy: {
+            rules: [
+              {
+                capability: 'stage.execute',
+                resource_scope: 'repo',
+                effect: 'allow_observed',
+                enforceability: 'observed'
+              },
+              {
+                capability: 'ci.run_check',
+                resource_scope: 'repo',
+                effect: 'allow_observed',
+                enforceability: 'observed'
+              }
+            ]
+          }
+        }
+      })
+    });
+    const published = await publishResponse.json();
+    const wizardResponse = await fetch(`http://127.0.0.1:${port}/api/instances/wizard`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        package_lock_path: published.package_lock_path,
+        request: 'cloud run execute instance'
+      })
+    });
+    const wizard = await wizardResponse.json();
+    const center = await (await fetch(`http://127.0.0.1:${port}/api/cloud-config`)).json();
+    const baseRunRequest = center.entries.find((entry) => entry.config_type === 'run_request').config;
+    await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'run_request',
+        actor: 'workbench-test',
+        config: {
+          ...baseRunRequest,
+          request: '使用云端 RunRequest 默认输入执行 Stage',
+          spec_ref: {
+            package_id: 'cloud-run-execute-flow',
+            version: '1.0.0'
+          },
+          instance_ref: wizard.instanceId,
+          inputs: {
+            'ci.run_check': {
+              check: 'unit',
+              command: process.execPath,
+              args: ['-e', 'console.log("cloud-run-execute-ok")']
+            }
+          },
+          execution: {
+            mode: 'supervised',
+            auto_advance: false
+          },
+          trace: { provider: 'ccrt', required: false }
+        }
+      })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/runs/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-cloud-execute',
+        run_request_source: 'cloud_config'
+      })
+    });
+    const executeResponse = await fetch(`http://127.0.0.1:${port}/api/runs/execute-stage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-cloud-execute' })
+    });
+    const execution = await executeResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(executeResponse.status, 200);
+    assert.equal(execution.status, 'validated');
+    assert.equal(execution.auto_advance, false);
+    assert.equal(execution.capabilities[0].status, 'valid');
+    assert.deepEqual(execution.input_source.run_request_input_keys, ['ci.run_check']);
+    assert.deepEqual(execution.input_source.explicit_input_keys, []);
+    assert.equal(snapshot.runs[0].current_stage, 'implementation');
+    assert.equal(snapshot.runs[0].run_request.execution.auto_advance, false);
+  } finally {
+    await close(server);
+  }
+});
+
 test('workbench package publish failure does not drift the published package lock', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-publish-atomic-'));
   const server = createWorkbenchServer({ root });
