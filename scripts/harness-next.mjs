@@ -35,6 +35,7 @@ import {
   createInstance,
   createInstanceWizard,
   startLifecycleRun,
+  recoverLifecycleRun,
   startRun,
   statusRun,
   validateRunById,
@@ -233,6 +234,8 @@ export function parseCliArgs(argv) {
       parsed.publish = true;
     } else if (token === '--no-publish') {
       parsed.publish = false;
+    } else if (token === '--no-retry-stale') {
+      parsed.retryStale = false;
     } else if (token === '--instance-lock') {
       parsed.instanceLockPath = requireOptionValue(args, index, token);
       index += 1;
@@ -448,6 +451,15 @@ export async function runCli(argv = process.argv.slice(2)) {
       actor: args.actor ?? 'cli',
       approver: args.approver ?? 'human',
       instanceConfig: await readInstanceConfig(args)
+    });
+  }
+  if (command === 'lifecycle' && args.subcommand === 'recover') {
+    return recoverLifecycleRun({
+      root: args.root,
+      lifecycleId: args.lifecycleId ?? 'latest',
+      actor: args.actor ?? 'cli',
+      execute: args.execute ?? false,
+      retryStale: args.retryStale ?? true
     });
   }
   if (command === 'package' && args.subcommand === 'publish') {

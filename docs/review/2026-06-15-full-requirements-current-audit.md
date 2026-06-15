@@ -2,6 +2,30 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Lifecycle Recover Runtime API
+
+生命周期恢复已经从可观察视图推进为 Runtime 可执行入口：
+
+```text
+docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
+```
+
+已关闭的缺口：
+
+- `lifecycle_recovery.recommended_actions` 不再只用于展示，已由 `recoverLifecycleRun()` 消费。
+- CLI 新增 `lifecycle recover`，支持规划模式和执行模式。
+- Workbench 新增 `POST /api/lifecycle/recover` 与生命周期详情恢复操作。
+- 恢复记录写入 `.harness/lifecycle/{lifecycle_id}/recovery/`。
+- lifecycle record 写入 `latest_recovery`。
+- lifecycle event ledger 记录恢复开始、动作完成和恢复完成。
+- Auto Driver stale failure、pending queue、run recovery plan、pending approval 都有对应动作语义。
+
+剩余缺口：
+
+- scheduler tick 仍需要部署为后台进程或云端定时任务。
+- Lifecycle Recovery phase 仍需要进入 Governance Audit coverage。
+- 审批信号需要自动带入 Workbench Approval Decision 表单。
+
 ## 最新审计增量：Workbench 云端配置治理面板
 
 云端配置治理结果已经进入 Workbench Governance Audit 面板：
@@ -588,6 +612,6 @@ docs/trace/2026-06-15-lifecycle-recovery-view.md
 
 剩余缺口：
 
-- 需要 Lifecycle resume / recover Runtime API 消费 `recommended_actions`。
+- Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
 - Lifecycle Recovery phase 还需要进入 Governance Audit coverage。
 - Workbench 可以增加 phase drilldown。

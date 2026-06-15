@@ -2754,6 +2754,331 @@ export async function startLifecycleRun({
   return lifecycle;
 }
 
+export async function recoverLifecycleRun({
+  root,
+  lifecycleId = 'latest',
+  actor = 'runtime',
+  execute = false,
+  retryStale = true
+}) {
+  await initWorkspace({ root });
+  const { lifecycle, lifecyclePath, lifecycleDir, eventsPath } = await readLifecycleRecord(root, lifecycleId);
+  const runId = lifecycle.run?.run_id;
+  if (!runId) {
+    throw new Error(`Lifecycle does not have a run to recover: ${lifecycle.lifecycle_id}`);
+  }
+  const startedAt = new Date().toISOString();
+  const recoveryId = `lcr-${sha256Hex({
+    lifecycle_id: lifecycle.lifecycle_id,
+    run_id: runId,
+    started_at: startedAt
+  }).slice(0, 16)}`;
+  const analysis = await analyzeLifecycleRecoveryForRuntime({ root, runId });
+  await appendLifecycleStep({
+    eventsPath,
+    lifecycleId: lifecycle.lifecycle_id,
+    actor,
+    phase: 'recovery_started',
+    result: {
+      status: execute ? 'running' : 'planned',
+      recovery_id: recoveryId,
+      run_id: runId,
+      recovery_status: analysis.status,
+      recommended_actions: analysis.recommended_actions
+    }
+  });
+
+  const actionResults = [];
+  for (const action of analysis.recommended_actions) {
+    const actionResult = await executeLifecycleRecoveryAction({
+      root,
+      runId,
+      actor,
+      action,
+      execute,
+      retryStale
+    });
+    actionResults.push(actionResult);
+    await appendLifecycleStep({
+      eventsPath,
+      lifecycleId: lifecycle.lifecycle_id,
+      actor,
+      phase: 'recovery_action_completed',
+      result: {
+        status: actionResult.status,
+        recovery_id: recoveryId,
+        run_id: runId,
+        action
+      }
+    });
+  }
+
+  const completedAt = new Date().toISOString();
+  const status = summarizeLifecycleRecoveryExecutionStatus({ execute, actionResults, analysis });
+  const record = {
+    schema_version: 1,
+    recovery_id: recoveryId,
+    lifecycle_id: lifecycle.lifecycle_id,
+    run_id: runId,
+    status,
+    mode: execute ? 'execute' : 'plan',
+    actor,
+    started_at: startedAt,
+    completed_at: completedAt,
+    analysis,
+    actions: actionResults
+  };
+  const recoveryDir = join(lifecycleDir, 'recovery');
+  await ensureDir(recoveryDir);
+  const recoveryPath = join(recoveryDir, `${recoveryId}.json`);
+  await writeJsonFile(recoveryPath, record);
+  await writeJsonFile(join(recoveryDir, 'latest.json'), record);
+  const updatedLifecycle = {
+    ...lifecycle,
+    updated_at: completedAt,
+    latest_recovery: {
+      recovery_id: recoveryId,
+      status,
+      mode: record.mode,
+      recovery_path: recoveryPath,
+      completed_at: completedAt
+    }
+  };
+  await writeJsonFile(lifecyclePath, updatedLifecycle);
+  await writeJsonFile(join(lifecycleDir, 'latest.json'), updatedLifecycle);
+  await writeJsonFile(join(harnessPath(root), 'lifecycle', 'latest.json'), {
+    schema_version: 1,
+    lifecycle_id: lifecycle.lifecycle_id,
+    lifecycle_path: lifecyclePath,
+    status: updatedLifecycle.status,
+    run_id: runId,
+    updated_at: updatedLifecycle.updated_at
+  });
+  await appendLifecycleStep({
+    eventsPath,
+    lifecycleId: lifecycle.lifecycle_id,
+    actor,
+    phase: 'recovery_completed',
+    result: {
+      status,
+      recovery_id: recoveryId,
+      run_id: runId,
+      action_count: actionResults.length
+    }
+  });
+  return { ...record, recovery_path: recoveryPath };
+}
+
+async function readLifecycleRecord(root, lifecycleId) {
+  const lifecycleRoot = join(harnessPath(root), 'lifecycle');
+  const latest = await readJsonFile(join(lifecycleRoot, 'latest.json'), null);
+  const lifecyclePath = lifecycleId === 'latest'
+    ? latest?.lifecycle_path
+    : join(lifecycleRoot, safeIdSegment(lifecycleId, 'lifecycle id'), 'lifecycle.json');
+  const lifecycle = lifecyclePath ? await readJsonFile(lifecyclePath, null) : null;
+  if (!lifecycle) {
+    throw new Error(`Lifecycle record not found: ${lifecycleId}`);
+  }
+  return {
+    lifecycle,
+    lifecyclePath,
+    lifecycleDir: join(lifecycleRoot, safeIdSegment(lifecycle.lifecycle_id, 'lifecycle id')),
+    eventsPath: lifecycle.events_path ?? join(lifecycleRoot, safeIdSegment(lifecycle.lifecycle_id, 'lifecycle id'), 'events.jsonl')
+  };
+}
+
+async function analyzeLifecycleRecoveryForRuntime({ root, runId }) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const state = await statusRun({ root, runId: resolvedRunId });
+  const runEvents = await readEventsOrEmpty(join(runDir, 'events.jsonl'));
+  const queue = await readAutoDriverQueueJobs(runDir);
+  const latestLease = await readLatestAutoDriverLease(runDir);
+  const scheduler = await readJsonFile(join(harnessPath(root), 'scheduler', 'auto-driver', 'latest.json'), null);
+  const schedulerResult = (scheduler?.results ?? []).find((result) => result.run_id === resolvedRunId) ?? null;
+  const recoveryPlan = await readJsonFile(join(runDir, 'recovery', 'plan.json'), null);
+  const failedQueue = queue.filter((job) => job.status === 'failed');
+  const runningQueue = queue.filter((job) => job.status === 'running');
+  const pendingQueue = queue.filter((job) => job.status === 'pending');
+  const eventCounts = countRuntimeLifecycleRecoveryEvents(runEvents);
+  const phases = [
+    {
+      phase_id: 'run',
+      status: state.status,
+      current_stage: state.current_stage ?? null,
+      blocked_reason: state.blocked_reason ?? null
+    },
+    {
+      phase_id: 'auto_driver_queue',
+      status: failedQueue.length > 0
+        ? 'failed'
+        : runningQueue.length > 0
+          ? 'running'
+          : pendingQueue.length > 0
+            ? 'pending'
+            : latestLease?.status ?? 'idle',
+      pending_count: pendingQueue.length,
+      running_count: runningQueue.length,
+      failed_count: failedQueue.length,
+      latest_lease_status: latestLease?.status ?? null,
+      heartbeat_count: eventCounts.worker_heartbeat,
+      requeued_count: eventCounts.scheduler_requeued,
+      stale_failure_count: eventCounts.scheduler_failed_stale_job
+    },
+    {
+      phase_id: 'auto_driver_scheduler',
+      status: schedulerResult?.status ?? scheduler?.status ?? 'idle',
+      scheduler_id: scheduler?.scheduler_id ?? null,
+      processed_job_count: schedulerResult?.worker?.processed_count ?? 0,
+      requeued_count: schedulerResult?.reconciliation?.requeued_count ?? 0,
+      failed_stale_count: schedulerResult?.reconciliation?.failed_count ?? 0
+    },
+    {
+      phase_id: 'recovery',
+      status: recoveryPlan?.status ?? 'idle',
+      recovery_id: recoveryPlan?.recovery_id ?? null,
+      failure_code: recoveryPlan?.failure_code ?? null,
+      action_count: recoveryPlan?.next_actions?.length ?? 0
+    }
+  ];
+  const recommendedActions = recommendedLifecycleRuntimeActions({ state, phases });
+  const status = phases.some((phase) => ['failed', 'blocked'].includes(phase.status))
+    ? 'needs_recovery'
+    : phases.some((phase) => ['pending', 'running', 'approval_required'].includes(phase.status))
+      ? 'in_progress'
+      : state.status === 'completed'
+        ? 'completed'
+        : 'observed';
+  return {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    status,
+    phases,
+    event_counts: eventCounts,
+    recommended_actions: recommendedActions
+  };
+}
+
+function countRuntimeLifecycleRecoveryEvents(events) {
+  const eventTypes = {
+    worker_heartbeat: 'run.auto_driver.worker_heartbeat',
+    scheduler_requeued: 'run.auto_driver.scheduler_requeued',
+    scheduler_failed_stale_job: 'run.auto_driver.scheduler_failed_stale_job',
+    lease_expired: 'run.auto_driver.lease_expired',
+    lease_renewed: 'run.auto_driver.lease_renewed',
+    paused: 'run.auto_driver.paused',
+    resumed: 'run.auto_driver.resumed'
+  };
+  return Object.fromEntries(
+    Object.entries(eventTypes).map(([key, type]) => [
+      key,
+      events.filter((event) => event.type === type).length
+    ])
+  );
+}
+
+function recommendedLifecycleRuntimeActions({ state, phases }) {
+  const actions = [];
+  const queuePhase = phases.find((phase) => phase.phase_id === 'auto_driver_queue');
+  const schedulerPhase = phases.find((phase) => phase.phase_id === 'auto_driver_scheduler');
+  const recoveryPhase = phases.find((phase) => phase.phase_id === 'recovery');
+  if ((queuePhase?.failed_count ?? 0) > 0 || (schedulerPhase?.failed_stale_count ?? 0) > 0) {
+    actions.push('review_auto_driver_stale_failure');
+  }
+  if ((queuePhase?.pending_count ?? 0) > 0) {
+    actions.push('run_auto_driver_scheduler');
+  }
+  if (state.status === 'blocked' || recoveryPhase?.recovery_id) {
+    actions.push('review_recovery_plan');
+  }
+  if (state.status === 'approval_required' || queuePhase?.latest_lease_status === 'paused') {
+    actions.push('resolve_pending_approval');
+  }
+  return actions;
+}
+
+async function executeLifecycleRecoveryAction({
+  root,
+  runId,
+  actor,
+  action,
+  execute,
+  retryStale
+}) {
+  if (!execute) {
+    return { action, status: 'planned' };
+  }
+  if (action === 'run_auto_driver_scheduler') {
+    const scheduler = await runAutoDriverScheduler({ root, actor: `${actor}:scheduler` });
+    return {
+      action,
+      status: 'completed',
+      scheduler_id: scheduler.scheduler_id,
+      processed_job_count: scheduler.processed_job_count
+    };
+  }
+  if (action === 'review_auto_driver_stale_failure') {
+    if (!retryStale) {
+      return { action, status: 'manual_required', reason: 'stale_retry_disabled' };
+    }
+    const job = await enqueueRunAutoDriver({ root, runId, actor, mode: 'auto-driver' });
+    const scheduler = await runAutoDriverScheduler({ root, actor: `${actor}:scheduler` });
+    return {
+      action,
+      status: 'completed',
+      job_id: job.job_id,
+      scheduler_id: scheduler.scheduler_id,
+      processed_job_count: scheduler.processed_job_count
+    };
+  }
+  if (action === 'review_recovery_plan') {
+    const recovery = await recoverRun({ root, runId });
+    const execution = await executeRecovery({ root, runId });
+    return {
+      action,
+      status: execution.status === 'approval_required' ? 'approval_required' : 'completed',
+      recovery_id: recovery.plan.recovery_id,
+      execution_status: execution.status
+    };
+  }
+  if (action === 'resolve_pending_approval') {
+    try {
+      const resumed = await resumeRunAutoDriver({ root, runId, actor });
+      return {
+        action,
+        status: resumed.status,
+        driver_id: resumed.driver_id ?? null
+      };
+    } catch (error) {
+      return {
+        action,
+        status: 'manual_required',
+        reason: error.message
+      };
+    }
+  }
+  return { action, status: 'unsupported' };
+}
+
+function summarizeLifecycleRecoveryExecutionStatus({ execute, actionResults, analysis }) {
+  if (actionResults.length === 0) {
+    return analysis.status === 'completed' ? 'completed' : 'no_action';
+  }
+  if (!execute) {
+    return 'planned';
+  }
+  if (actionResults.some((result) => result.status === 'approval_required')) {
+    return 'approval_required';
+  }
+  if (actionResults.some((result) => result.status === 'manual_required')) {
+    return 'manual_required';
+  }
+  if (actionResults.some((result) => result.status === 'unsupported')) {
+    return 'partial';
+  }
+  return 'completed';
+}
+
 export async function startRun({
   root,
   runId = `run-${new Date().toISOString().replace(/[:.]/g, '-')}`,

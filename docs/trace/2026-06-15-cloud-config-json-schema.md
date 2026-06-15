@@ -48,4 +48,4 @@ node --test test/cloud-config-schema.test.mjs
 1. 将 Workbench 配置面与云端配置 schema 对齐。
 2. 为 schema 增加云端 API contract 示例和错误返回格式。
 3. Stage executor resume / recover。
-4. Lifecycle resume / recover Runtime API。
+4. Lifecycle recover Runtime API 已在后续增量落地。

@@ -369,6 +369,26 @@ test('parseCliArgs dispatches supported harness commands', () => {
     publish: false
   });
   assert.deepEqual(parseCliArgs([
+    'lifecycle',
+    'recover',
+    '--root',
+    'D:/repo',
+    '--lifecycle-id',
+    'lc-ship',
+    '--execute',
+    '--no-retry-stale',
+    '--actor',
+    'operator'
+  ]), {
+    command: 'lifecycle',
+    subcommand: 'recover',
+    root: 'D:/repo',
+    lifecycleId: 'lc-ship',
+    execute: true,
+    retryStale: false,
+    actor: 'operator'
+  });
+  assert.deepEqual(parseCliArgs([
     'package',
     'pin',
     '--root',

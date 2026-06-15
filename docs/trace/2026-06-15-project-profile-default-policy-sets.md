@@ -85,4 +85,4 @@ git diff --check
 2. 默认策略集解析结果已展示到 Cloud Config Center 的 ProjectProfile 条目，后续需要更细的来源标签。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover Runtime API。
+5. Lifecycle recover Runtime API 已在后续增量落地。

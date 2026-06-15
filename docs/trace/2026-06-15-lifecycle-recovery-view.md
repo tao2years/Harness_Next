@@ -82,6 +82,6 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle detail|lifecy
 
 ## 后续
 
-- 增加 Lifecycle resume / recover Runtime API，基于 `lifecycle_recovery.recommended_actions` 执行动作。
+- Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
 - 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
 - Workbench 可以增加 phase drilldown，点击 phase 进入对应 Run event / scheduler tick / recovery plan。

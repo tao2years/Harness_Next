@@ -19,6 +19,7 @@ import {
   promoteTemplate,
   instantiateTemplate,
   startLifecycleRun,
+  recoverLifecycleRun,
   startRun,
   statusRun,
   validateRunById,
@@ -440,6 +441,71 @@ test('lifecycle orchestrator compiles publishes instantiates and starts a tracea
   assert.equal(existsSync(lifecycle.package.package_lock_path), true);
   assert.equal(existsSync(lifecycle.package.registry_record_path), true);
   assert.equal(existsSync(lifecycle.instance.instance_lock_path), true);
+});
+
+test('recoverLifecycleRun plans and executes recommended recovery actions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-lifecycle-recover-'));
+  const lifecycle = await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-recover-actions',
+    runId: 'run-lifecycle-recover',
+    request: 'recover lifecycle actions',
+    actor: 'lifecycle-test'
+  });
+  const job = await enqueueRunAutoDriver({
+    root,
+    runId: 'run-lifecycle-recover',
+    actor: 'lifecycle-test'
+  });
+  const queuePath = join(root, '.harness', 'runs', 'run-lifecycle-recover', 'executions', 'auto', 'queue', `${job.job_id}.json`);
+  await writeFile(
+    queuePath,
+    `${JSON.stringify({
+      ...job,
+      status: 'running',
+      worker: 'lost-worker',
+      attempt_count: 1,
+      heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+      updated_at: new Date(Date.now() - 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runAutoDriverScheduler({
+    root,
+    actor: 'lifecycle-scheduler',
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+
+  const planned = await recoverLifecycleRun({
+    root,
+    lifecycleId: 'lc-recover-actions',
+    actor: 'lifecycle-test'
+  });
+  const executed = await recoverLifecycleRun({
+    root,
+    lifecycleId: 'lc-recover-actions',
+    actor: 'lifecycle-test',
+    execute: true
+  });
+  const latestRecovery = JSON.parse(
+    await readFile(join(root, '.harness', 'lifecycle', 'lc-recover-actions', 'recovery', 'latest.json'), 'utf8')
+  );
+  const lifecycleRecord = JSON.parse(
+    await readFile(join(root, '.harness', 'lifecycle', 'lc-recover-actions', 'lifecycle.json'), 'utf8')
+  );
+  const lifecycleEvents = await readEvents(join(root, '.harness', 'lifecycle', 'lc-recover-actions', 'events.jsonl'));
+
+  assert.equal(lifecycle.lifecycle_id, 'lc-recover-actions');
+  assert.equal(planned.status, 'planned');
+  assert.equal(planned.actions.every((action) => action.status === 'planned'), true);
+  assert.equal(executed.status, 'completed');
+  assert.equal(executed.actions.some((action) => action.action === 'review_auto_driver_stale_failure'), true);
+  assert.equal(latestRecovery.recovery_id, executed.recovery_id);
+  assert.equal(lifecycleRecord.latest_recovery.recovery_id, executed.recovery_id);
+  assert.equal(lifecycleEvents.some((event) => event.type === 'lifecycle.recovery_started'), true);
+  assert.equal(lifecycleEvents.some((event) => event.type === 'lifecycle.recovery_action_completed'), true);
+  assert.equal(lifecycleEvents.some((event) => event.type === 'lifecycle.recovery_completed'), true);
 });
 
 test('template instantiation resolves versioned parameters into package specs', async () => {

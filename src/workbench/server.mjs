@@ -46,6 +46,7 @@ import {
   recordCommandEvidence,
   recordFileArtifactEvidence,
   recoverRun,
+  recoverLifecycleRun,
   resumeCurrentStageExecution,
   resumeRunAutoDriver,
   renewRunAutoDriverLease,
@@ -163,6 +164,21 @@ export function createWorkbenchServer({ root }) {
         }
         const lifecycleId = safeSegment(url.searchParams.get('lifecycle_id') ?? 'latest', 'lifecycle id');
         sendJson(response, 200, await buildLifecycleDetail({ root, lifecycleId }));
+        return;
+      }
+      if (url.pathname === '/api/lifecycle/recover') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await recoverLifecycleRun({
+          root,
+          lifecycleId: body.lifecycle_id || 'latest',
+          actor: body.actor ?? 'workbench',
+          execute: body.execute === true || String(body.execute ?? 'false') === 'true',
+          retryStale: String(body.retry_stale ?? 'true') !== 'false'
+        }));
         return;
       }
       if (url.pathname === '/api/packages/publish') {
@@ -2884,6 +2900,29 @@ async function loadLifecycleDetail(lifecycleId) {
   renderLifecycleDetail(detail);
 }
 
+async function recoverLifecycle(lifecycleId, execute) {
+  const status = document.getElementById('lifecycle-recovery-status');
+  if (status) {
+    status.textContent = execute ? '执行恢复中' : '生成恢复计划中';
+  }
+  const response = await fetch('/api/lifecycle/recover', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      lifecycle_id: lifecycleId,
+      execute
+    })
+  });
+  const result = await response.json();
+  if (status) {
+    status.textContent = response.ok
+      ? 'Lifecycle recovery ' + result.status + ' / ' + result.recovery_id
+      : 'Lifecycle recovery failed: ' + (result.error ?? response.status);
+  }
+  await load();
+  await loadLifecycleDetail(lifecycleId);
+}
+
 function renderLifecycleDetail(detail) {
   const target = document.getElementById('lifecycle-detail');
   const lifecycle = detail.lifecycle ?? {};
@@ -2918,7 +2957,8 @@ function renderLifecycleDetail(detail) {
     ].filter(Boolean).join(' - ');
     return '<div class="muted"><span class="badge ' + className(phase.status) + '">' + escapeHtml(phase.status ?? 'unknown') + '</span> ' + escapeHtml(phase.title ?? phase.phase_id) + (counters ? ' - ' + counters : '') + '</div>';
   }).join('');
-  const lifecycleRecoveryLine = '<div class="muted">status ' + escapeHtml(lifecycleRecovery.status ?? 'unknown') + ' - phases ' + escapeHtml(lifecycleRecovery.phase_count ?? 0) + ' - actions ' + escapeHtml((lifecycleRecovery.recommended_actions ?? []).join(', ') || 'none') + '</div>' + lifecycleRecoveryPhases;
+  const lifecycleRecoveryActions = '<div class="button-row"><button class="secondary-button" type="button" data-lifecycle-recover="' + escapeHtml(lifecycle.lifecycle_id ?? 'latest') + '" data-execute="false">规划恢复</button><button class="secondary-button" type="button" data-lifecycle-recover="' + escapeHtml(lifecycle.lifecycle_id ?? 'latest') + '" data-execute="true">执行恢复</button></div><p id="lifecycle-recovery-status" class="muted" role="status"></p>';
+  const lifecycleRecoveryLine = '<div class="muted">status ' + escapeHtml(lifecycleRecovery.status ?? 'unknown') + ' - phases ' + escapeHtml(lifecycleRecovery.phase_count ?? 0) + ' - actions ' + escapeHtml((lifecycleRecovery.recommended_actions ?? []).join(', ') || 'none') + '</div>' + lifecycleRecoveryPhases + lifecycleRecoveryActions;
   const evolution = detail.evolution ?? {};
   const evolutionLine = '<div class="muted">Candidates ' + escapeHtml((evolution.candidates ?? []).length) + ' - Reviewed ' + escapeHtml((evolution.reviewed ?? []).length) + ' - Promoted ' + escapeHtml((evolution.promoted ?? []).length) + ' - Drafts ' + escapeHtml((evolution.rule_drafts ?? []).length + (evolution.template_drafts ?? []).length + (evolution.policy_drafts ?? []).length) + '</div>';
   const auditFindings = (detail.audit_findings ?? []).map((finding) => {
@@ -3927,11 +3967,14 @@ document.getElementById('lifecycles').addEventListener('keydown', (event) => {
   }
 });
 document.getElementById('lifecycle-detail').addEventListener('click', (event) => {
+  const lifecycleRecover = event.target.closest('[data-lifecycle-recover]');
   const evidence = event.target.closest('[data-evidence-id]');
   const trace = event.target.closest('[data-trace-id]');
   const runEvent = event.target.closest('[data-event-hash]');
   const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
-  if (evidence) {
+  if (lifecycleRecover) {
+    recoverLifecycle(lifecycleRecover.dataset.lifecycleRecover, lifecycleRecover.dataset.execute === 'true');
+  } else if (evidence) {
     loadEvidenceDetail(evidence.dataset.runId, evidence.dataset.evidenceId);
   } else if (trace) {
     loadTraceDetail(trace.dataset.runId, trace.dataset.traceId);
@@ -3949,7 +3992,10 @@ document.getElementById('lifecycle-detail').addEventListener('keydown', (event) 
   const trace = event.target.closest('[data-trace-id]');
   const runEvent = event.target.closest('[data-event-hash]');
   const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
-  if (evidence) {
+  const lifecycleRecover = event.target.closest('[data-lifecycle-recover]');
+  if (lifecycleRecover) {
+    recoverLifecycle(lifecycleRecover.dataset.lifecycleRecover, lifecycleRecover.dataset.execute === 'true');
+  } else if (evidence) {
     loadEvidenceDetail(evidence.dataset.runId, evidence.dataset.evidenceId);
   } else if (trace) {
     loadTraceDetail(trace.dataset.runId, trace.dataset.traceId);

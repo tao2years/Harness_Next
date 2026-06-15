@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-lifecycle-recover-runtime-api.md`
+   Lifecycle Recover Runtime API，记录生命周期恢复从 phase 建议动作进入 Runtime API、CLI、Workbench 和恢复事实目录的实现。
 2. `docs/design/cloud-user-config-fields.md`
    云端用户配置项清单，面向产品/API 对接梳理用户需要填写的字段、系统生成对象和字段进入运行链路的位置。
 2. `docs/design/cloud-config-contract.md`

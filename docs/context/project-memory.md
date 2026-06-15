@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Lifecycle Recover Runtime API
+
+更新时间：2026-06-15
+
+Lifecycle Recovery 已经从 phase 级观察推进为可规划、可执行、可追踪的 Runtime API。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
+```
+
+当前事实：
+- `recoverLifecycleRun()` 会读取 lifecycle 记录并分析对应 run 的恢复状态。
+- CLI 已有 `lifecycle recover`，支持 `--lifecycle-id`、`--execute`、`--no-retry-stale` 和 `--actor`。
+- Workbench 已有 `POST /api/lifecycle/recover`。
+- Workbench Lifecycle Detail 已有 `规划恢复` 和 `执行恢复` 操作。
+- 恢复记录写入 `.harness/lifecycle/{lifecycle_id}/recovery/{recovery_id}.json` 与 `latest.json`。
+- `lifecycle.json` 会写入 `latest_recovery`。
+- Lifecycle event ledger 会写入 `lifecycle.recovery_started`、`lifecycle.recovery_action_completed` 和 `lifecycle.recovery_completed`。
+- 恢复动作已覆盖 Auto Driver stale failure retry、scheduler tick、run recovery plan 执行和 pending approval resume。
+
+当前仍待深化：
+- scheduler tick 需要托管为后台进程或云端定时任务。
+- Workbench 需要把 stage execution / Auto Driver approval signal 自动带入 Approval Decision 表单。
+- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+
 ## 最新记忆：Lifecycle Recovery Phase View
 
 更新时间：2026-06-15
@@ -22,7 +48,7 @@ docs/trace/2026-06-15-lifecycle-recovery-view.md
 - Workbench Lifecycle Detail 已展示 `Lifecycle Recovery` 小节。
 
 当前仍待深化：
-- 需要 Lifecycle resume / recover Runtime API 消费 `recommended_actions`。
+- Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
 - 需要把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
 - Workbench 可以增加 phase drilldown。
 
@@ -332,7 +358,7 @@ Auto Driver：
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
 4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
-5. Lifecycle resume / recover Runtime API。
+5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：云端 InstanceConfig 草稿进入 Instance Wizard
@@ -369,7 +395,7 @@ docs/trace/2026-06-15-cloud-instance-config-to-instance.md
 2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。
-5. Lifecycle resume / recover Runtime API。
+5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：云端 HarnessSpec 草稿进入 Runtime 主链路
@@ -402,7 +428,7 @@ docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md
 2. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。
-5. Lifecycle resume / recover Runtime API。
+5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：Workbench 云端配置契约中心
@@ -449,7 +475,7 @@ POST /api/cloud-config/save
 2. 用配置中心 InstanceConfig 驱动 Instance Wizard。
 3. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 4. Stage executor resume / recover。
-5. Lifecycle resume / recover Runtime API。
+5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：云端配置 JSON Schema
@@ -482,7 +508,7 @@ test/cloud-config-schema.test.mjs
 
 1. Workbench 配置面已在后续增量接入云端配置 schema。
 2. Stage executor resume / recover。
-3. Lifecycle resume / recover Runtime API。
+3. Lifecycle recover Runtime API 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：云端用户配置契约
@@ -508,7 +534,7 @@ docs/design/cloud-config-contract.md
 1. 云端配置 JSON Schema 已在后续增量落地。
 2. 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
 3. Stage executor resume / recover。
-4. Lifecycle resume / recover Runtime API。
+4. Lifecycle recover Runtime API 已在后续增量落地。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
 ## 最新记忆：Stage Executor 内部 Hook Gateway Slots
@@ -535,7 +561,7 @@ docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md
 当前最高优先级：
 
 1. Stage executor resume / recover。
-2. Lifecycle resume / recover Runtime API。
+2. Lifecycle recover Runtime API 已在后续增量落地。
 3. Hook Gateway blocked 对 CodeAgentCLI host 的同步阻断回传协议深化。
 4. Hook Gateway 与 trace provider / Governance Audit Report 的正式关联。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
@@ -560,7 +586,7 @@ Hook Gateway 首层 Runtime 入口已经落地：
 当前最高优先级：
 1. Stage executor 内部 slots 已接入，继续深化 host 同步阻断回传。
 2. Stage executor resume / recover。
-3. Lifecycle resume / recover Runtime API。
+3. Lifecycle recover Runtime API 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
 
 ## 最新记忆：Runtime Stage Executor
@@ -583,7 +609,7 @@ Runtime Stage Executor 已经落地：
 当前最高优先级：
 1. Hook Gateway 内部 stage / capability slots 已在后续增量落地。
 2. Stage executor resume / recover。
-3. Lifecycle resume / recover Runtime API。
+3. Lifecycle recover Runtime API 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
 
 ## 最新记忆：Lifecycle Detail 与完整需求审计
@@ -608,7 +634,7 @@ docs/review/2026-06-15-full-requirements-current-audit.md
 当前最高优先级：
 
 1. Stage executor resume / recover。
-2. Lifecycle resume / recover Runtime API。
+2. Lifecycle recover Runtime API 已在后续增量落地。
 3. Template evolution versioning。
 4. Hook Gateway trace / report 深化。
 5. 外部项目真实 `codeagentcli --plugin-dir` dogfood。
@@ -634,7 +660,7 @@ Lifecycle Orchestrator 已经成为成品系统主链路的一等入口：
 当前仍待深化：
 
 - Lifecycle detail drilldown。
-- Lifecycle resume / recover Runtime API。
+- Lifecycle recover Runtime API 已在后续增量落地。
 - Lifecycle 与 Evidence / Recovery / Trace / Evolution 的汇总视图。
 - 外部项目真实 dogfood。
 

@@ -1,5 +1,30 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Lifecycle Recover Runtime API
+
+更新时间：2026-06-15
+
+本轮关闭 Lifecycle Recovery 只能观察、不能执行的问题：`recoverLifecycleRun()` 已经可以把生命周期详情中的建议动作转为恢复计划或恢复执行，并把恢复结果写回 lifecycle recovery 目录与 event ledger。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
+```
+
+已关闭：
+- Runtime API 新增 `recoverLifecycleRun()`。
+- CLI 新增 `lifecycle recover`。
+- Workbench 新增 `POST /api/lifecycle/recover`。
+- Workbench Lifecycle Detail 新增 `规划恢复` 和 `执行恢复`。
+- 恢复记录写入 `.harness/lifecycle/{lifecycle_id}/recovery/`。
+- `lifecycle.json` 写入 `latest_recovery`。
+- Lifecycle event ledger 记录恢复事实。
+
+仍需深化：
+- scheduler tick 需要从手动触发升级为后台进程或云端定时任务。
+- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Approval Decision 表单需要自动消费 stage execution / Auto Driver approval signal。
+
 ## 最新更新：Workbench 云端配置治理面板
 
 本轮关闭 Cloud Config 治理结果只存在于报告、缺少工作台可见面的缺口：Workbench Governance Audit 面板现在可以展示 Cloud Config coverage 和 `cloud_config.*` finding。
@@ -1509,6 +1534,6 @@ docs/trace/2026-06-15-lifecycle-recovery-view.md
 - Workbench `Lifecycle Recovery` 渲染入口。
 
 剩余缺口更新：
-- Lifecycle resume / recover Runtime API 仍需深化。
+- Lifecycle recover Runtime API 已落地，仍需深化后台托管、审批联动和治理审计。
 - Governance Audit coverage 仍需纳入 Lifecycle Recovery phase。
 - Workbench phase drilldown 仍可继续增强。
