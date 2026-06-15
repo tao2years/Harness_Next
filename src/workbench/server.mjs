@@ -3511,8 +3511,30 @@ function renderRuns(runs, scheduler, taskScheduler) {
       : '';
     const blockedReason = run.blocked_reason ? '<span class="muted">阻塞：' + escapeHtml(run.blocked_reason) + '</span>' : '';
     const actionStrip = '<span class="run-actions-inline"><button class="secondary-button compact-button" type="button" data-run-action="validate" data-run-id="' + escapeHtml(run.run_id) + '">校验</button><button class="secondary-button compact-button" type="button" data-run-action="recover" data-run-id="' + escapeHtml(run.run_id) + '">恢复计划</button><button class="secondary-button compact-button" type="button" data-run-action="recover-execute" data-run-id="' + escapeHtml(run.run_id) + '">执行恢复</button></span>';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span>' + blockedReason + actionStrip + '</div>';
+    const missingEvidence = renderRunMissingEvidence(run);
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span>' + blockedReason + actionStrip + missingEvidence + '</div>';
   }).join('');
+}
+
+function renderRunMissingEvidence(run) {
+  const missing = run.validation?.missing_required_evidence ?? [];
+  if (missing.length === 0) {
+    return '';
+  }
+  const buttons = missing.map((failure) => {
+    const required = failure.required ?? {};
+    const kind = required.kind ?? '';
+    const subject = required.subject ?? '';
+    const status = required.status ?? '';
+    const gate = failure.gate_id ?? '';
+    const label = kind === 'command_result'
+      ? '补命令 Evidence'
+      : (kind === 'file_artifact'
+        ? '补文件 Evidence'
+        : (kind === 'adapter_result' ? '补 Adapter Evidence' : '补 Evidence'));
+    return '<button class="secondary-button compact-button" type="button" data-prefill-evidence="true" data-run-id="' + escapeHtml(run.run_id) + '" data-evidence-kind="' + escapeHtml(kind) + '" data-evidence-subject="' + escapeHtml(subject) + '" data-evidence-status="' + escapeHtml(status) + '" data-gate-id="' + escapeHtml(gate) + '">' + escapeHtml(label) + '</button>';
+  }).join('');
+  return '<span class="run-actions-inline">' + buttons + '</span>';
 }
 
 function renderStageGraphs(runs) {
@@ -3673,6 +3695,41 @@ async function runInlineAction(runId, action) {
   status.textContent = runId + ' · ' + action + ' · ' + (result.status || result.plan?.recovery_id || result.recovery_id || 'ok');
   document.querySelector('#run-actions-form [name="run_id"]').value = runId;
   await load();
+}
+
+function prefillEvidenceFromRun(target) {
+  const runId = target.dataset.runId || 'latest';
+  const kind = target.dataset.evidenceKind || '';
+  const subject = target.dataset.evidenceSubject || '';
+  const requiredStatus = target.dataset.evidenceStatus || 'success';
+  document.querySelector('#run-actions-form [name="run_id"]').value = runId;
+  if (kind === 'command_result') {
+    const form = document.getElementById('evidence-form');
+    form.elements.run_id.value = runId;
+    form.elements.subject.value = subject;
+    form.elements.exit_code.value = requiredStatus === 'fail' ? '1' : '0';
+    form.elements.stdout.value = subject ? subject + ' completed' : '';
+    form.elements.stderr.value = '';
+    document.getElementById('evidence-status').textContent = '已预填命令 Evidence，确认事实后提交';
+    return;
+  }
+  if (kind === 'file_artifact') {
+    const form = document.getElementById('file-evidence-form');
+    form.elements.run_id.value = runId;
+    form.elements.subject.value = subject;
+    form.elements.artifact_path.value = subject;
+    document.getElementById('file-evidence-status').textContent = '已预填文件 Evidence，确认路径后提交';
+    return;
+  }
+  if (kind === 'adapter_result') {
+    const form = document.getElementById('adapter-invoke-form');
+    form.elements.run_id.value = runId;
+    form.elements.subject.value = subject;
+    form.elements.status.value = requiredStatus || 'success';
+    document.getElementById('adapter-invoke-status').textContent = '已预填 Adapter Evidence，确认 adapter/operation 后提交';
+    return;
+  }
+  document.getElementById('run-action-status').textContent = '暂不支持预填 evidence kind: ' + kind;
 }
 
 async function loadEventDetail(runId, eventHash) {
@@ -4062,6 +4119,11 @@ document.getElementById('context-detail').addEventListener('keydown', (event) =>
   }
 });
 document.getElementById('runs').addEventListener('click', async (event) => {
+  const prefill = event.target.closest('[data-prefill-evidence]');
+  if (prefill) {
+    prefillEvidenceFromRun(prefill);
+    return;
+  }
   const action = event.target.closest('[data-run-action]');
   if (action) {
     await runInlineAction(action.dataset.runId, action.dataset.runAction);
@@ -4069,6 +4131,11 @@ document.getElementById('runs').addEventListener('click', async (event) => {
 });
 document.getElementById('runs').addEventListener('keydown', async (event) => {
   if (event.key !== 'Enter') {
+    return;
+  }
+  const prefill = event.target.closest('[data-prefill-evidence]');
+  if (prefill) {
+    prefillEvidenceFromRun(prefill);
     return;
   }
   const action = event.target.closest('[data-run-action]');

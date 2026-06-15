@@ -363,6 +363,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /data-run-action="validate"/);
     assert.match(appScript, /data-run-action="recover"/);
     assert.match(appScript, /runInlineAction/);
+    assert.match(appScript, /data-prefill-evidence/);
+    assert.match(appScript, /prefillEvidenceFromRun/);
     assert.match(app, /Resume Stage/);
     assert.match(app, /Resume Auto Driver/);
     assert.match(app, /Queue Auto Driver/);

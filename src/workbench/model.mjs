@@ -2049,6 +2049,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const taskRuntime = await readRunTaskRuntime(runDir);
     const taskGraph = await summarizeTaskGraph(packageLock, runDir, state?.current_stage ?? null, taskRuntime);
     const approvals = await readRunApprovals(runDir, state, autoDriver);
+    const validation = await readRunValidationReport(runDir);
     runs.push({
       run_id: runId,
       request: run?.request ?? null,
@@ -2072,11 +2073,35 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       auto_driver: autoDriver,
       task_runtime: taskRuntime,
       task_graph: taskGraph,
+      validation,
       approvals,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function readRunValidationReport(runDir) {
+  const report = await readJsonFile(join(runDir, 'reports', 'validation.json'), null);
+  if (!report) {
+    return null;
+  }
+  const failures = (report.failures ?? []).map((failure) => ({
+    gate_id: failure.gate_id ?? null,
+    reason: failure.reason ?? null,
+    required: failure.required ?? null
+  }));
+  return {
+    status: report.status ?? null,
+    event_chain: report.event_chain ?? null,
+    gates: report.gates ?? null,
+    projection: report.projection ?? null,
+    failure_count: failures.length,
+    failures,
+    missing_required_evidence: failures.filter((failure) =>
+      failure.reason === 'missing_required_evidence' && failure.required
+    )
+  };
 }
 
 async function readRunApprovals(runDir, state = null, autoDriver = null) {

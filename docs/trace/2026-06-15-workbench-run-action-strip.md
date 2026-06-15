@@ -13,6 +13,7 @@ Run row
 -> validate
 -> recover plan
 -> execute recovery
+-> prefill missing evidence
 -> refresh snapshot
 ```
 
@@ -21,6 +22,7 @@ Run row
 文件：
 
 ```text
+src/workbench/model.mjs
 src/workbench/server.mjs
 test/workbench.test.mjs
 ```
@@ -34,17 +36,20 @@ test/workbench.test.mjs
   - `POST /api/runs/recover`
 - 操作成功后自动刷新 Workbench snapshot。
 - 操作时同步把 Run ID 写回全局 Run 操作表单，便于继续手工处理。
+- Workbench snapshot 读取 `runs/{run_id}/reports/validation.json`，把 `missing_required_evidence` 暴露到 Run 摘要。
+- Run 行内根据缺失 evidence 生成补证据按钮：
+  - `command_result` 预填命令 Evidence 表单。
+  - `file_artifact` 预填文件 Evidence 表单。
+  - `adapter_result` 预填 Adapter 调用表单。
+- 预填只搬运 validation report 中的要求，不自动提交 evidence，避免伪造事实。
 
 ## 当前边界
 
 - 本轮只串联现有 API，没有新增 Runtime 语义。
-- 还未做补证据表单的自动填充。
 - 还未把按钮直接跳到对应 Evidence / Trace / Event 详情节点。
 - 本轮未跑测试，按当前项目节奏留到大阶段收口统一验证。
 
 ## 下一步
 
-- 从 validation failures 自动生成“补 evidence”表单预填。
 - 在 recovery plan 区域直接链接相关 evidence / trace / event。
 - 把 action strip 的结果纳入成品级 dogfood Workbench 演示报告。
-
