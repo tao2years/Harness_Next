@@ -4,7 +4,7 @@
 
 ## 最新审计增量：云端 RunRequest 草稿启动 Run
 
-配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路、写入 Runtime run facts，并驱动 Stage Executor：
+配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路、写入 Runtime run facts，驱动 Stage Executor，并在 automatic 模式下触发 Runtime 自动执行：
 
 ```text
 docs/trace/2026-06-15-cloud-run-request-to-run.md
@@ -22,14 +22,17 @@ docs/trace/2026-06-15-cloud-run-request-to-run.md
 - `executeCurrentStage()` 默认读取 `RunRequest.inputs`。
 - `executeCurrentStage()` 默认读取 `RunRequest.execution.auto_advance`。
 - Stage execution record 写入 `input_source`。
+- Runtime 新增 `executeRunAutoDriver()`。
+- Workbench Run start 会为 automatic + auto_advance 的 RunRequest 触发 Auto Driver。
+- Auto Driver 写入 `run.auto_driver.started` / `run.auto_driver.completed`。
 - Workbench “启动 Run”表单可使用 RunRequest 草稿启动。
 - 测试覆盖 cloud `RunRequest` 到 Runtime Run。
 
-因此，云端配置缺口已从“RunRequest 已进入事实链但还不能驱动 Stage Executor”缩小为：
+因此，云端配置缺口已从“RunRequest 已驱动 Stage Executor 但 automatic 模式还不能无人触发执行”缩小为：
 
-- 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 将 schema validation finding 纳入发布前治理审查。
+- Auto Driver 长任务后台队列、租约和暂停恢复。
 
 ## 最新审计增量：云端 InstanceConfig 草稿进入 Instance Wizard
 

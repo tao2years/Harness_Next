@@ -4,7 +4,7 @@
 
 更新时间：2026-06-15
 
-本轮关闭配置中心 `RunRequest` 不能启动 Runtime Run、运行输入没有事实化、且不能驱动 Stage Executor 默认输入的问题：保存的 cloud `RunRequest` 草稿现在可以进入 `/api/runs/start`，并通过 `instance_ref` 加载 InstanceLock，同时把 `spec_ref`、`inputs`、`execution`、`trace` 写入 Runtime run facts，并为 Stage Executor 提供默认输入与自动推进策略。
+本轮关闭配置中心 `RunRequest` 不能启动 Runtime Run、运行输入没有事实化、不能驱动 Stage Executor 默认输入、automatic 模式不能无人触发执行的问题：保存的 cloud `RunRequest` 草稿现在可以进入 `/api/runs/start`，并通过 `instance_ref` 加载 InstanceLock，同时把 `spec_ref`、`inputs`、`execution`、`trace` 写入 Runtime run facts，为 Stage Executor 提供默认输入与自动推进策略，并在 automatic 模式下触发 Auto Driver。
 
 已完成：
 
@@ -17,14 +17,17 @@
 - `executeCurrentStage()` 默认读取 `RunRequest.inputs`。
 - `executeCurrentStage()` 默认读取 `RunRequest.execution.auto_advance`。
 - Stage execution record 写入 `input_source`。
+- Runtime 新增 `executeRunAutoDriver()`。
+- Workbench Run start 会为 automatic + auto_advance 的 RunRequest 触发 Auto Driver。
+- Auto Driver 写入 `run.auto_driver.started` / `run.auto_driver.completed`。
 - Workbench “启动 Run”表单可使用 RunRequest 草稿。
 - Workbench 测试覆盖 cloud `RunRequest` 启动 Run。
 
 剩余缺口更新：
 
-- 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
+- Auto Driver 长任务后台队列、租约和暂停恢复。
 
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 

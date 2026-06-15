@@ -4,7 +4,7 @@
 
 更新时间：2026-06-15
 
-配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路、写入 Runtime run facts，并驱动 Stage Executor：
+配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路、写入 Runtime run facts，驱动 Stage Executor，并在 automatic 模式下触发 Runtime 自动执行：
 
 ```text
 docs/trace/2026-06-15-cloud-run-request-to-run.md
@@ -45,12 +45,19 @@ Stage Executor 行为：
 - 未显式传入 `autoAdvance` 时，使用 `RunRequest.execution.auto_advance`。
 - Stage execution record 写入 `input_source`。
 
+Auto Driver：
+
+- Runtime 导出 `executeRunAutoDriver()`。
+- `execution.mode: automatic` 且 `auto_advance: true` 时，Workbench Run start 会触发自动执行。
+- Auto Driver 写入 `run.auto_driver.started` / `run.auto_driver.completed`。
+- Auto Driver 记录写入 `.harness/runs/{run_id}/executions/auto/{driver_id}.json`。
+
 当前最高优先级：
 
-1. 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
-2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
-3. 将 schema validation finding 纳入发布前治理审查。
-4. Stage executor resume / recover。
+1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+2. 将 schema validation finding 纳入发布前治理审查。
+3. Stage executor resume / recover。
+4. Auto Driver 长任务后台队列、租约和暂停恢复。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

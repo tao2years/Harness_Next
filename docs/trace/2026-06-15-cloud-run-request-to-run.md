@@ -4,12 +4,12 @@
 
 ## 目标
 
-让 Workbench 配置中心保存的 `RunRequest` 草稿进入运行启动链路，直接创建 Runtime Run，把单次运行输入写入 Runtime facts，并驱动 Stage Executor 的默认输入与自动推进策略。
+让 Workbench 配置中心保存的 `RunRequest` 草稿进入运行启动链路，直接创建 Runtime Run，把单次运行输入写入 Runtime facts，驱动 Stage Executor 的默认输入与自动推进策略，并在 automatic 模式下触发 Runtime 自动执行。
 
 目标链路：
 
 ```text
-RunRequest -> InstanceLock -> Run -> RunRequest Facts -> Stage Executor
+RunRequest -> InstanceLock -> Run -> RunRequest Facts -> Stage Executor -> Auto Driver
 ```
 
 ## 实现范围
@@ -89,6 +89,44 @@ input_source.run_request_input_keys
 input_source.explicit_input_keys
 ```
 
+## 自动执行 Driver
+
+Runtime 新增：
+
+```text
+executeRunAutoDriver()
+```
+
+当 `RunRequest.execution` 满足以下条件时，Workbench 的 Run start API 会在创建 Run 后触发自动执行：
+
+```json
+{
+  "mode": "automatic",
+  "auto_advance": true
+}
+```
+
+Auto Driver 会循环调用 `executeCurrentStage()`，直到：
+
+- Run completed。
+- Run blocked。
+- Run approval_required。
+- Run validated 但没有继续推进。
+- 达到 stage 数量上限。
+
+运行目录新增：
+
+```text
+.harness/runs/{run_id}/executions/auto/{driver_id}.json
+```
+
+运行事件新增：
+
+```text
+run.auto_driver.started
+run.auto_driver.completed
+```
+
 ## Workbench 接入
 
 “启动 Run”表单新增：
@@ -101,7 +139,7 @@ input_source.explicit_input_keys
 
 ## 边界
 
-RunRequest 已作为运行事实保存，并能驱动 Stage Executor 默认输入和自动推进策略。后续如果要做到“Run 启动后无人触发自动执行”，需要再补 Runtime background scheduler / lifecycle driver。
+RunRequest 已作为运行事实保存，并能驱动 Stage Executor 默认输入、自动推进策略和 automatic 模式下的 Runtime 自动执行。后续如果要支持长任务后台队列、租约和暂停恢复，需要在 Auto Driver 之上补异步 scheduler。
 
 ## 验证
 
@@ -122,6 +160,8 @@ test/workbench.test.mjs
 - Workbench snapshot 展示 `run_request` 摘要。
 - `executeCurrentStage()` 可使用 `RunRequest.inputs` 执行 capability。
 - `executeCurrentStage()` 可使用 `RunRequest.execution.auto_advance` 控制是否推进。
+- `executeRunAutoDriver()` 可按 automatic RunRequest 连续执行 stage。
+- Workbench Run start 可触发 automatic RunRequest 自动执行。
 - Workbench snapshot 展示启动后的 Run。
 
 已通过：
@@ -134,13 +174,15 @@ node --check test/kernel.test.mjs
 node --check test/workbench.test.mjs
 node --test test/kernel.test.mjs --test-name-pattern "startRun"
 node --test test/kernel.test.mjs --test-name-pattern "executeCurrentStage|RunRequest inputs"
+node --test test/kernel.test.mjs --test-name-pattern "executeRunAutoDriver|executeCurrentStage uses RunRequest"
 node --test test/workbench.test.mjs --test-name-pattern "cloud RunRequest|app shell"
 node --test test/workbench.test.mjs --test-name-pattern "cloud RunRequest|execute stage uses saved cloud|app shell"
+node --test test/workbench.test.mjs --test-name-pattern "auto-drives automatic|execute stage uses saved cloud|cloud RunRequest|app shell"
 ```
 
 ## 下一步
 
-1. 补 Runtime background scheduler / lifecycle driver，让自动模式可以从 RunRequest 直接无人触发执行。
-2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
-3. 将 schema validation finding 纳入发布前治理审查。
-4. Stage executor resume / recover。
+1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+2. 将 schema validation finding 纳入发布前治理审查。
+3. Stage executor resume / recover。
+4. Auto Driver 长任务后台队列、租约和暂停恢复。

@@ -4365,6 +4365,118 @@ export async function executeCurrentStage({
   return executionRecord;
 }
 
+export async function executeRunAutoDriver({
+  root,
+  runId = 'latest',
+  actor = 'runtime',
+  maxStages = null
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const runRequestFacts = await readJsonFile(join(runDir, 'run.request.json'), null);
+  const executionMode = runRequestFacts?.execution?.mode ?? 'manual';
+  const autoAdvance = runRequestFacts?.execution?.auto_advance === true;
+  const startedAt = new Date().toISOString();
+  const driverId = `auto-driver-${sha256Hex({
+    run_id: resolvedRunId,
+    run_request_hash: runRequestFacts?.run_request_hash ?? null,
+    started_at: startedAt
+  }).slice(0, 16)}`;
+  const stageLimit = Number.isInteger(maxStages) && maxStages > 0
+    ? maxStages
+    : Math.max(1, (packageLock.runtime_plan?.stages ?? []).length + 1);
+
+  if (executionMode !== 'automatic' || !autoAdvance) {
+    return {
+      schema_version: 1,
+      driver_id: driverId,
+      run_id: resolvedRunId,
+      status: 'skipped',
+      reason: 'run_request_not_automatic',
+      execution_mode: executionMode,
+      auto_advance: autoAdvance,
+      executions: []
+    };
+  }
+
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.started',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'running',
+      driver_id: driverId,
+      run_request_hash: runRequestFacts?.run_request_hash ?? null,
+      stage_limit: stageLimit
+    }
+  });
+
+  const executions = [];
+  let finalState = await statusRun({ root, runId: resolvedRunId });
+  for (let attempt = 0; attempt < stageLimit; attempt += 1) {
+    if (!finalState.current_stage || ['completed', 'blocked', 'approval_required'].includes(finalState.status)) {
+      break;
+    }
+    const stageBefore = finalState.current_stage;
+    const execution = await executeCurrentStage({
+      root,
+      runId: resolvedRunId,
+      actor,
+      autoAdvance: null
+    });
+    finalState = await statusRun({ root, runId: resolvedRunId });
+    executions.push({
+      execution_id: execution.execution_id,
+      stage_id: execution.stage_id,
+      status: execution.status,
+      validation_status: execution.validation?.status ?? null,
+      advance_status: execution.advance?.status ?? null,
+      from_stage: stageBefore,
+      to_stage: finalState.current_stage ?? null
+    });
+    if (['completed', 'blocked', 'approval_required', 'validated'].includes(finalState.status)) {
+      break;
+    }
+    if (finalState.current_stage === stageBefore && execution.status !== 'advanced') {
+      break;
+    }
+  }
+
+  const completedAt = new Date().toISOString();
+  const record = {
+    schema_version: 1,
+    driver_id: driverId,
+    run_id: resolvedRunId,
+    status: finalState.status,
+    current_stage: finalState.current_stage ?? null,
+    run_request_hash: runRequestFacts?.run_request_hash ?? null,
+    execution_mode: executionMode,
+    auto_advance: autoAdvance,
+    stage_limit: stageLimit,
+    started_at: startedAt,
+    completed_at: completedAt,
+    executions
+  };
+  const recordPath = join(runDir, 'executions', 'auto', `${driverId}.json`);
+  await writeJsonFile(recordPath, record);
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.completed',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: record.status,
+      driver_id: driverId,
+      execution_count: executions.length,
+      current_stage: record.current_stage,
+      record_path: recordPath
+    }
+  });
+  await writeState(runDir);
+  return { ...record, record_path: recordPath };
+}
+
 async function recordRuntimeHookGatewayEvent({
   root,
   runId,

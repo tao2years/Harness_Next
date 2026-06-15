@@ -24,6 +24,7 @@ import {
   validateRunById,
   recoverRun,
   executeCurrentStage,
+  executeRunAutoDriver,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
@@ -1340,6 +1341,107 @@ test('executeCurrentStage uses RunRequest inputs and auto advance defaults', asy
   assert.equal(execution.inputs['ci.run_check'].check, 'unit');
   assert.equal(state.status, 'validated');
   assert.equal(state.current_stage, 'implementation');
+});
+
+test('executeRunAutoDriver runs automatic RunRequest stages until completion', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'auto-driver-flow',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          title: 'Implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        },
+        {
+          stage_id: 'verification',
+          title: 'Verification',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      transitions: [
+        { from: 'implementation', to: 'verification', condition: 'validation.pass' }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'auto driver validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-auto-driver',
+    request: 'auto driver validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'auto driver validation',
+      spec_ref: { package_id: 'auto-driver-flow', version: '1.0.0' },
+      instance_ref: instance.instanceId,
+      inputs: {
+        'ci.run_check': {
+          check: 'unit',
+          command: process.execPath,
+          args: ['-e', 'console.log("auto-driver-ok")']
+        }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const driver = await executeRunAutoDriver({ root, runId: 'run-auto-driver' });
+  const state = await statusRun({ root, runId: 'run-auto-driver' });
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-auto-driver', 'events.jsonl'));
+
+  assert.equal(driver.status, 'completed');
+  assert.equal(driver.executions.length, 2);
+  assert.equal(driver.executions[0].stage_id, 'implementation');
+  assert.equal(driver.executions[1].stage_id, 'verification');
+  assert.equal(existsSync(driver.record_path), true);
+  assert.equal(state.status, 'completed');
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.started'), true);
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.completed'), true);
 });
 
 test('executeCurrentStage blocks before capability execution when Hook Gateway policy denies the capability slot', async () => {

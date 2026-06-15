@@ -20,6 +20,7 @@ import {
   createInstanceWizard,
   distillContext,
   executeCurrentStage,
+  executeRunAutoDriver,
   executeRecovery,
   extractEvolutionCandidates,
   extractGovernanceEvolutionCandidates,
@@ -387,7 +388,10 @@ export function createWorkbenchServer({ root }) {
           instanceLockPath: join(root, '.harness', 'instances', instanceId, 'instance.lock.json'),
           runRequest
         });
-        sendJson(response, 201, run);
+        const autoDriver = runRequest?.execution?.mode === 'automatic' && runRequest?.execution?.auto_advance === true
+          ? await executeRunAutoDriver({ root, runId: run.runId, actor: body.actor ?? 'workbench' })
+          : null;
+        sendJson(response, 201, { ...run, auto_driver: autoDriver });
         return;
       }
       if (url.pathname === '/api/runs/validate') {

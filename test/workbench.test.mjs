@@ -2548,6 +2548,133 @@ test('workbench execute stage uses saved cloud RunRequest inputs and execution d
   }
 });
 
+test('workbench run start auto-drives automatic cloud RunRequest stages', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-auto-driver-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        spec: {
+          package_id: 'cloud-auto-driver-flow',
+          version: '1.0.0',
+          entry_stage: 'implementation',
+          stages: [
+            {
+              stage_id: 'implementation',
+              title: 'Implementation',
+              gates: ['ci-check'],
+              capabilities: ['ci.run_check']
+            },
+            {
+              stage_id: 'verification',
+              title: 'Verification',
+              gates: ['ci-check'],
+              capabilities: ['ci.run_check']
+            }
+          ],
+          transitions: [
+            { from: 'implementation', to: 'verification', condition: 'validation.pass' }
+          ],
+          gates: [
+            {
+              gate_id: 'ci-check',
+              required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+            }
+          ],
+          capability_bindings: [
+            {
+              capability_id: 'ci.run_check',
+              adapter_id: 'ci',
+              operation: 'run_check',
+              enforceability: 'observed'
+            }
+          ],
+          policy: {
+            rules: [
+              {
+                capability: 'stage.execute',
+                resource_scope: 'repo',
+                effect: 'allow_observed',
+                enforceability: 'observed'
+              },
+              {
+                capability: 'ci.run_check',
+                resource_scope: 'repo',
+                effect: 'allow_observed',
+                enforceability: 'observed'
+              }
+            ]
+          }
+        }
+      })
+    });
+    const published = await publishResponse.json();
+    const wizardResponse = await fetch(`http://127.0.0.1:${port}/api/instances/wizard`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        package_lock_path: published.package_lock_path,
+        request: 'cloud automatic instance'
+      })
+    });
+    const wizard = await wizardResponse.json();
+    const center = await (await fetch(`http://127.0.0.1:${port}/api/cloud-config`)).json();
+    const baseRunRequest = center.entries.find((entry) => entry.config_type === 'run_request').config;
+    await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'run_request',
+        actor: 'workbench-test',
+        config: {
+          ...baseRunRequest,
+          request: '自动模式从 RunRequest 直接执行',
+          spec_ref: {
+            package_id: 'cloud-auto-driver-flow',
+            version: '1.0.0'
+          },
+          instance_ref: wizard.instanceId,
+          inputs: {
+            'ci.run_check': {
+              check: 'unit',
+              command: process.execPath,
+              args: ['-e', 'console.log("cloud-auto-driver-ok")']
+            }
+          },
+          execution: {
+            mode: 'automatic',
+            auto_advance: true
+          },
+          trace: { provider: 'ccrt', required: false }
+        }
+      })
+    });
+    const runResponse = await fetch(`http://127.0.0.1:${port}/api/runs/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-cloud-auto-driver',
+        run_request_source: 'cloud_config'
+      })
+    });
+    const run = await runResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(runResponse.status, 201);
+    assert.equal(run.auto_driver.status, 'completed');
+    assert.equal(run.auto_driver.executions.length, 2);
+    assert.equal(snapshot.runs[0].run_id, 'run-cloud-auto-driver');
+    assert.equal(snapshot.runs[0].status, 'completed');
+    assert.equal(snapshot.runs[0].run_request.execution.mode, 'automatic');
+  } finally {
+    await close(server);
+  }
+});
+
 test('workbench package publish failure does not drift the published package lock', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-publish-atomic-'));
   const server = createWorkbenchServer({ root });
