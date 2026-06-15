@@ -16,7 +16,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 - 卡片展示 Cloud Config finding。
 
 仍需深化：
-- Cloud Config Center 到 Governance finding 的点击跳转。
+- Cloud Config Center 到 Governance finding 的点击跳转已完成。
 - ProjectProfile 默认策略集已接入正式策略审查，剩余是配置中心展示解析来源。
 
 ## 最新更新：云端 ProjectProfile 默认值推导
@@ -37,7 +37,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 剩余缺口更新：
 
 - ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
-- schema validation finding 已进入 Governance Audit Report，剩余是配置中心到 finding 的点击跳转。
+- schema validation finding 已进入 Governance Audit Report，配置中心到 finding 的点击跳转已完成。
 - Workbench 配置中心需要展示默认值来源。
 
 ## 最新更新：云端配置校验进入治理审查
@@ -57,8 +57,8 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 剩余缺口更新：
 
-- Workbench Governance Audit 面板已经展示 Cloud Config coverage，剩余是配置中心到 finding 的点击跳转。
-- 配置中心 UI 需要关联对应 Governance finding。
+- Workbench Governance Audit 面板已经展示 Cloud Config coverage，配置中心到 finding 的点击跳转已完成。
+- 配置中心 UI 已关联对应 Governance finding。
 - ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 
 ## 最新更新：云端 RunRequest 草稿启动 Run
@@ -1362,5 +1362,23 @@ docs/trace/2026-06-15-project-profile-default-policy-sets.md
 - Workbench Cloud Config Governance 卡片展示默认策略集解析覆盖度。
 
 仍需深化：
-- Cloud Config Center 到 Governance finding 的点击跳转。
-- ProjectProfile 条目展示默认策略集解析来源。
+- Cloud Config Center 到 Governance finding 的点击跳转已完成。
+- ProjectProfile 条目已展示默认策略集 resolved / unresolved，解析来源仍需更细标签。
+# 最新更新：Cloud Config Center 与治理审计联动
+
+本轮关闭 Cloud Config Center 只能查看配置、不能跳转治理 finding 的缺口：ProjectProfile 条目现在展示默认策略集解析结果，并能从关联 `cloud_config.*` finding 跳到 Governance Audit Report Detail。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-cloud-config-governance-linkage.md
+```
+
+已关闭：
+- Workbench latest report 摘要带出 `cloud_configs.default_policy_sets`。
+- ProjectProfile 条目展示 resolved / unresolved policy set ids。
+- Cloud Config 条目展示关联 `cloud_config.*` finding。
+- Cloud Config Center 点击 finding 节点打开 Governance Audit Report Detail。
+
+仍需深化：
+- 默认策略集解析来源展示为更细的来源标签。
+- 配置中心可继续增强字段级 schema / governance 双重定位。

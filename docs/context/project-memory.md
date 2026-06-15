@@ -1,5 +1,27 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Cloud Config Center 与治理审计联动
+
+更新时间：2026-06-15
+
+Cloud Config Center 已经与 Governance Audit Report Detail 建立联动。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-cloud-config-governance-linkage.md
+```
+
+当前事实：
+- Workbench latest report 摘要带出 `cloud_configs.default_policy_sets`。
+- ProjectProfile 配置条目展示默认策略集总数、已解析数和未解析数。
+- ProjectProfile 配置条目展示 resolved / unresolved policy set ids。
+- Cloud Config 条目会展示对应 `cloud_config.*` finding。
+- 在 Cloud Config Center 点击 finding 节点会打开 Governance Audit Report Detail。
+
+当前仍待深化：
+- 默认策略集解析来源需要更细的来源标签。
+- Cloud Config Center 仍可继续增强为字段级 schema / governance 双重定位。
+
 ## 最新记忆：ProjectProfile 默认策略集治理审查
 
 更新时间：2026-06-15
@@ -21,8 +43,8 @@ docs/trace/2026-06-15-project-profile-default-policy-sets.md
 - Workbench `Cloud Config Governance` 卡片展示默认策略集解析覆盖度。
 
 当前仍待深化：
-- Cloud Config Center 到 Governance finding 的点击跳转。
-- ProjectProfile 条目展示默认策略集解析来源。
+- Cloud Config Center 到 Governance finding 的点击跳转已完成。
+- ProjectProfile 条目已展示默认策略集 resolved / unresolved，解析来源仍需更细标签。
 - 默认策略集解析结果与 Runtime policy decision 的更细粒度解释。
 
 ## 最新记忆：Workbench 云端配置治理面板
@@ -44,7 +66,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 - Workbench 测试已覆盖渲染入口、coverage 和 finding subject。
 
 当前仍待深化：
-- Cloud Config Center 到对应 Governance finding 的点击跳转。
+- Cloud Config Center 到对应 Governance finding 的点击跳转已完成。
 - ProjectProfile `default_policy_set_ids` 已进入正式策略集审查。
 - 外部项目 dogfood 中验证云端配置审计视图的真实可读性。
 
@@ -71,7 +93,7 @@ docs/trace/2026-06-15-cloud-config-governance-findings.md
 当前仍待深化：
 
 - Workbench Governance Audit 面板已经展示 Cloud Config coverage。
-- 配置中心 UI 跳转对应 Governance finding。
+- 配置中心 UI 跳转对应 Governance finding 已完成。
 - ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
 
 ## 最新记忆：云端 ProjectProfile 默认值推导

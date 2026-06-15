@@ -1300,6 +1300,11 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
       detail: finding.detail ?? null,
       refs: finding.refs ?? {}
     })),
+    cloud_configs: reportBody?.cloud_configs
+      ? {
+          default_policy_sets: reportBody.cloud_configs.default_policy_sets ?? null
+        }
+      : null,
     coverage: latest.coverage ?? {},
     latest_anchor: latest.latest_anchor ? summarizeGovernanceReportAnchor(latest.latest_anchor) : null
   };

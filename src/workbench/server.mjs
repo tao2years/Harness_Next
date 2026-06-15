@@ -2610,13 +2610,43 @@ function renderCloudConfigs(center) {
   target.innerHTML = entries.map((entry) => {
     const status = entry.validation?.ok ? 'valid' : 'invalid';
     const failures = (entry.validation?.failures ?? []).slice(0, 4).map((failure) => '<div class="muted">' + escapeHtml(failure) + '</div>').join('');
-    return '<article class="item-card detail-link" tabindex="0" data-cloud-config-type="' + escapeHtml(entry.config_type) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(entry.title) + '</div><div class="muted">' + escapeHtml(entry.schema_file) + '</div></div><span class="badge ' + className(status) + '">' + escapeHtml(status) + '</span></div><div class="muted">hash ' + escapeHtml(shortHash(entry.config_hash)) + ' · saved ' + escapeHtml(entry.draft_saved_at ?? 'default') + ' · actor ' + escapeHtml(entry.draft_actor ?? 'none') + '</div>' + failures + '</article>';
+    const governance = renderCloudConfigGovernanceSummary(entry);
+    return '<article class="item-card detail-link" tabindex="0" data-cloud-config-type="' + escapeHtml(entry.config_type) + '"><div class="item-head"><div><div class="item-title">' + escapeHtml(entry.title) + '</div><div class="muted">' + escapeHtml(entry.schema_file) + '</div></div><span class="badge ' + className(status) + '">' + escapeHtml(status) + '</span></div><div class="muted">hash ' + escapeHtml(shortHash(entry.config_hash)) + ' · saved ' + escapeHtml(entry.draft_saved_at ?? 'default') + ' · actor ' + escapeHtml(entry.draft_actor ?? 'none') + '</div>' + failures + governance + '</article>';
   }).join('');
   const log = center?.event_log;
   if (log) {
     target.insertAdjacentHTML('beforeend', '<article class="item-card"><div class="item-title">配置事件账本</div><div class="muted">status ' + escapeHtml(log.status) + ' · events ' + escapeHtml(log.event_count) + ' · latest ' + escapeHtml(shortHash(log.latest_event_hash)) + '</div></article>');
   }
   populateCloudConfigEditor();
+}
+
+function renderCloudConfigGovernanceSummary(entry) {
+  const report = state.snapshot?.governance?.audit?.latest_report;
+  if (!report) {
+    return '';
+  }
+  const findings = (report.findings ?? []).filter((finding) => {
+    const subject = String(finding.subject ?? '');
+    return finding.refs?.config_type === entry.config_type ||
+      subject === 'cloud_config.' + entry.config_type ||
+      subject.startsWith('cloud_config.' + entry.config_type + '.');
+  });
+  const findingItems = findings.slice(0, 4).map((finding) => {
+    const attrs = report.report_id && finding.finding_id
+      ? ' detail-link" tabindex="0" data-audit-report-id="' + escapeHtml(report.report_id) + '" data-audit-finding-id="' + escapeHtml(finding.finding_id)
+      : '';
+    return '<div class="stage-node' + attrs + '"><div class="item-head"><strong>' + escapeHtml(finding.reason ?? 'cloud_config_finding') + '</strong><span class="badge ' + className(finding.severity) + '">' + escapeHtml(finding.severity ?? 'unknown') + '</span></div><div class="muted">' + escapeHtml(finding.subject ?? '') + '</div><div class="muted">' + escapeHtml(finding.detail ?? '') + '</div></div>';
+  }).join('');
+  const policySets = entry.config_type === 'project_profile'
+    ? report.cloud_configs?.default_policy_sets
+    : null;
+  const policySetLine = policySets && (policySets.requested_count ?? 0) > 0
+    ? '<div class="muted">default policy sets ' + escapeHtml(policySets.requested_count ?? 0) + ' - resolved ' + escapeHtml(policySets.resolved_count ?? 0) + ' - unresolved ' + escapeHtml(policySets.unresolved_count ?? 0) + '</div><div class="muted">resolved ' + escapeHtml((policySets.resolved_policy_set_ids ?? []).join(', ') || 'none') + ' - unresolved ' + escapeHtml((policySets.unresolved_policy_set_ids ?? []).join(', ') || 'none') + '</div>'
+    : '';
+  if (!policySetLine && !findingItems) {
+    return '';
+  }
+  return '<div class="stage-list">' + policySetLine + (findingItems || '<div class="empty">No Cloud Config governance findings</div>') + '</div>';
 }
 
 function populateCloudConfigEditor(configType) {
@@ -3586,6 +3616,11 @@ function loadAuditReportDetailFromElement(item) {
 
 document.getElementById('refresh').addEventListener('click', load);
 document.getElementById('cloud-configs').addEventListener('click', (event) => {
+  const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
+  if (auditFinding) {
+    loadAuditReportDetailFromElement(auditFinding);
+    return;
+  }
   const item = event.target.closest('[data-cloud-config-type]');
   if (item) {
     populateCloudConfigEditor(item.dataset.cloudConfigType);
@@ -3593,6 +3628,11 @@ document.getElementById('cloud-configs').addEventListener('click', (event) => {
 });
 document.getElementById('cloud-configs').addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') {
+    return;
+  }
+  const auditFinding = event.target.closest('[data-audit-report-id][data-audit-finding-id]');
+  if (auditFinding) {
+    loadAuditReportDetailFromElement(auditFinding);
     return;
   }
   const item = event.target.closest('[data-cloud-config-type]');

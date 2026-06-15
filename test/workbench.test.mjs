@@ -213,9 +213,12 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/templates\/create/);
     assert.match(appScript, /api\/cloud-config\/save/);
     assert.match(appScript, /renderCloudConfigs/);
+    assert.match(appScript, /renderCloudConfigGovernanceSummary/);
     assert.match(appScript, /Cloud Config Governance/);
+    assert.match(appScript, /default_policy_sets/);
     assert.match(appScript, /cloud_config_invalid_count/);
     assert.match(appScript, /project_profile_default_policy_set_unresolved_count/);
+    assert.match(appScript, /data-audit-finding-id/);
     assert.match(appScript, /cloud_config_schema_invalid/);
     assert.match(appScript, /populateCloudConfigEditor/);
     assert.match(appScript, /spec_source/);
@@ -2270,6 +2273,55 @@ test('workbench server publishes a package from the saved cloud HarnessSpec draf
     assert.equal(published.package_id, 'cloud-config-publish');
     assert.equal(snapshot.packages[0].package_id, 'cloud-config-publish');
     assert.equal(snapshot.cloud_configs.event_log.event_count, 1);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench snapshot links ProjectProfile default policy set audit findings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-policy-set-finding-'));
+  const cloudConfigDir = join(root, '.harness', 'cloud-config');
+  await mkdir(cloudConfigDir, { recursive: true });
+  await writeFile(
+    join(cloudConfigDir, 'project-profile.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      config_type: 'project_profile',
+      config_hash: 'policy-profile',
+      saved_at: new Date().toISOString(),
+      actor: 'workbench-test',
+      config: {
+        project_id: 'policy-project',
+        name: 'Policy Project',
+        primary_repo: { provider: 'local', url: root },
+        default_runtime: {
+          adapter_id: 'codeagentcli',
+          command: 'codeagentcli',
+          plugin_dir: root
+        },
+        default_policy_set_ids: ['missing-policy']
+      }
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runCli(['audit', 'report', '--root', root, '--actor', 'workbench-test']);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const appScript = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+    const policySets = snapshot.governance.audit.latest_report.cloud_configs.default_policy_sets;
+
+    assert.equal(policySets.requested_count, 1);
+    assert.equal(policySets.unresolved_count, 1);
+    assert.deepEqual(policySets.unresolved_policy_set_ids, ['missing-policy']);
+    assert.equal(snapshot.governance.audit.latest_report.findings.some((finding) =>
+      finding.reason === 'project_profile_default_policy_set_unresolved' &&
+      finding.subject === 'cloud_config.project_profile.default_policy_set_ids'
+    ), true);
+    assert.match(appScript, /renderCloudConfigGovernanceSummary/);
+    assert.match(appScript, /default policy sets/);
   } finally {
     await close(server);
   }

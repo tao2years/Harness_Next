@@ -14,6 +14,8 @@
    云端配置校验进入治理审查，记录 schema validation 如何进入 Governance Audit Report 和发布前审查阻断。
 2. `docs/trace/2026-06-15-project-profile-default-policy-sets.md`
    ProjectProfile 默认策略集治理审查，记录 `default_policy_set_ids` 如何解析到正式治理事实并生成发布门禁 finding。
+2. `docs/trace/2026-06-15-cloud-config-governance-linkage.md`
+   Cloud Config Center 与治理审计联动，记录配置中心如何展示默认策略集解析结果并跳转 Governance finding。
 2. `docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md`
    Workbench 云端配置治理面板，记录 Cloud Config coverage 和 finding 如何进入 Governance Audit 可视化面。
 2. `docs/trace/2026-06-15-cloud-run-request-to-run.md`

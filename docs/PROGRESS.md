@@ -1,5 +1,42 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Cloud Config Center 与治理审计联动
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Cloud Config Center 与 Governance Audit Report Detail 接通。配置中心现在不仅展示云端配置草稿，也能展示 ProjectProfile 默认策略集解析结果，并在关联 `cloud_config.*` finding 时提供点击跳转。
+
+已完成：
+
+- Workbench snapshot 的 latest Governance Audit Report 摘要带出 `cloud_configs.default_policy_sets`。
+- Cloud Config Center 的 ProjectProfile 条目展示默认策略集总数、已解析数和未解析数。
+- ProjectProfile 条目展示 resolved / unresolved policy set ids。
+- Cloud Config 条目筛选并展示对应 `cloud_config.*` finding。
+- Cloud Config Center 点击 finding 节点会打开 Governance Audit Report Detail。
+- 测试覆盖 app shell 渲染入口、snapshot 中的 `default_policy_sets` 摘要和默认策略集 finding。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-config-governance-linkage.md
+```
+
+已通过验证：
+
+```text
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/workbench.test.mjs --test-name-pattern "app shell|ProjectProfile default policy set audit findings|contract publication governance review blocks failed audit state"
+```
+
+下一步优先级：
+1. 将默认策略集解析来源展示为更细的来源标签。
+2. Stage executor resume / recover。
+3. Auto Driver 长任务后台队列、租约和暂停恢复。
+4. Lifecycle resume / recover。
+5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：ProjectProfile 默认策略集治理审查
 
 更新时间：2026-06-15
@@ -33,8 +70,8 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|contract publ
 ```
 
 下一步优先级：
-1. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
-2. 将默认策略集解析结果展示到 Cloud Config Center 的 ProjectProfile 条目。
+1. Cloud Config Center 与 Governance Audit finding 已在后续增量建立点击跳转关系。
+2. 默认策略集解析结果已在后续增量展示到 Cloud Config Center 的 ProjectProfile 条目。
 3. Stage executor resume / recover。
 4. Auto Driver 长任务后台队列、租约和暂停恢复。
 5. Lifecycle resume / recover。
@@ -70,7 +107,7 @@ node --test test/workbench.test.mjs
 
 下一步优先级：
 1. ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
-2. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
+2. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 3. Stage executor resume / recover。
 4. Auto Driver 长任务后台队列、租约和暂停恢复。
 5. Lifecycle resume / recover。
@@ -111,7 +148,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 
 下一步优先级：
 
-1. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
+1. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 2. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 3. Stage executor resume / recover。
 4. Auto Driver 长任务后台队列、租约和暂停恢复。

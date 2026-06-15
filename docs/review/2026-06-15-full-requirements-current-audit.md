@@ -20,7 +20,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 剩余缺口：
 
-- Cloud Config Center 到对应 Governance finding 的点击跳转。
+- Cloud Config Center 到对应 Governance finding 的点击跳转已完成。
 - ProjectProfile 默认策略集已接入正式策略审查，剩余是配置中心展示解析来源。
 
 ## 最新审计增量：云端配置校验进入治理审查
@@ -42,8 +42,8 @@ docs/trace/2026-06-15-cloud-config-governance-findings.md
 
 因此，云端配置缺口已从“schema 能校验但治理审查不知道配置漂移”缩小为：
 
-- Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
-- 在配置中心 UI 中展示对应 Governance finding 的跳转。
+- Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
+- 配置中心 UI 已展示对应 Governance finding 的跳转。
 - ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 
 ## 最新审计增量：云端 ProjectProfile 默认值推导
@@ -428,5 +428,23 @@ docs/trace/2026-06-15-project-profile-default-policy-sets.md
 
 剩余缺口：
 
-- Cloud Config Center 到 Governance finding 的点击跳转。
-- ProjectProfile 条目展示默认策略集解析来源。
+- Cloud Config Center 到 Governance finding 的点击跳转已完成。
+- ProjectProfile 条目已展示默认策略集 resolved / unresolved，解析来源仍需更细标签。
+# 最新审计增量：Cloud Config Center 与治理审计联动
+
+Cloud Config Center 已经与 Governance Audit Report Detail 建立联动：
+
+```text
+docs/trace/2026-06-15-cloud-config-governance-linkage.md
+```
+
+已关闭的缺口：
+
+- ProjectProfile 条目展示默认策略集解析结果。
+- Cloud Config 条目展示关联 `cloud_config.*` finding。
+- Cloud Config Center 点击 finding 节点打开 Governance Audit Report Detail。
+
+剩余缺口：
+
+- 默认策略集解析来源展示为更细的来源标签。
+- 字段级 schema / governance 双重定位仍可继续增强。
