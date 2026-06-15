@@ -331,6 +331,7 @@ export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
     run: run ? summarizeAuditRunDetail(run) : null,
     run_events: runEvents.map(summarizeEvent),
     task_runtime: taskRuntime,
+    task_graph: run?.task_graph ?? null,
     evidence: runEvidence,
     traces: runTraces,
     context: runContext,
@@ -2046,6 +2047,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const runDir = join(harnessRoot, 'runs', runId);
     const autoDriver = await readRunAutoDriver(runDir);
     const taskRuntime = await readRunTaskRuntime(runDir);
+    const taskGraph = await summarizeTaskGraph(packageLock, runDir, state?.current_stage ?? null, taskRuntime);
     const approvals = await readRunApprovals(runDir, state, autoDriver);
     runs.push({
       run_id: runId,
@@ -2069,6 +2071,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       hook_gateway: hookGateway,
       auto_driver: autoDriver,
       task_runtime: taskRuntime,
+      task_graph: taskGraph,
       approvals,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
@@ -2497,6 +2500,145 @@ function summarizeStageGraph(packageLock, currentStage) {
     })),
     transitions: transitions.map(summarizeTransition)
   };
+}
+
+async function summarizeTaskGraph(packageLock, runDir, currentStage, taskRuntime = null) {
+  const runtimePlan = packageLock?.runtime_plan ?? {};
+  const stages = runtimePlan.stages ?? [];
+  const latestExecution = await readLatestStageExecution(runDir);
+  const taskRuntimeQueue = taskRuntime?.queue ?? [];
+  const taskRuntimeLeases = taskRuntime?.leases ?? [];
+  const completedTaskIds = new Set(
+    (latestExecution?.tasks ?? [])
+      .filter((task) => task.status === 'completed')
+      .map((task) => task.task_id)
+  );
+  const executionTasksById = new Map((latestExecution?.tasks ?? []).map((task) => [task.task_id, task]));
+  const queueByTaskId = new Map();
+  for (const job of taskRuntimeQueue) {
+    if (!job.task_id) {
+      continue;
+    }
+    if (!queueByTaskId.has(job.task_id)) {
+      queueByTaskId.set(job.task_id, []);
+    }
+    queueByTaskId.get(job.task_id).push(job);
+  }
+  const leasesByTaskId = new Map();
+  for (const lease of taskRuntimeLeases) {
+    if (!lease.task_id) {
+      continue;
+    }
+    if (!leasesByTaskId.has(lease.task_id)) {
+      leasesByTaskId.set(lease.task_id, []);
+    }
+    leasesByTaskId.get(lease.task_id).push(lease);
+  }
+  const stageSummaries = stages.map((stage) => {
+    const tasks = (stage.tasks ?? []).map((task) => {
+      const executionTask = executionTasksById.get(task.task_id) ?? null;
+      const jobs = queueByTaskId.get(task.task_id) ?? [];
+      const leases = leasesByTaskId.get(task.task_id) ?? [];
+      const unmetPreviousTasks = (task.previous_tasks ?? []).filter((taskId) => !completedTaskIds.has(taskId));
+      const status = taskReadinessStatus({ task, executionTask, jobs, leases, currentStage, stageId: stage.stage_id, unmetPreviousTasks });
+      return {
+        task_id: task.task_id,
+        title: task.title ?? task.task_id,
+        stage_id: stage.stage_id,
+        status,
+        previous_tasks: task.previous_tasks ?? [],
+        unmet_previous_tasks: unmetPreviousTasks,
+        capability_refs: task.capability_refs ?? [],
+        constraints: summarizeTaskChecks(executionTask?.constraints ?? task.constraints ?? []),
+        acceptance: summarizeTaskChecks(executionTask?.acceptance ?? task.acceptance ?? []),
+        reason: executionTask?.reason ?? jobs.find((job) => job.reason)?.reason ?? null,
+        queue: jobs.map((job) => ({
+          job_id: job.job_id,
+          status: job.status,
+          reason: job.reason ?? null,
+          worker: job.worker ?? null
+        })),
+        leases: leases.map((lease) => ({
+          lease_id: lease.lease_id,
+          status: lease.status,
+          acquired_by: lease.acquired_by ?? null,
+          expires_at: lease.expires_at ?? null
+        }))
+      };
+    });
+    return {
+      stage_id: stage.stage_id,
+      title: stage.title ?? stage.stage_id,
+      status: stage.stage_id === currentStage ? 'current' : 'inactive',
+      task_count: tasks.length,
+      ready_count: tasks.filter((task) => task.status === 'ready').length,
+      completed_count: tasks.filter((task) => task.status === 'completed').length,
+      blocked_count: tasks.filter((task) => task.status === 'blocked').length,
+      failed_count: tasks.filter((task) => task.status === 'failed').length,
+      queued_count: tasks.filter((task) => task.status === 'queued').length,
+      running_count: tasks.filter((task) => task.status === 'running').length,
+      tasks
+    };
+  });
+  return {
+    current_stage: currentStage,
+    latest_execution_id: latestExecution?.execution_id ?? null,
+    latest_execution_status: latestExecution?.status ?? null,
+    stage_count: stageSummaries.length,
+    task_count: stageSummaries.reduce((sum, stage) => sum + stage.task_count, 0),
+    ready_count: stageSummaries.reduce((sum, stage) => sum + stage.ready_count, 0),
+    blocked_count: stageSummaries.reduce((sum, stage) => sum + stage.blocked_count, 0),
+    failed_count: stageSummaries.reduce((sum, stage) => sum + stage.failed_count, 0),
+    stages: stageSummaries
+  };
+}
+
+function taskReadinessStatus({ task, executionTask, jobs = [], leases = [], currentStage, stageId, unmetPreviousTasks = [] }) {
+  if (executionTask?.status === 'completed') {
+    return 'completed';
+  }
+  if (executionTask?.status === 'failed') {
+    return 'failed';
+  }
+  if (executionTask?.status === 'blocked' || executionTask?.status === 'needs_confirmation') {
+    return 'blocked';
+  }
+  if (jobs.some((job) => job.status === 'running') || leases.some((lease) => lease.status === 'active')) {
+    return 'running';
+  }
+  if (jobs.some((job) => job.status === 'pending')) {
+    return 'queued';
+  }
+  if (stageId === currentStage && unmetPreviousTasks.length === 0) {
+    return 'ready';
+  }
+  return 'pending';
+}
+
+function summarizeTaskChecks(checks = []) {
+  return (checks ?? []).map((check) => ({
+    expression: check.expression ?? check.constraint_id ?? check.acceptance_id ?? 'unknown',
+    status: check.status ?? 'planned',
+    required: check.required !== false,
+    reason: check.reason ?? null,
+    path: check.path ?? null,
+    kind: check.kind ?? null,
+    subject: check.subject ?? null
+  }));
+}
+
+async function readLatestStageExecution(runDir) {
+  const latest = await readJsonFile(join(runDir, 'executions', 'stages', 'latest.json'), null);
+  if (!latest) {
+    return null;
+  }
+  if (latest.execution_path) {
+    return readJsonFile(latest.execution_path, null);
+  }
+  if (latest.execution_id) {
+    return readJsonFile(join(runDir, 'executions', 'stages', `${latest.execution_id}.json`), null);
+  }
+  return null;
 }
 
 function stageStatus({ index, currentIndex, stageId, currentStage }) {

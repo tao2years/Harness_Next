@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench Task DAG Readiness
+
+更新时间：2026-06-15
+
+Workbench Lifecycle Detail 已经展示 Task DAG readiness。
+
+追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-task-dag-readiness.md
+```
+
+当前事实：
+
+- `runs[].task_graph` 暴露 task DAG 运行态。
+- `buildLifecycleDetail()` 返回 `task_graph`。
+- `task_graph` 合并 PackageLock task DAG、最新 stage execution、task queue 和 task lease。
+- Lifecycle Detail 展示 `Task DAG Readiness`。
+- task 节点可显示 constraint / acceptance 失败原因。
+
+当前仍待深化：
+
+- Task graph 与 trace graph / evidence / event detail 的节点联动。
+- constraint / acceptance 失败后的恢复或补证据操作入口。
+- per-stage / per-capability 的细粒度并发预算。
+
 ## 最新记忆：Task Scheduler Parallel Ready Budget
 
 更新时间：2026-06-15

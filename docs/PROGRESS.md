@@ -1,5 +1,33 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Task DAG Readiness
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task graph / DAG readiness 推进到 Workbench Lifecycle Detail。现在用户进入一次生命周期详情后，可以看到 task DAG 中每个节点的 completed、ready、queued、running、blocked、failed 状态，并能查看 constraint / acceptance 失败原因。
+
+已完成：
+
+- Workbench snapshot 新增 `runs[].task_graph`。
+- `buildLifecycleDetail()` 返回 `task_graph`。
+- `task_graph` 合并 PackageLock task DAG、最新 stage execution、task queue、task lease。
+- Lifecycle Detail 新增 `Task DAG Readiness` 小节。
+- task 节点展示依赖、未满足依赖、capability、queue、lease、constraint、acceptance 和 reason。
+- 新增回归测试，覆盖 acceptance 失败与下游 task 未满足依赖。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-task-dag-readiness.md
+```
+
+下一步优先级：
+
+1. Task graph 与 trace graph / evidence / event detail 的节点联动。
+2. constraint / acceptance 失败的恢复或补证据操作入口。
+3. per-stage / per-capability 的细粒度并发预算展示与配置。
+
 ## 最新增量：Task Scheduler Parallel Ready Budget
 
 更新时间：2026-06-15

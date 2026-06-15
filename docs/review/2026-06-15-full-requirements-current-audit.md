@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Workbench Task DAG Readiness
+
+Task graph / DAG readiness 已进入 Workbench Lifecycle Detail：
+
+```text
+docs/trace/2026-06-15-workbench-task-dag-readiness.md
+```
+
+已关闭的缺口：
+
+- Workbench snapshot 已暴露 `runs[].task_graph`。
+- Lifecycle Detail 已暴露 `task_graph`。
+- Task graph 已合并 PackageLock task DAG、最新 stage execution、task queue 与 task lease。
+- Lifecycle Detail 已展示每个 task 的 ready、completed、queued、running、blocked、failed 状态。
+- Lifecycle Detail 已展示 task 级 constraint / acceptance 失败原因。
+
+仍未完成的执行引擎成品缺口：
+
+- Task graph 与 trace graph / evidence / event detail 的节点联动尚未完成。
+- constraint / acceptance 失败后的恢复或补证据操作入口尚未完成。
+- per-stage / per-capability 细粒度并发预算尚未实现。
+
 ## 最新审计增量：Task Scheduler Parallel Ready Budget
 
 Task Scheduler 已经支持同一 DAG 层多个 ready task 的预算化续队：
@@ -19,8 +41,8 @@ docs/trace/2026-06-15-task-scheduler-parallel-ready-budget.md
 
 仍未完成的执行引擎成品缺口：
 
-- Task graph / DAG readiness 在 Workbench 中尚未可视化。
-- Task Runtime UI 尚未展示 constraint / acceptance 失败细节。
+- Task graph / DAG readiness 已在后续增量落地。
+- Task Runtime UI 已在后续增量展示 constraint / acceptance 失败细节。
 - per-stage / per-capability 细粒度并发预算尚未实现。
 
 ## 最新审计增量：Workbench Task Runtime Detail
@@ -41,9 +63,9 @@ docs/trace/2026-06-15-workbench-task-runtime-detail.md
 
 仍未完成的执行引擎成品缺口：
 
-- 复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
-- Task graph / DAG readiness 可视化下钻尚未完成。
-- Task Runtime UI 尚未展示 constraint / acceptance 失败细节。
+- 复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
+- Task graph / DAG readiness 已在后续增量落地。
+- Task Runtime UI 已在后续增量展示 constraint / acceptance 失败细节。
 
 ## 最新审计增量：Workbench Task Scheduler Governance
 
@@ -63,8 +85,8 @@ docs/trace/2026-06-15-workbench-task-scheduler-governance.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task Scheduler Governance Audit
 
@@ -86,8 +108,8 @@ docs/trace/2026-06-15-task-scheduler-governance-audit.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task Scheduler 同 Tick 连续消费
 
@@ -107,8 +129,8 @@ docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task 并发 Lease 冲突控制
 
@@ -127,8 +149,8 @@ docs/trace/2026-06-15-task-concurrency-lease-guard.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task Scheduler Daemon 与云端配置
 
@@ -149,8 +171,8 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task Scheduler Next-Action Auto Enqueue
 
@@ -170,8 +192,8 @@ docs/trace/2026-06-15-task-scheduler-next-action-auto-enqueue.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task Scoped Executor
 
@@ -192,7 +214,7 @@ docs/trace/2026-06-15-task-scoped-executor.md
 仍未完成的执行引擎成品缺口：
 
 - Workbench 尚未展示 task scope 执行记录与 DAG 进度。
-- Run 详情页尚未展开 task queue / lease 逐条明细。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
 
 ## 最新审计增量：Task Scheduler Worker / Lease / Stale Retry
 
@@ -213,8 +235,8 @@ docs/trace/2026-06-15-task-scheduler-worker-lease.md
 
 仍未完成的执行引擎成品缺口：
 
-- Run 详情页尚未展开 task queue / lease 逐条明细。
-- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Run 详情页 task queue / lease 逐条明细已在后续增量落地。
+- 更复杂 DAG 下的并行 ready task 预算分配策略已在后续增量落地。
 
 ## 最新审计增量：Task 后置验收 Evaluator
 
@@ -238,7 +260,7 @@ docs/trace/2026-06-15-task-acceptance-evaluator.md
 
 - 完整约束 / 验收 DSL 尚未实现。
 - Task Scheduler worker / retry / lease 尚未下沉。
-- Workbench Task Runtime UI 尚未展示 constraint / acceptance 明细。
+- Workbench Task Runtime UI 已在后续增量展示 constraint / acceptance 明细。
 
 ## 最新审计增量：Task 约束求值与确认暂停
 

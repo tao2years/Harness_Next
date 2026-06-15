@@ -344,6 +344,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /loadLifecycleDetail/);
     assert.match(appScript, /renderLifecycleDetail/);
     assert.match(appScript, /Lifecycle Recovery/);
+    assert.match(appScript, /Task DAG Readiness/);
     assert.match(appScript, /Task Runtime/);
     assert.match(appScript, /data-lifecycle-recover/);
     assert.match(appScript, /parseJsonObjectTextarea/);
@@ -842,6 +843,89 @@ test('workbench lifecycle detail exposes task queue and lease drilldown', async 
   const conflictJob = detail.task_runtime.queue.find((job) => job.job_id === 'tdj-detail-conflict');
   assert.equal(conflictJob.conflicting_lease_id, 'tdl-detail-active');
   assert.equal(detail.task_runtime.leases[0].lease_id, 'tdl-detail-active');
+});
+
+test('workbench lifecycle detail exposes task DAG readiness and acceptance failures', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-task-dag-readiness-'));
+  await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-task-dag-readiness',
+    runId: 'run-task-dag-readiness',
+    request: 'task DAG readiness detail',
+    actor: 'workbench-task-dag',
+    spec: {
+      package_id: 'task-dag-readiness-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['dag-readiness-gate'],
+          tasks: [
+            {
+              task_id: 'validate',
+              capabilities: ['ci.validate'],
+              acceptance: [{ expression: 'file_exists', path: 'accepted.md' }]
+            },
+            {
+              task_id: 'ship',
+              previous_tasks: ['validate'],
+              capabilities: ['ci.ship']
+            }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'dag-readiness-gate',
+          required_evidence: [
+            { kind: 'adapter_result', subject: 'ci.validate' },
+            { kind: 'adapter_result', subject: 'ci.ship' }
+          ]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.validate', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.ship', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.validate', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.ship', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  await executeCurrentStage({
+    root,
+    runId: 'run-task-dag-readiness',
+    actor: 'workbench-task-dag',
+    inputs: {
+      'ci.validate': {
+        check: 'validate',
+        command: process.execPath,
+        args: ['-e', 'console.log("validate")']
+      },
+      'ci.ship': {
+        check: 'ship',
+        command: process.execPath,
+        args: ['-e', 'console.log("ship")']
+      }
+    }
+  });
+
+  const detail = await buildLifecycleDetail({ root, lifecycleId: 'lc-task-dag-readiness' });
+  const stage = detail.task_graph.stages.find((item) => item.stage_id === 'implementation');
+  const validateTask = stage.tasks.find((task) => task.task_id === 'validate');
+  const shipTask = stage.tasks.find((task) => task.task_id === 'ship');
+
+  assert.equal(detail.task_graph.latest_execution_status, 'blocked');
+  assert.equal(stage.failed_count, 1);
+  assert.equal(validateTask.status, 'failed');
+  assert.equal(validateTask.reason, 'acceptance_not_satisfied');
+  assert.equal(validateTask.acceptance[0].reason, 'file_missing');
+  assert.equal(shipTask.status, 'pending');
+  assert.deepEqual(shipTask.unmet_previous_tasks, ['validate']);
 });
 
 test('workbench governance audit surfaces lifecycle recovery phase coverage', async () => {
