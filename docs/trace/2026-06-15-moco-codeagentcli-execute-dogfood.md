@@ -211,3 +211,15 @@ node --test test\kernel.test.mjs --test-name-pattern "codeagentcli runtime host 
 `codeagentcli.execute` 已通过真实外部项目 MOCO dogfood。Runtime 能在 MOCO 中调用本机 `codeagentcli` 加载当前 Harness_Next 插件，生成 `codeagentcli_execute` 归一化 Evidence，并让 Gate validation pass。
 
 同时，本轮关闭了嵌套 Runtime Host 调用的 hook side-effect 风险：默认不让内层 CodeAgentCLI hooks 污染外层 Run；需要采集时可显式开启 `capture_hooks`。
+
+## 9. 后续沉淀
+
+本次真实 dogfood 已在后续增量中沉淀为可重复执行的 smoke 脚本：
+
+```text
+scripts/dogfood-codeagentcli-execute.mjs
+npm run dogfood:codeagentcli -- --root <external-repo>
+docs/trace/2026-06-15-codeagentcli-execute-dogfood-smoke.md
+```
+
+自动化测试使用 fake runtime host 覆盖主链，不依赖真实模型调用；真实外部项目验证可由调用方显式传入 `--root` 执行。

@@ -1,5 +1,41 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：CodeAgentCLI Execute Dogfood Smoke
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把真实 MOCO dogfood 沉淀为可重复执行的 smoke 脚本。后续可以在任意外部项目根目录运行同一套链路，验证 `codeagentcli.execute` 从 Package / Instance / Run / Adapter Invocation / Evidence / Validation 的完整闭环。
+
+已完成：
+
+- 新增 `scripts/dogfood-codeagentcli-execute.mjs`。
+- 新增 package script：`npm run dogfood:codeagentcli -- --root <external-repo>`。
+- 脚本自动执行 `initWorkspace -> compilePackage -> createInstance -> startRun -> recordAdapterInvocation -> validateRunById`。
+- 脚本校验 `adapter_result` Evidence、`codeagentcli_execute` normalized result、Run validation pass 和 `hook.gateway.blocked = 0`。
+- 支持真实 `codeagentcli`，也支持测试时传入 fake runtime host。
+- 支持 `--write-inputs` 将 dogfood spec/input 持久化到 `.harness/dogfood/codeagentcli-execute/`。
+- 支持 `--capture-hooks` 显式打开内层 CodeAgentCLI hook 采集。
+- 新增自动化测试覆盖脚本参数解析、fake host dogfood、package script 暴露。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-codeagentcli-execute-dogfood-smoke.md
+```
+
+已通过验证：
+
+```text
+node --check scripts\dogfood-codeagentcli-execute.mjs
+node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|package scripts"
+```
+
+下一步优先级：
+1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
+2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+3. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+
 ## 最新增量：MOCO CodeAgentCLI Execute 外部项目验证
 
 更新时间：2026-06-15
@@ -44,7 +80,7 @@ MOCO run validate --run-id run-codeagentcli-isolated: pass
 下一步优先级：
 1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
 2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
-3. 将真实 dogfood 脚本沉淀为可重复执行的 e2e smoke。
+3. `codeagentcli.execute` dogfood smoke 已在后续增量落地。
 
 ## 最新增量：ProjectProfile 默认策略集来源明细
 

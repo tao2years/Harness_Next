@@ -2,6 +2,30 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：CodeAgentCLI Execute Dogfood Smoke
+
+真实外部项目 dogfood 已经沉淀为可重复执行的 smoke 脚本：
+
+```text
+docs/trace/2026-06-15-codeagentcli-execute-dogfood-smoke.md
+```
+
+已关闭的缺口：
+
+- 新增 `scripts/dogfood-codeagentcli-execute.mjs`。
+- 新增 `npm run dogfood:codeagentcli -- --root <external-repo>`。
+- 脚本可在任意外部项目根目录生成 dogfood Package / Instance / Run。
+- 脚本会执行真实 `recordAdapterInvocation({ executeAdapter: true })`。
+- 脚本会验证 `adapter_result` Evidence、`codeagentcli_execute` normalized result、validation pass 和 `hook.gateway.blocked = 0`。
+- 自动化测试使用 fake runtime host 覆盖 dogfood 主链，不依赖真实模型调用。
+- `--write-inputs` 支持把生成的 dogfood spec/input 持久化到 `.harness/dogfood/codeagentcli-execute/`。
+
+剩余缺口：
+
+- `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联仍需深化。
+- 长任务超时、真实模型调用失败和恢复链路仍需专项验证。
+- Workbench Adapter invoke 表单仍可进一步按 manifest 自动生成 `codeagentcli.execute` 输入字段。
+
 ## 最新审计增量：MOCO CodeAgentCLI Execute 外部项目验证
 
 `codeagentcli.execute` 已完成真实外部项目 dogfood：
@@ -33,7 +57,7 @@ Dogfood 发现并修复：
 
 - Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动可以继续深化。
 - package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
-- 外部 dogfood 可沉淀为自动化 e2e smoke。
+- 外部 dogfood smoke 已在后续增量落地。
 
 ## 最新审计增量：ProjectProfile 默认策略集来源明细
 

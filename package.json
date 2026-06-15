@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "workbench": "node scripts/workbench-server.mjs"
+    "workbench": "node scripts/workbench-server.mjs",
+    "dogfood:codeagentcli": "node scripts/dogfood-codeagentcli-execute.mjs"
   },
   "engines": {
     "node": ">=20"

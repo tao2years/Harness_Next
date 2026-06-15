@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import {
   resolvePluginRoot
 } from '../src/adapter/codeagentcli.mjs';
 import { isMainModule, parseCliArgs } from '../scripts/harness-next.mjs';
+import { parseDogfoodArgs, runCodeAgentCliExecuteDogfood } from '../scripts/dogfood-codeagentcli-execute.mjs';
 import { runHookBridge } from '../scripts/hook-bridge.mjs';
 import {
   compilePackage,
@@ -980,6 +981,73 @@ test('parseCliArgs dispatches supported harness commands', () => {
   });
 });
 
+test('parseDogfoodArgs dispatches codeagentcli execute smoke options', () => {
+  const parsed = parseDogfoodArgs([
+    '--root',
+    'repo',
+    '--plugin-dir',
+    'plugin',
+    '--command',
+    'fake-codeagentcli',
+    '--command-arg',
+    'fake-host.mjs',
+    '--run-id',
+    'run-smoke',
+    '--capture-hooks',
+    '--write-inputs'
+  ]);
+
+  assert.equal(parsed.root, 'repo');
+  assert.equal(parsed.pluginDir, 'plugin');
+  assert.equal(parsed.command, 'fake-codeagentcli');
+  assert.deepEqual(parsed.commandArgs, ['fake-host.mjs']);
+  assert.equal(parsed.runId, 'run-smoke');
+  assert.equal(parsed.captureHooks, true);
+  assert.equal(parsed.writeInputs, true);
+});
+
+test('runCodeAgentCliExecuteDogfood records validated adapter evidence with isolated hooks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-codeagentcli-dogfood-smoke-'));
+  const fakeHostPath = join(root, 'fake-codeagentcli-host.mjs');
+  await writeFile(
+    fakeHostPath,
+    [
+      'const args = process.argv.slice(2);',
+      'console.log(JSON.stringify({',
+      '  adapter: "fake-codeagentcli",',
+      '  args,',
+      '  hookBridgeDisabled: process.env.HARNESS_HOOK_BRIDGE_DISABLED ?? null',
+      '}));'
+    ].join('\n'),
+    'utf8'
+  );
+
+  const result = await runCodeAgentCliExecuteDogfood({
+    root,
+    pluginDir: process.cwd(),
+    command: process.execPath,
+    commandArgs: [fakeHostPath],
+    prompt: '/harness-next:harness run status --root . --run-id latest',
+    outputFormat: 'json',
+    runId: 'run-dogfood-smoke',
+    packageId: 'dogfood-smoke',
+    subject: 'codeagentcli external status',
+    timeoutMs: 10000,
+    captureHooks: false,
+    writeInputs: true
+  });
+
+  assert.equal(result.status, 'pass');
+  assert.equal(result.invocation_status, 'valid');
+  assert.equal(result.validation_status, 'pass');
+  assert.equal(result.state.status, 'validated');
+  assert.equal(result.hook_gateway_blocked_count, 0);
+  assert.equal(result.normalized_result.kind, 'codeagentcli_execute');
+  assert.equal(result.normalized_result.summary, 'codeagentcli success');
+  assert.equal(result.normalized_result.metrics.exit_code, 0);
+  assert.equal(existsSync(join(root, '.harness', 'dogfood', 'codeagentcli-execute', 'spec.json')), true);
+});
+
 test('parseCliArgs rejects missing values and invalid exit codes', () => {
   assert.throws(() => parseCliArgs(['run', '--root']), /Missing value for --root/);
   assert.throws(
@@ -1026,6 +1094,12 @@ test('plugin manifest, command file and hook file reference existing runtime scr
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$env:CLAUDE_PLUGIN_ROOT/);
   assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\$env:HARNESS_ROOT/);
   assert.equal(hooks.hooks.PreToolUse[0].hooks[0].shell, 'powershell');
+});
+
+test('package scripts expose the codeagentcli dogfood smoke command', async () => {
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+
+  assert.equal(pkg.scripts['dogfood:codeagentcli'], 'node scripts/dogfood-codeagentcli-execute.mjs');
 });
 
 test('CodeAgentCLI accepts the plugin manifest schema', (t) => {
