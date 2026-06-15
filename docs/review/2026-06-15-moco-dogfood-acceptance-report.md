@@ -1,0 +1,100 @@
+# MOCO Dogfood 验收报告
+
+日期：2026-06-15
+
+## 1. 验收结论
+
+本次验收复跑了真实外部项目 MOCO 上的 `codeagentcli.execute` dogfood 主链，结果通过。
+
+这说明当前 Harness_Next 已能在外部项目中：
+
+- 初始化 `.harness` 工作区。
+- 编译 dogfood HarnessSpec 为 PackageLock。
+- 创建 InstanceLock。
+- 启动 Run。
+- 通过 Runtime Adapter 调用本机 `codeagentcli` 并加载当前 Harness_Next plugin。
+- 生成 `adapter_result` Evidence。
+- 通过 Gate validation，使 Run 进入 `validated` 状态。
+
+本次验收仍不代表完整成品系统完成。缺口集中在：真实 ccrt query 归档、失败恢复演示、Workbench 一键操作闭环、云端配置下发与审计回传、统一验收包。
+
+## 2. 验收环境
+
+| 项 | 值 |
+| --- | --- |
+| Harness_Next 根目录 | `D:\harness_repos\Harness_Next` |
+| 外部项目 | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO` |
+| Runtime Host | `codeagentcli` |
+| Plugin Dir | `D:\harness_repos\Harness_Next` |
+| Dogfood 脚本 | `scripts/dogfood-codeagentcli-execute.mjs` |
+
+## 3. 执行命令
+
+```powershell
+npm run dogfood:codeagentcli -- --root D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO --plugin-dir D:\harness_repos\Harness_Next --command codeagentcli --run-id run-codeagentcli-execute-refresh-20260615 --write-inputs
+```
+
+## 4. 运行结果
+
+| 字段 | 值 |
+| --- | --- |
+| status | `pass` |
+| run_id | `run-codeagentcli-execute-refresh-20260615` |
+| package_id | `codeagentcli-execute-dogfood` |
+| package_hash | `1a4b738d44624b3f33d4fb8969b9d7c661088a90b3ef9af9e75c65536be03c72` |
+| instance_id | `inst-ee4d142e2721` |
+| invocation_status | `valid` |
+| validation_status | `pass` |
+| run state | `validated` |
+| event_count | `8` |
+| hook_gateway_blocked_count | `0` |
+| adapter_evidence_id | `ev-b7ff37b6293b078d` |
+| normalized_result.kind | `codeagentcli_execute` |
+| normalized_result.summary | `codeagentcli success` |
+| exit_code | `0` |
+| duration_ms | `21890` |
+| trace_correlation_id | `corr-17852ee9c9b464d8` |
+
+## 5. 本轮验证命令
+
+```powershell
+node --check scripts\dogfood-codeagentcli-execute.mjs
+node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|codeagentcli"
+node --test test\kernel.test.mjs --test-name-pattern "codeagentcli runtime host adapter"
+node --test test\trace-import.test.mjs test\trace-provider.test.mjs --test-name-pattern "ccrt|trace"
+```
+
+验证结果：
+
+| 命令 | 结果 |
+| --- | --- |
+| `node --check scripts\dogfood-codeagentcli-execute.mjs` | 通过 |
+| `node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood\|codeagentcli"` | 21 通过 |
+| `node --test test\kernel.test.mjs --test-name-pattern "codeagentcli runtime host adapter"` | 79 通过 |
+| `node --test test\trace-import.test.mjs test\trace-provider.test.mjs --test-name-pattern "ccrt\|trace"` | 3 通过 |
+
+## 6. 已证明的能力
+
+| 能力 | 结论 | 证据 |
+| --- | --- | --- |
+| 外部项目可运行 | 已证明 | MOCO run `run-codeagentcli-execute-refresh-20260615` |
+| plugin 装配 | 已证明 | `codeagentcli` 通过 `--plugin-dir D:\harness_repos\Harness_Next` 调用 Harness_Next 命令 |
+| Adapter Evidence | 已证明 | Evidence `ev-b7ff37b6293b078d` |
+| Gate validation | 已证明 | `validation_status = pass` |
+| 嵌套 hook 隔离 | 已证明 | `hook_gateway_blocked_count = 0` |
+| Trace correlation 生成 | 已证明 | `trace_correlation_id = corr-17852ee9c9b464d8` |
+
+## 7. 未覆盖缺口
+
+| 缺口 | 当前状态 | 下一步 |
+| --- | --- | --- |
+| 真实 ccrt query 归档 | 已有 correlation 注入与测试，未归档本次真实 query | 用 `CCRT_TARGET=codeagentcli` 复跑长任务，导入真实 ccrt trace |
+| 失败恢复演示 | 单元/集成测试覆盖失败和 timeout，MOCO 验收未演示 | 构造 MOCO 失败 run，执行 recovery，并写入报告 |
+| Workbench 操作闭环 | 展示能力已有，补证据/恢复/跳转闭环不足 | 在 Workbench 中串联失败节点、Evidence、Trace、Recovery 操作 |
+| 云端对接 | 本地 Cloud Config schema 已有，真实云端 API 未接 | 补 Cloud API contract、鉴权、同步、审计回传 |
+| 成品验收包 | dogfood 脚本已有，统一验收报告生成器未完成 | 做一条命令生成 Package、Run、Evidence、Trace、Recovery、Report |
+
+## 8. 当前判断
+
+MOCO dogfood 的 `codeagentcli.execute` 主链已经完成并复跑通过。后续不应再把它标成“未完成 10%”。更准确的状态是：外部项目 Runtime Host 主链已完成，成品级 dogfood 验收仍部分完成。
+

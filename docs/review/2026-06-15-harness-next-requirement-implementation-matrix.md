@@ -4,7 +4,7 @@
 
 进度入口：`progress_table.md`
 
-最新已推送提交：`e8396ad feat: show task dag readiness in workbench`
+最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本文档不固化提交号，避免文档提交后立刻过期。
 
 ## 一句话定位
 
@@ -22,9 +22,9 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
-| 成品系统 | 未完成 | 核心 Runtime 主链已经成形，但云端对接、真实项目 dogfood、Workbench 操作闭环、成品级验收包仍未完成。 |
+| 成品系统 | 未完成 | 核心 Runtime 主链已经成形，codeagentcli.execute 已完成真实 MOCO dogfood；云端对接、Workbench 操作闭环、成品级验收包仍未完成。 |
 | 本地可运行 Runtime | 部分完成 | CLI、plugin、Runtime、Workbench、测试链路可运行。 |
-| 可验证证据 | 部分完成 | 单元与集成测试覆盖较多，但真实项目端到端验收还不足。 |
+| 可验证证据 | 部分完成 | 单元与集成测试覆盖较多，已有 codeagentcli.execute 外部项目 dogfood；完整成品级端到端验收还不足。 |
 | 文档体系 | 部分完成 | 已有中文设计、trace、progress、审计文档；需要收敛为稳定阅读结构。 |
 
 ## 需求-实现对照
@@ -41,17 +41,17 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 | R8 | Task Queue / Worker / Lease 支持并发安全 | 部分完成偏高 | lease guard、heartbeat、stale retry、duplicate skip tests | 多 worker 压测、进程崩溃恢复、lease 清理策略 | 多 worker 同时跑不重复执行同一 task | 6-12 小时 |
 | R9 | Scheduler / Daemon 可托管推进任务 | 部分完成 | task scheduler daemon、same tick、parallel ready tests | per-stage / per-capability 预算、优先级、资源池 | 配置不同预算后 scheduler 行为符合预期 | 8-16 小时 |
 | R10 | Policy 决策控制能力调用 | 部分完成 | policy decision、command deny、adapter deny tests | 团队策略包、细粒度资源 scope、云端策略下发 | 云端策略变更能影响本地执行并生成 evidence | 8-16 小时 |
-| R11 | Hook Gateway 统一接入 Agent 客户端事件 | 部分完成 | hook bridge、CodeAgentCLI hook tests | 更多 hook 类型、真实 codeagentcli 长任务 dogfood | codeagentcli 执行期间 hook 全部进入事件链 | 6-12 小时 |
+| R11 | Hook Gateway 统一接入 Agent 客户端事件 | 部分完成 | hook bridge、CodeAgentCLI hook tests；真实 dogfood 已发现并修复嵌套 hook side-effect | 更多 hook 类型、长任务 hook 策略和 UI 展示 | codeagentcli 执行期间 hook 按策略进入事件链，默认隔离不会污染外层 Run | 4-8 小时 |
 | R12 | Evidence 记录可验证事实 | 部分完成 | command/file/adapter evidence tests | 证据 schema 收敛、证据补齐操作入口、远端归档 | Workbench 能定位缺失证据并补齐 | 8-16 小时 |
 | R13 | Checkpoint 支持可恢复运行 | 部分完成 | checkpoint、artifact restore、recovery tests | 复杂 checkpoint replay、跨进程恢复、恢复策略模板 | 人为破坏 artifact 后可恢复并继续 run | 8-16 小时 |
 | R14 | Recovery 从诊断到计划到执行 | 部分完成 | recoverRun、recoverLifecycleRun tests | Workbench 一键恢复、task 级恢复动作、审批联动 | UI 上触发恢复并产生完整证据链 | 8-16 小时 |
-| R15 | Trace 接入 ccrt / LLM Router / codeagentcli | 部分完成 | trace import JSONL / SQLite / REST tests | 真实 ccrt + codeagentcli 任务联调不足 | 用 `CCRT_TARGET=codeagentcli` 运行真实任务并导入 trace | 8-16 小时 |
+| R15 | Trace 接入 ccrt / LLM Router / codeagentcli | 部分完成 | trace import JSONL / SQLite / REST tests；codeagentcli.execute 已注入 Harness / CCRT correlation 并有测试覆盖 | 真实 ccrt 服务中的 query 级记录归档、trace graph 节点联动不足 | 用 `CCRT_TARGET=codeagentcli` 运行真实任务并导入 trace | 6-12 小时 |
 | R16 | Evolution 从运行经验沉淀规则、模板、策略 | 部分完成 | evolution candidates、review、promote、governance extraction tests | 自动化 lesson pipeline、人工 review UX 未完整 | 失败 run 产出 lesson，经 review 后变为规则/模板 | 12-24 小时 |
 | R17 | Governance Audit 汇总治理事实 | 部分完成 | cloud config、provider trust、task scheduler、lifecycle recovery audit tests | 审计报告 UX、归档、风险等级策略未完整 | 一键生成审计报告并可追溯到所有证据 | 8-16 小时 |
 | R18 | Workbench 展示运行态与治理态 | 部分完成 | Run、Lifecycle、Task Runtime、Task DAG、Audit、Trace Graph UI tests | 操作闭环不足，信息架构需收敛 | 从一个失败 run 点击到证据、trace、event、恢复动作 | 12-24 小时 |
-| R19 | codeagentcli plugin 可装配运行 | 部分完成偏高 | `codeagentcli plugin validate .`，plugin tests | 真实仓库长任务 dogfood、失败恢复报告不足 | 在 MOCO 中用 plugin 跑完整 Harness 任务 | 8-16 小时 |
+| R19 | codeagentcli plugin 可装配运行 | 部分完成偏高 | `codeagentcli plugin validate .`，plugin tests，MOCO 中已执行真实 `codeagentcli --plugin-dir` dogfood | 长任务、失败恢复和验收报告不足 | 在 MOCO 中用 plugin 跑包含 recovery / trace / report 的完整 Harness 任务 | 4-8 小时 |
 | R20 | 云端对接配置、鉴权、同步、审计回传 | 未完成 | 本地 Cloud Config schema 和 Workbench 草稿 | 云端 API contract、鉴权、冲突处理、同步状态、回传机制 | 模拟云端 API 下发配置，本地执行后回传状态 | 24-40 小时 |
-| R21 | 真实项目 dogfood 验收 | 未完成 | 仅有若干 dogfood trace 文档和 smoke 测试 | MOCO 全链路运行报告缺失 | MOCO run 产生 Package、Run、Evidence、Trace、Recovery、Report | 8-16 小时 |
+| R21 | 真实项目 dogfood 验收 | 部分完成 | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`、`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`、`scripts/dogfood-codeagentcli-execute.mjs`、真实复跑 `run-codeagentcli-execute-refresh-20260615` 通过 | 已证明 codeagentcli.execute 外部项目主链；仍缺 recovery 演示、真实 ccrt trace 归档、统一验收报告生成器 | MOCO run 产生 Package、Run、Evidence、Trace、Recovery、Report | 6-12 小时 |
 | R22 | 成品级验收包 | 未完成 | 单元/集成测试多，但验收脚本缺失 | 固定验收脚本、样例项目、验收报告、演示路径 | 一条命令生成完整验收包 | 12-24 小时 |
 
 ## 已完成能力清单
@@ -68,13 +68,14 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - Governance Audit：cloud config、provider trust、task scheduler、lifecycle recovery。
 - Workbench：Run、Lifecycle、Task Runtime、Task DAG Readiness、Audit、Trace Graph 等基础可视化。
 - `codeagentcli plugin validate .` 通过。
+- MOCO 外部项目 `codeagentcli.execute` dogfood 复跑通过，Run `run-codeagentcli-execute-refresh-20260615` validated。
 - 最近全量测试：`npm test` 234 通过。
 
 ## 核心未完成能力清单
 
 - 云端真实对接：配置下发、鉴权、同步、冲突处理、审计回传。
-- 真实项目 dogfood：MOCO 全链路运行、trace、evidence、recovery、报告。
-- ccrt / LLM Router 与 codeagentcli 的真实任务联调。
+- 真实项目 dogfood 的成品级验收包：在已完成 codeagentcli.execute 主链基础上补 trace、recovery、报告。
+- ccrt / LLM Router 与 codeagentcli 的真实长任务 query 归档。
 - Workbench 操作闭环：失败后补证据、恢复、重试、跳转 trace / evidence / event。
 - 成品级验收包：固定验收脚本、样例项目、验收报告、失败恢复演示。
 - 更完整的权限、策略、多租户、远端 registry 设计。
@@ -97,12 +98,12 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 
 目标：证明 Harness_Next 不是只在测试里可用。
 
-- 准备 MOCO 或固定样例仓库。
-- 使用 `codeagentcli --plugin-dir ...` 执行真实 Harness 任务。
-- 如果可用，设置 `CCRT_TARGET=codeagentcli` 导入 trace。
-- 产出 dogfood 验收报告。
+- 复用已有 MOCO dogfood 根目录或重新 clone 固定样例仓库。
+- 使用 `scripts/dogfood-codeagentcli-execute.mjs` 和真实 `codeagentcli --plugin-dir ...` 复跑主链。
+- 设置 `CCRT_TARGET=codeagentcli`，把真实 query trace 导入 Run。
+- 增加失败恢复场景，产出 dogfood 验收报告。
 
-预计：12-24 小时。
+预计：10-20 小时。
 
 ### 第三阶段：Workbench 操作闭环
 
@@ -130,4 +131,3 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 ## 当前建议
 
 不要继续无限追加零散功能。下一步应优先做真实 dogfood 验收，因为它能暴露当前系统是否真的能服务一个外部项目；同时把 Workbench 操作闭环作为演示可用性的第二优先级。
-

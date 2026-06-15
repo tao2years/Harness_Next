@@ -6,7 +6,7 @@
 
 远端目标分支：`codex/auto-drive-cloud-run-requests`
 
-最新已推送提交：`ecd43fc docs: add requirement implementation matrix`
+最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
 当前工作区状态：干净，无未提交改动。
 
@@ -14,9 +14,9 @@
 
 | 维度 | 当前状态 | 说明 |
 | --- | --- | --- |
-| 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，但云端对接、真实项目 dogfood、Workbench 操作闭环仍未完整。 |
+| 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，codeagentcli.execute 已做过真实 MOCO dogfood；云端对接、完整成品验收包、Workbench 操作闭环仍未完整。 |
 | 可运行性 | 部分完成 | 本地 plugin、CLI、Runtime、Workbench、测试链路可运行；还不是完整生产级系统。 |
-| 代码验证 | 持续通过 | `ecd43fc` 前最近全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过。 |
+| 代码验证 | 持续通过 | 本轮全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过；MOCO dogfood 复跑通过。 |
 | 文档语言 | 已纠正为中文 | 进度、审计、trace、记忆文档已按中文维护。 |
 | 可追溯性 | 部分完成 | trace 文档和 git checkpoint 持续增加；还需要把 dogfood trace、云端请求、失败恢复过程纳入统一索引。 |
 
@@ -26,6 +26,7 @@
 | --- | --- |
 | `progress_table.md` | 唯一进度入口，查看模块状态、完成度、证据、剩余时间。 |
 | `docs/review/2026-06-15-harness-next-requirement-implementation-matrix.md` | 完整需求-实现对照表，查看成品需求、当前证据、缺口和验收方式。 |
+| `docs/review/2026-06-15-moco-dogfood-acceptance-report.md` | MOCO 外部项目 dogfood 复跑验收报告，记录 run、evidence、trace correlation 和剩余缺口。 |
 | `docs/design/harness-next-product-architecture.md` | 产品与架构设计主文档。 |
 | `docs/review/2026-06-15-full-requirements-current-audit.md` | 历史完整需求审计与增量记录。 |
 
@@ -41,7 +42,7 @@
 | Runtime Kernel 主链 | 已提交 | 75% | startRun、validate、advance、checkpoint、evidence、recovery 测试 | 长事务恢复、跨进程恢复、失败注入矩阵 | 12-24 小时 |
 | Policy / Hook Gateway | 已提交 | 70% | Hook bridge、policy decision、blocked hook 测试 | 更细 capability scope、团队策略包、云端策略下发 | 8-16 小时 |
 | Evidence / Checkpoint / Recovery | 已提交 | 75% | evidence、checkpoint replay、recovery execute 测试 | Recovery 操作模板化、Workbench 一键补证据 / 恢复入口 | 8-16 小时 |
-| Trace / ccrt 导入 | 已提交 | 65% | JSONL、SQLite、REST trace import 测试 | 与 codeagentcli dogfood run 自动关联、trace graph 节点联动 | 8-16 小时 |
+| Trace / ccrt 导入 | 已提交 | 75% | JSONL、SQLite、REST trace import 测试；`codeagentcli.execute` 已注入 Harness / CCRT correlation 并有测试覆盖 | 真实 ccrt 服务中的 query 级记录归档、trace graph 节点联动 | 6-12 小时 |
 | Evolution 沉淀 | 已提交基础版 | 55% | candidates、review、promote、governance extraction 测试 | 自动 Lessons -> 规则/模板/策略闭环需要继续强化 | 12-24 小时 |
 | Task DAG Runtime | 已提交 | 80% | task DAG projection、constraints、confirmation、acceptance 测试 | 更细并发预算、失败恢复动作、task 级重试策略 | 8-16 小时 |
 | Task Queue / Worker / Lease | 已提交 | 85% | lease guard、heartbeat、stale retry、duplicate skip 测试 | 多 worker 压测、持久化锁强度、租约清理策略 | 6-12 小时 |
@@ -50,9 +51,9 @@
 | Workbench 总览 | 已提交 | 65% | packages、runs、context、trace、audit、scheduler 等页面测试 | 信息架构压缩、真实操作路径打磨 | 12-24 小时 |
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
 | Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
-| codeagentcli plugin 装配 | 已提交 | 80% | `codeagentcli plugin validate .` 通过 | 在真实项目中持续 dogfood，补真实 adapter 执行报告 | 6-12 小时 |
-| MOCO / 外部项目 dogfood | 未完成 | 10% | 目前主要是单元/集成测试，未形成完整 MOCO 验收报告 | clone / run / trace / recovery / evidence 全链路验收 | 8-16 小时 |
-| ccrt / LLM Router 联调 | 部分完成 | 35% | trace pull / REST import 有测试 | 用 `CCRT_TARGET=codeagentcli` 跑真实 Harness 任务并归档 query trace | 8-16 小时 |
+| codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
+| MOCO / 外部项目 dogfood | 部分完成 | 65% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；`scripts/dogfood-codeagentcli-execute.mjs`；真实复跑 `run-codeagentcli-execute-refresh-20260615` 通过 | 成品级全链路验收仍缺 recovery 演示、真实 ccrt trace 归档、统一报告生成器 | 6-12 小时 |
+| ccrt / LLM Router 联调 | 部分完成 | 55% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation | 用真实 `CCRT_TARGET=codeagentcli` 长任务归档 query trace，并串到验收报告 | 6-12 小时 |
 | 云端对接 | 未完成 | 20% | 本地 Cloud Config schema 和 Workbench 草稿已成形 | 云端 API contract、鉴权、同步、冲突处理、审计回传 | 24-40 小时 |
 | 成品级验收包 | 未完成 | 15% | 已有测试和 trace 文档 | 需要一套固定验收脚本、样例项目、验收报告、失败恢复演示 | 12-24 小时 |
 
@@ -87,6 +88,6 @@
 | --- | --- | --- | --- |
 | 1 | 完整需求-实现对照表 | 把所有成品诉求、当前证据、缺口、验收方式收束到一份中文文档 | 2-4 小时 |
 | 2 | 补 Task graph 与 trace / evidence / event detail 节点联动 | 让 Workbench 可排障而不是只展示 | 4-8 小时 |
-| 3 | 做 MOCO 真实项目 dogfood | 证明 codeagentcli plugin 在真实仓库可跑 | 8-16 小时 |
+| 3 | 补齐 MOCO 成品级 dogfood | 在已完成 codeagentcli.execute dogfood 基础上，补 recovery、trace 归档、统一报告 | 6-12 小时 |
 | 4 | 产出 dogfood 验收报告 | 记录 query、trace、evidence、recovery、失败与修复 | 4-8 小时 |
 | 5 | 云端 API contract 对接设计与第一版实现 | 让用户配置从云端进入本地 Runtime | 24-40 小时 |
