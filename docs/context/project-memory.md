@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Hook Gateway Runtime
+
+更新时间：2026-06-15
+
+Hook Gateway 首层 Runtime 入口已经落地：
+
+- Runtime 入口为 `recordHookGatewayEvent()`。
+- CodeAgentCLI hook bridge 现在调用 Runtime Hook Gateway。
+- Gateway 记录路径为 `.harness/runs/{run_id}/hooks/gateway/{hook_event_id}.json`。
+- Gateway 会写入 `hook.gateway.received`。
+- policy deny 时会写入 `hook.gateway.blocked` 与 `run.blocked`。
+- Gateway 会继续写入 normalized host event。
+- Gateway 会生成 `hook_gateway` evidence。
+- Workbench run snapshot 暴露 `hook_gateway` 摘要。
+- Workbench governance coverage 暴露 `hook_gateway_record_count` 与 `hook_gateway_blocked_count`。
+- Workbench Run 列表和 Governance Audit 区已展示 Hook Gateway 摘要。
+
+当前最高优先级：
+1. 将 stage executor 内部 before_stage / after_stage / before_capability / after_capability 接入 Hook Gateway。
+2. Stage executor resume / recover。
+3. Lifecycle resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
+
 ## 最新记忆：Runtime Stage Executor
 
 更新时间：2026-06-15
@@ -18,7 +41,7 @@ Runtime Stage Executor 已经落地：
 - 当前已用真实 `ci.run_check` adapter executor 覆盖测试。
 
 当前最高优先级：
-1. Hook Gateway 一等化。
+1. Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余 stage executor 内部 slot 接入。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
@@ -44,7 +67,7 @@ docs/review/2026-06-15-full-requirements-current-audit.md
 
 当前最高优先级：
 
-1. Hook Gateway 一等化。
+1. Stage executor 内部 Hook Gateway 接入。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. Template evolution versioning。

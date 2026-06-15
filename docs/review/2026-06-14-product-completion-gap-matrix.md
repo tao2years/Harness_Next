@@ -1,5 +1,30 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Hook Gateway Runtime
+
+更新时间：2026-06-15 09:45:00 +08:00
+
+本轮关闭 CodeAgentCLI hook bridge 只是脚本直写 run event 的缺口：host hook 现在进入 Runtime Kernel 的一等 Hook Gateway，统一生成 internal slot、policy decision、gateway record、normalized event、hook_gateway evidence 和 Workbench audit surface。
+
+已完成：
+
+- Runtime Kernel 新增 `recordHookGatewayEvent()`。
+- `scripts/hook-bridge.mjs` 改为调用 Runtime Hook Gateway。
+- Gateway record 写入 `.harness/runs/{run_id}/hooks/gateway/{hook_event_id}.json`。
+- Gateway 生成 `hook.gateway.received`。
+- policy deny 时生成 `hook.gateway.blocked` 与 `run.blocked`。
+- Gateway 生成 `hook_gateway` evidence。
+- Workbench run snapshot 暴露 `hook_gateway` 摘要。
+- Workbench governance coverage 暴露 Hook Gateway 计数。
+- Workbench Run 列表和 Governance Audit 区展示 Hook Gateway。
+
+剩余缺口更新：
+
+- CodeAgentCLI host hook 到 Kernel Gateway 的首层闭环已落地。
+- Runtime stage executor 的 before_stage / after_stage / before_capability / after_capability 仍需接入 Gateway。
+- Hook Gateway blocked 对 CodeAgentCLI host 的同步阻断回传仍需深化。
+- Governance Audit Report 正式报告体仍需纳入 Hook Gateway coverage / finding。
+
 ## 最新更新：Runtime Stage Executor
 
 更新时间：2026-06-15 09:05:00 +08:00
@@ -21,7 +46,7 @@
 
 - Runtime 已具备当前 stage 的同步自动执行能力。
 - Stage executor resume / recover 仍未实现。
-- Hook Gateway 仍需一等化。
+- Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余内部 slot 接入和阻断回传深化。
 - Lifecycle resume / recover 仍未实现。
 - `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
 
@@ -45,7 +70,7 @@
 - Lifecycle 已能覆盖 `Spec -> Package -> Registry -> Instance -> Run -> Evidence -> Lessons -> Evolution` 的观察链路。
 - Lifecycle resume / recover 仍未实现。
 - Runtime stage executor 已在后续增量落地，剩余 resume / recover 和宿主 adapter 深化。
-- Hook Gateway 仍需一等化。
+- Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余内部 slot 接入和阻断回传深化。
 - 外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
 
 ## 最新更新：Lifecycle Orchestrator 成品链路入口

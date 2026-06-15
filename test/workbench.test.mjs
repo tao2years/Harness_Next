@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { canonicalJson, sha256Hex } from '../src/core/hash.mjs';
 import { compilePackage, startRun } from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
+import { runHookBridge } from '../scripts/hook-bridge.mjs';
 import { buildGovernanceAuditReportDetail, buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
 import { createWorkbenchServer } from '../src/workbench/server.mjs';
 
@@ -2324,6 +2325,27 @@ test('workbench server validates a run and refreshes blocked state', async () =>
   } finally {
     await close(server);
   }
+});
+
+test('workbench snapshot exposes Hook Gateway audit coverage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-hook-gateway-'));
+  await runCli(['run', 'start', '--root', root, '--run-id', 'run-hook-gateway', '--request', 'hook gateway snapshot']);
+  await runHookBridge({
+    stdin: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }),
+    env: {
+      CODEAGENT3_PLUGIN_ROOT: 'D:/plugin',
+      HARNESS_ROOT: root
+    }
+  });
+
+  const snapshot = await buildWorkbenchSnapshot({ root });
+  const run = snapshot.runs.find((item) => item.run_id === 'run-hook-gateway');
+
+  assert.equal(run.hook_gateway.record_count, 1);
+  assert.equal(run.hook_gateway.blocked_count, 0);
+  assert.equal(run.hook_gateway.latest[0].internal_slot, 'before_tool');
+  assert.equal(snapshot.governance.audit.coverage.hook_gateway_record_count, 1);
+  assert.equal(snapshot.governance.audit.coverage.hook_gateway_blocked_count, 0);
 });
 
 test('workbench server executes the current stage through runtime stage executor', async () => {

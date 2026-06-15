@@ -12,7 +12,14 @@ import {
 } from '../src/adapter/codeagentcli.mjs';
 import { isMainModule, parseCliArgs } from '../scripts/harness-next.mjs';
 import { runHookBridge } from '../scripts/hook-bridge.mjs';
-import { initWorkspace, startRun } from '../src/runtime/kernel.mjs';
+import {
+  compilePackage,
+  createInstance,
+  initWorkspace,
+  listEvidence,
+  startRun,
+  statusRun
+} from '../src/runtime/kernel.mjs';
 import { readEvents } from '../src/runtime/events.mjs';
 
 function substituteCodeAgentPluginRoots(command, { codeagentRoot, claudeRoot }) {
@@ -883,13 +890,20 @@ test('runHookBridge appends host event to latest Harness run when HARNESS_ROOT i
     }
   });
   const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const gatewayEvent = events.find((event) => event.type === 'hook.gateway.received');
+  const hostEvent = events.find((event) => event.type === 'action.requested');
+  const evidence = await listEvidence({ root, runId: 'run-hook' });
+  const hookEvidence = evidence.find((record) => record.kind === 'hook_gateway');
 
   assert.equal(result.ok, true);
   assert.equal(result.appended, true);
-  assert.equal(events.at(-1).type, 'action.requested');
-  assert.equal(events.at(-1).actor.actor_id, 'codeagentcli');
-  assert.equal(events.at(-2).type, 'policy.evaluated');
-  assert.equal(events.at(-1).result.policy_decision_id, events.at(-2).result.policy_decision_id);
+  assert.equal(result.internal_slot, 'before_tool');
+  assert.equal(gatewayEvent.result.internal_slot, 'before_tool');
+  assert.equal(hostEvent.actor.actor_id, 'codeagentcli');
+  assert.equal(hostEvent.result.policy_decision_id, events.find((event) => event.type === 'policy.evaluated').result.policy_decision_id);
+  assert.equal(hookEvidence.subject, 'before_tool');
+  assert.equal(hookEvidence.payload.correlation.correlation_id, hostEvent.result.correlation.correlation_id);
+  assert.equal(existsSync(result.gateway_record_path), true);
 });
 
 test('runHookBridge refreshes state projection after appending host event', async () => {
@@ -926,7 +940,62 @@ test('runHookBridge accepts stdin JSON with a byte order mark', async () => {
   const events = await readEvents(join(run.runDir, 'events.jsonl'));
 
   assert.equal(result.appended, true);
-  assert.equal(events.at(-1).type, 'action.requested');
+  assert.equal(result.internal_slot, 'before_tool');
+  assert.equal(events.some((event) => event.type === 'hook.gateway.received'), true);
+  assert.equal(events.some((event) => event.type === 'action.requested'), true);
+});
+
+test('runHookBridge routes denied tool hooks through Hook Gateway policy blocking', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-hook-policy-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'hook-policy-flow',
+      version: '1.0.0',
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'deny',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'hook policy validation'
+  });
+  const run = await startRun({
+    root,
+    runId: 'run-hook-policy',
+    request: 'hook policy validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runHookBridge({
+    stdin: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }),
+    env: {
+      CODEAGENT3_PLUGIN_ROOT: 'D:/plugin',
+      HARNESS_ROOT: root
+    }
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const state = await statusRun({ root, runId: 'run-hook-policy' });
+  const evidence = await listEvidence({ root, runId: 'run-hook-policy' });
+  const hookEvidence = evidence.find((record) => record.kind === 'hook_gateway');
+
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.internal_slot, 'before_tool');
+  assert.equal(events.some((event) => event.type === 'hook.gateway.blocked'), true);
+  assert.equal(state.status, 'blocked');
+  assert.equal(state.blocked_reason, 'hook_policy_denied');
+  assert.equal(hookEvidence.payload.status, 'blocked');
+  assert.equal(hookEvidence.payload.policy_effect, 'deny');
 });
 
 test('hook-bridge script entry appends host event when run by node on Windows paths', async () => {
@@ -950,8 +1019,10 @@ test('hook-bridge script entry appends host event when run by node on Windows pa
 
   assert.equal(output.ok, true);
   assert.equal(output.appended, true);
-  assert.equal(events.at(-1).type, 'action.requested');
-  assert.equal(events.at(-2).type, 'policy.evaluated');
+  assert.equal(output.internal_slot, 'before_tool');
+  assert.equal(events.some((event) => event.type === 'hook.gateway.received'), true);
+  assert.equal(events.some((event) => event.type === 'policy.evaluated'), true);
+  assert.equal(events.some((event) => event.type === 'action.requested'), true);
 });
 
 async function assertHookCommandAppendsEvent(command) {
@@ -978,8 +1049,10 @@ async function assertHookCommandAppendsEvent(command) {
 
   assert.equal(output.ok, true);
   assert.equal(output.appended, true);
-  assert.equal(events.at(-1).type, 'action.requested');
-  assert.equal(events.at(-2).type, 'policy.evaluated');
+  assert.equal(output.internal_slot, 'before_tool');
+  assert.equal(events.some((event) => event.type === 'hook.gateway.received'), true);
+  assert.equal(events.some((event) => event.type === 'policy.evaluated'), true);
+  assert.equal(events.some((event) => event.type === 'action.requested'), true);
 }
 
 test('hook command works after current CodeAgentCLI substitutes CODEAGENT3 plugin root literal', async () => {

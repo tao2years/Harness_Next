@@ -2,6 +2,25 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Hook Gateway Runtime
+
+Hook Gateway 首层 Runtime 入口已经落地：
+
+- Runtime 入口为 `recordHookGatewayEvent()`。
+- CodeAgentCLI hook bridge 已改为调用 Runtime Hook Gateway。
+- Gateway 将 host hook 映射为 Harness internal slot。
+- Gateway 复用 Runtime policy decision。
+- Gateway 生成 `hook.gateway.received`、normalized host event、`hook_gateway` evidence 和 gateway record。
+- policy deny 会生成 `hook.gateway.blocked` 与 `run.blocked`。
+- Workbench run snapshot 和 governance coverage 已展示 Hook Gateway 摘要。
+
+因此，Hook Gateway 缺口已从“没有 Kernel 级 Gateway 入口”缩小为：
+
+- stage executor 内部 before_stage / after_stage / before_capability / after_capability 接入 Gateway。
+- blocked hook 对 CodeAgentCLI host 的同步阻断回传协议。
+- Hook Gateway 与 trace provider 的跨系统 trace ref 关联。
+- Governance Audit Report 正式报告体中的 Hook Gateway coverage / finding。
+
 ## 最新审计增量：Runtime Stage Executor
 
 Runtime 已具备按当前 stage capability plan 自动执行的同步执行器：
@@ -95,17 +114,16 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - acceptance criteria 与 evidence gate 的映射编辑。
 - template 参数 schema 与 instance 参数之间的强绑定视图。
 
-### 2. Hook Gateway 还没有成为独立一等网关
+### 2. Hook Gateway 已有首层 Runtime 入口，内部 slot 接入仍需深化
 
-当前 codeagentcli hook bridge、adapter invocation、policy decision 已存在，但 Hook Gateway 作为统一 before_stage / before_task / before_tool / after_tool / on_failure / before_commit 控制层还没有完整抽象。
+当前 CodeAgentCLI host hook 已进入 Kernel Hook Gateway，并形成 internal slot、policy、event、evidence 和 Workbench audit surface。剩余问题是把 Runtime 内部 stage / capability slot 也接入 Gateway，并增强 host 同步阻断回传。
 
 需要补齐：
 
-- Hook contract。
-- Hook event normalization。
-- Hook policy decision。
-- Hook evidence / trace correlation。
-- Hook gateway audit view。
+- before_stage / after_stage / before_capability / after_capability 接入。
+- CodeAgentCLI host blocked 同步回传。
+- Hook trace ref 关联增强。
+- Governance Audit Report 正式 coverage / finding。
 
 ### 3. Runtime 自动驱动 Agent / Skill / Tool / MCP / Human 的闭环仍需深化
 
@@ -158,7 +176,7 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Hook Gateway 一等化：把 codeagentcli hook、policy、trace、evidence 统一成网关。
+1. Stage executor 内部 Hook Gateway 接入：把 before_stage / after_stage / before_capability / after_capability 接入网关。
 2. Stage executor resume / recover：让 blocked / failed / approval_required 执行可恢复。
 3. Lifecycle resume / recover：让生命周期启动链路可恢复。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。

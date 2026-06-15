@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-hook-gateway-runtime.md`
+   Hook Gateway Runtime、host hook 到 internal slot、policy decision、hook_gateway evidence 和 Workbench audit surface。
 2. `docs/trace/2026-06-15-runtime-stage-executor.md`
    Runtime Stage Executor、当前 stage capability 自动执行、adapter_result evidence、validation / advance 和执行记录。
 2. `docs/review/2026-06-15-full-requirements-current-audit.md`

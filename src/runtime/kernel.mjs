@@ -4200,6 +4200,189 @@ export async function executeCurrentStage({
   return executionRecord;
 }
 
+export async function recordHookGatewayEvent({
+  root,
+  runId,
+  normalizedEvent,
+  provider = 'codeagentcli'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId ?? 'latest');
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'));
+  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const internalSlot = internalHookSlotForHostEvent(normalizedEvent);
+  const capability = capabilityForHookGatewayEvent(normalizedEvent, internalSlot);
+  const actor = normalizedEvent.actor?.actor_id ?? provider;
+  const receivedAt = new Date().toISOString();
+  const correlation = createHookGatewayCorrelation({
+    runId: resolvedRunId,
+    stageId: currentStage,
+    provider,
+    adapterId: normalizedEvent.adapter_id ?? provider,
+    hostHook: normalizedEvent.host_hook,
+    internalSlot,
+    eventType: normalizedEvent.type
+  });
+  const hookEventId = `hook-${sha256Hex({
+    run_id: resolvedRunId,
+    stage_id: currentStage,
+    provider,
+    host_hook: normalizedEvent.host_hook,
+    internal_slot: internalSlot,
+    type: normalizedEvent.type,
+    raw: normalizedEvent.raw ?? {},
+    received_at: receivedAt
+  }).slice(0, 16)}`;
+
+  const gatewayEvent = await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'hook.gateway.received',
+    stage_id: currentStage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    result: {
+      status: 'received',
+      hook_event_id: hookEventId,
+      provider,
+      adapter_id: normalizedEvent.adapter_id ?? provider,
+      host_hook: normalizedEvent.host_hook,
+      internal_slot: internalSlot,
+      event_type: normalizedEvent.type,
+      capability,
+      correlation
+    }
+  });
+  const policy = await appendPolicyDecision(eventsPath, {
+    runId: resolvedRunId,
+    actor,
+    capability,
+    stageId: currentStage,
+    rules: await mergedPolicyRules({ root, packageLock, instanceLock })
+  });
+  const status = policyAllowsExecution(policy) ? 'observed' : 'blocked';
+  const hostEvent = await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: status === 'blocked' ? 'hook.gateway.blocked' : normalizedEvent.type,
+    stage_id: currentStage,
+    actor: normalizedEvent.actor ?? { actor_id: actor, actor_type: 'runtime_host' },
+    policy_decision_id: policy.policy_decision_id,
+    result: {
+      status,
+      hook_event_id: hookEventId,
+      adapter_id: normalizedEvent.adapter_id ?? provider,
+      provider,
+      host_hook: normalizedEvent.host_hook,
+      internal_slot: internalSlot,
+      event_type: normalizedEvent.type,
+      capability,
+      correlation,
+      policy_decision_id: policy.policy_decision_id,
+      policy_effect: policy.effect,
+      gateway_event_hash: gatewayEvent.event_hash
+    },
+    trace_refs: [],
+    raw: normalizedEvent.raw ?? {}
+  });
+  const gatewayRecord = {
+    schema_version: 1,
+    hook_event_id: hookEventId,
+    run_id: resolvedRunId,
+    stage_id: currentStage,
+    status,
+    provider,
+    adapter_id: normalizedEvent.adapter_id ?? provider,
+    host_hook: normalizedEvent.host_hook,
+    internal_slot: internalSlot,
+    event_type: normalizedEvent.type,
+    capability,
+    actor: normalizedEvent.actor ?? { actor_id: actor, actor_type: 'runtime_host' },
+    policy_decision_id: policy.policy_decision_id,
+    policy_effect: policy.effect,
+    correlation,
+    raw_input_hash: sha256Hex(normalizedEvent.raw ?? {}),
+    gateway_event_hash: gatewayEvent.event_hash,
+    host_event_hash: hostEvent.event_hash,
+    received_at: receivedAt
+  };
+  const gatewayRecordPath = join(runDir, 'hooks', 'gateway', `${hookEventId}.json`);
+  await writeJsonFile(gatewayRecordPath, gatewayRecord);
+  const evidence = createEvidenceRecord({
+    runId: resolvedRunId,
+    kind: 'hook_gateway',
+    producerEventId: hostEvent.event_hash,
+    subject: internalSlot,
+    payload: {
+      hook_event_id: hookEventId,
+      provider,
+      adapter_id: normalizedEvent.adapter_id ?? provider,
+      host_hook: normalizedEvent.host_hook,
+      internal_slot: internalSlot,
+      event_type: normalizedEvent.type,
+      capability,
+      status,
+      policy_decision_id: policy.policy_decision_id,
+      policy_effect: policy.effect,
+      correlation,
+      raw_input_hash: gatewayRecord.raw_input_hash,
+      gateway_record_path: gatewayRecordPath
+    },
+    gateRefs: gateRefsForRequirement(packageLock, currentStage, {
+      kind: 'hook_gateway',
+      subject: internalSlot
+    }),
+    source: provider
+  });
+  const evidencePath = await writeEvidenceRecord(join(runDir, 'evidence'), evidence);
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'evidence.created',
+    stage_id: currentStage,
+    actor: { actor_id: 'runtime', actor_type: 'system' },
+    evidence_refs: [evidence.evidence_id],
+    result: {
+      status: 'created',
+      evidence_id: evidence.evidence_id,
+      hook_event_id: hookEventId,
+      correlation
+    }
+  });
+  if (status === 'blocked') {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.blocked',
+      stage_id: currentStage,
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'blocked',
+        reason: 'hook_policy_denied',
+        hook_event_id: hookEventId,
+        policy_decision_id: policy.policy_decision_id
+      }
+    });
+    await writeJsonFile(join(runDir, 'latest.json'), {
+      run_id: resolvedRunId,
+      status: 'blocked',
+      current_stage: currentStage,
+      reason: 'hook_policy_denied'
+    });
+  }
+  await writeState(runDir);
+  return {
+    status,
+    appended: true,
+    run_id: resolvedRunId,
+    event_hash: hostEvent.event_hash,
+    hook_event_id: hookEventId,
+    internal_slot: internalSlot,
+    gateway_record: gatewayRecord,
+    gateway_record_path: gatewayRecordPath,
+    evidence,
+    evidencePath,
+    policy
+  };
+}
+
 export async function recordFileArtifactEvidence({
   root,
   runId,
@@ -6724,6 +6907,65 @@ function subjectForCapability(packageLock, currentStage, capability, binding) {
     return subject === capability || subject === adapterOperationKey || subject === binding.operation;
   });
   return exact ?? requiredSubjects[0] ?? capability;
+}
+
+function internalHookSlotForHostEvent(normalizedEvent) {
+  const hostHook = normalizedEvent?.host_hook;
+  const map = {
+    SessionStart: 'before_run',
+    UserPromptSubmit: 'before_task',
+    PreToolUse: 'before_tool',
+    PostToolUse: 'after_tool',
+    PostToolUseFailure: 'on_failure',
+    Stop: 'after_run'
+  };
+  const slot = map[hostHook];
+  if (!slot) {
+    throw new Error(`Unsupported Hook Gateway host hook: ${hostHook}`);
+  }
+  return slot;
+}
+
+function capabilityForHookGatewayEvent(normalizedEvent, internalSlot) {
+  if (normalizedEvent?.host_hook === 'PreToolUse') {
+    const toolName = String(normalizedEvent.raw?.tool_name ?? normalizedEvent.raw?.toolName ?? '').toLowerCase();
+    return toolName === 'bash' ? 'bash_command' : 'tool.use';
+  }
+  if (normalizedEvent?.host_hook === 'PostToolUse' || normalizedEvent?.host_hook === 'PostToolUseFailure') {
+    return 'tool_result';
+  }
+  return internalSlot.startsWith('before_') || internalSlot.startsWith('after_') ? 'host_event' : 'hook_event';
+}
+
+function createHookGatewayCorrelation({
+  runId,
+  stageId,
+  provider,
+  adapterId,
+  hostHook,
+  internalSlot,
+  eventType
+}) {
+  const seed = {
+    run_id: runId,
+    stage_id: stageId,
+    provider,
+    adapter_id: adapterId,
+    host_hook: hostHook,
+    internal_slot: internalSlot,
+    event_type: eventType
+  };
+  return {
+    correlation_id: `corr-hook-${sha256Hex(seed).slice(0, 16)}`,
+    kind: 'hook_gateway',
+    run_id: runId,
+    stage_id: stageId,
+    provider,
+    adapter_id: adapterId,
+    host_hook: hostHook,
+    internal_slot: internalSlot,
+    event_type: eventType
+  };
 }
 
 function transitionsFrom(packageLock, currentStage) {

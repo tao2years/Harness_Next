@@ -1043,7 +1043,9 @@ function summarizeRunGovernanceScope(run) {
     trace_count: run.trace_count ?? 0,
     target_paths: run.target_paths ?? [],
     permission_count: run.permissions?.length ?? 0,
-    adapter_count: run.adapter_bindings?.length ?? 0
+    adapter_count: run.adapter_bindings?.length ?? 0,
+    hook_gateway_record_count: run.hook_gateway?.record_count ?? 0,
+    hook_gateway_blocked_count: run.hook_gateway?.blocked_count ?? 0
   };
 }
 
@@ -1159,6 +1161,8 @@ function summarizeGovernanceCoverage({
     instance_scope_count: instanceScopes.length,
     enforced_permission_count: instanceScopes.reduce((sum, scope) => sum + (scope.enforced_permission_count ?? 0), 0),
     run_scope_count: runScopes.length,
+    hook_gateway_record_count: runScopes.reduce((sum, scope) => sum + (scope.hook_gateway_record_count ?? 0), 0),
+    hook_gateway_blocked_count: runScopes.reduce((sum, scope) => sum + (scope.hook_gateway_blocked_count ?? 0), 0),
     policy_violation_count: policyViolations.length
   };
 }
@@ -1777,6 +1781,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const state = await readJsonFile(join(harnessRoot, 'runs', runId, 'state.json'), null);
     const instance = await readJsonFile(join(harnessRoot, 'runs', runId, 'instance.lock.json'), null);
     const packageLock = await readJsonFile(join(harnessRoot, 'runs', runId, 'package.lock.json'), null);
+    const hookGateway = await readRunHookGateway(join(harnessRoot, 'runs', runId));
     runs.push({
       run_id: runId,
       request: run?.request ?? null,
@@ -1795,10 +1800,51 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       target_paths: instance?.target_paths ?? [],
       permissions: instance?.permissions ?? [],
       adapter_bindings: instance?.adapter_bindings ?? [],
+      hook_gateway: hookGateway,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function readRunHookGateway(runDir) {
+  const records = await readJsonFiles(join(runDir, 'hooks', 'gateway'));
+  const events = await readRunEvents(runDir);
+  const gatewayEvents = events.filter((event) => event.type === 'hook.gateway.received' || event.type === 'hook.gateway.blocked');
+  const slotCounts = {};
+  for (const record of records) {
+    const slot = record.internal_slot ?? 'unknown';
+    slotCounts[slot] = (slotCounts[slot] ?? 0) + 1;
+  }
+  return {
+    record_count: records.length,
+    event_count: gatewayEvents.length,
+    blocked_count: records.filter((record) => record.status === 'blocked').length,
+    observed_count: records.filter((record) => record.status === 'observed').length,
+    slots: slotCounts,
+    latest: records
+      .slice()
+      .sort((a, b) => String(b.received_at ?? '').localeCompare(String(a.received_at ?? '')))
+      .slice(0, 5)
+      .map(summarizeHookGatewayRecord)
+  };
+}
+
+function summarizeHookGatewayRecord(record) {
+  return {
+    hook_event_id: record.hook_event_id,
+    status: record.status,
+    provider: record.provider ?? null,
+    adapter_id: record.adapter_id ?? null,
+    host_hook: record.host_hook ?? null,
+    internal_slot: record.internal_slot ?? null,
+    event_type: record.event_type ?? null,
+    capability: record.capability ?? null,
+    policy_decision_id: record.policy_decision_id ?? null,
+    policy_effect: record.policy_effect ?? null,
+    correlation_id: record.correlation?.correlation_id ?? null,
+    received_at: record.received_at ?? null
+  };
 }
 
 function summarizeStageGraph(packageLock, currentStage) {

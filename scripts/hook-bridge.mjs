@@ -2,10 +2,8 @@
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeHostEvent, resolvePluginRoot } from '../src/adapter/codeagentcli.mjs';
-import { readJsonFile, writeJsonFile } from '../src/core/fs.mjs';
-import { appendEvent, readEvents } from '../src/runtime/events.mjs';
-import { createPolicyDecision } from '../src/runtime/policy.mjs';
-import { projectRunState, stateHash } from '../src/runtime/state.mjs';
+import { readJsonFile } from '../src/core/fs.mjs';
+import { recordHookGatewayEvent } from '../src/runtime/kernel.mjs';
 
 async function readStdin() {
   if (process.stdin.isTTY) {
@@ -45,52 +43,21 @@ async function appendToLatestRun(normalized, env) {
   if (!latest?.run_id) {
     return { appended: false, reason: 'latest_run_not_found' };
   }
-  const runDir = latest.run_dir ?? join(root, '.harness', 'runs', latest.run_id);
-  const policy = createPolicyDecision({
-    actor: normalized.actor.actor_id,
-    capability: capabilityForHostEvent(normalized.host_hook),
-    resourceScope: 'repo'
+  const result = await recordHookGatewayEvent({
+    root,
+    runId: latest.run_id,
+    normalizedEvent: normalized,
+    provider: normalized.adapter_id ?? 'codeagentcli'
   });
-  await appendEvent(join(runDir, 'events.jsonl'), {
-    run_id: latest.run_id,
-    type: 'policy.evaluated',
-    actor: { actor_id: 'runtime', actor_type: 'system' },
-    result: policy
-  });
-  const event = await appendEvent(join(runDir, 'events.jsonl'), {
-    run_id: latest.run_id,
-    type: normalized.type,
-    actor: normalized.actor,
-    result: {
-      status: 'observed',
-      adapter_id: normalized.adapter_id,
-      host_hook: normalized.host_hook,
-      policy_decision_id: policy.policy_decision_id
-    },
-    trace_refs: [],
-    raw: normalized.raw
-  });
-  await writeState(runDir);
-  return { appended: true, event_hash: event.event_hash };
-}
-
-async function writeState(runDir) {
-  const events = await readEvents(join(runDir, 'events.jsonl'));
-  const projection = projectRunState(events);
-  await writeJsonFile(join(runDir, 'state.json'), {
-    ...projection,
-    projection_hash: stateHash(projection)
-  });
-}
-
-function capabilityForHostEvent(hostHook) {
-  if (hostHook === 'PreToolUse') {
-    return 'bash_command';
-  }
-  if (hostHook === 'PostToolUse' || hostHook === 'PostToolUseFailure') {
-    return 'tool_result';
-  }
-  return 'host_event';
+  return {
+    appended: true,
+    status: result.status,
+    event_hash: result.event_hash,
+    hook_event_id: result.hook_event_id,
+    internal_slot: result.internal_slot,
+    evidence_id: result.evidence.evidence_id,
+    gateway_record_path: result.gateway_record_path
+  };
 }
 
 export function isMainModule(metaUrl, argvPath) {

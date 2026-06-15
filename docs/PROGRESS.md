@@ -1,5 +1,49 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Hook Gateway Runtime
+
+更新时间：2026-06-15 09:45:00 +08:00
+当前分支：`wt/runtime-kernel-dev`
+
+本轮推进目标：把 CodeAgentCLI hook bridge 从脚本直写 run event，推进为 Runtime Kernel 内的一等 Hook Gateway，形成 host hook -> internal slot -> policy -> event -> evidence -> audit view 的闭环。
+
+已完成：
+
+- Runtime Kernel 新增 `recordHookGatewayEvent()`。
+- `scripts/hook-bridge.mjs` 改为调用 Runtime Hook Gateway。
+- Gateway 生成 `.harness/runs/{run_id}/hooks/gateway/{hook_event_id}.json`。
+- Gateway 写入 `hook.gateway.received` 事件。
+- Gateway 复用 Runtime policy decision。
+- policy deny 时写入 `hook.gateway.blocked` 和 `run.blocked`。
+- Gateway 继续写入 normalized host event。
+- Gateway 生成 `hook_gateway` evidence。
+- Workbench run snapshot 新增 `hook_gateway` 摘要。
+- Workbench governance coverage 新增 Hook Gateway 计数。
+- Workbench Run 列表与 Governance Audit 区展示 Hook Gateway 摘要。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-hook-gateway-runtime.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/hook-bridge.mjs
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --check test/codeagentcli.test.mjs
+node --check test/workbench.test.mjs
+node --test test/codeagentcli.test.mjs --test-name-pattern "runHookBridge|hook-bridge|hook command"
+node --test test/workbench.test.mjs --test-name-pattern "Hook Gateway audit coverage"
+```
+
+下一步优先级：
+1. 将 stage executor 内部 before_stage / after_stage / before_capability / after_capability 接入 Hook Gateway。
+2. Stage executor resume / recover。
+3. Lifecycle resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目 dogfood。
+
 ## 最新增量：Runtime Stage Executor
 
 更新时间：2026-06-15 09:05:00 +08:00
@@ -39,7 +83,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench server execut
 ```
 
 下一步优先级：
-1. Hook Gateway 一等化。
+1. Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余 stage executor 内部 slot 接入。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目 dogfood。
