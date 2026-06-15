@@ -30,6 +30,8 @@ import {
   renewRunAutoDriverLease,
   enqueueRunAutoDriver,
   runAutoDriverWorker,
+  recordAutoDriverWorkerHeartbeat,
+  runAutoDriverScheduler,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
@@ -1964,6 +1966,176 @@ test('runAutoDriverWorker processes queued automatic driver jobs', async () => {
   assert.equal(events.some((event) => event.type === 'run.auto_driver.queued'), true);
   assert.equal(events.some((event) => event.type === 'run.auto_driver.worker_started'), true);
   assert.equal(events.some((event) => event.type === 'run.auto_driver.worker_completed'), true);
+});
+
+test('runAutoDriverScheduler processes queued jobs across runs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-scheduler-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'auto-driver-scheduler-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'auto driver scheduler validation'
+  });
+  for (const runId of ['run-auto-scheduler-a', 'run-auto-scheduler-b']) {
+    await startRun({
+      root,
+      runId,
+      request: 'auto driver scheduler validation',
+      packageLockPath: compiled.packageLockPath,
+      instanceLockPath: instance.instanceLockPath,
+      runRequest: {
+        request: 'auto driver scheduler validation',
+        spec_ref: { package_id: 'auto-driver-scheduler-flow', version: '1.0.0' },
+        instance_ref: instance.instanceId,
+        inputs: {
+          'ci.run_check': {
+            check: runId,
+            command: process.execPath,
+            args: ['-e', `console.log(${JSON.stringify(runId)})`]
+          }
+        },
+        execution: {
+          mode: 'automatic',
+          auto_advance: true
+        },
+        trace: { provider: 'ccrt', required: false }
+      }
+    });
+    await enqueueRunAutoDriver({ root, runId, actor: 'scheduler-test' });
+  }
+
+  const scheduler = await runAutoDriverScheduler({
+    root,
+    actor: 'scheduler-test',
+    maxRuns: 10,
+    maxJobsPerRun: 1
+  });
+  const latest = JSON.parse(await readFile(join(root, '.harness', 'scheduler', 'auto-driver', 'latest.json'), 'utf8'));
+  const schedulerEvents = await readEvents(join(root, '.harness', 'scheduler', 'auto-driver', 'events.jsonl'));
+
+  assert.equal(scheduler.processed_run_count, 2);
+  assert.equal(scheduler.processed_job_count, 2);
+  assert.equal(latest.scheduler_id, scheduler.scheduler_id);
+  assert.equal((await statusRun({ root, runId: 'run-auto-scheduler-a' })).status, 'completed');
+  assert.equal((await statusRun({ root, runId: 'run-auto-scheduler-b' })).status, 'completed');
+  assert.deepEqual(schedulerEvents.map((event) => event.type), [
+    'auto_driver.scheduler.tick_started',
+    'auto_driver.scheduler.tick_completed'
+  ]);
+});
+
+test('Auto Driver scheduler handles stale running jobs and worker heartbeats', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-stale-'));
+  await startRun({
+    root,
+    runId: 'run-auto-stale',
+    request: 'auto driver stale worker validation',
+    runRequest: {
+      request: 'auto driver stale worker validation',
+      execution: {
+        mode: 'manual',
+        auto_advance: false
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  const job = await enqueueRunAutoDriver({ root, runId: 'run-auto-stale', actor: 'scheduler-test' });
+  const queuePath = join(root, '.harness', 'runs', 'run-auto-stale', 'executions', 'auto', 'queue', `${job.job_id}.json`);
+  const staleJob = {
+    ...job,
+    status: 'running',
+    worker: 'worker-lost',
+    attempt_count: 1,
+    heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+    updated_at: new Date(Date.now() - 60000).toISOString()
+  };
+  await writeFile(queuePath, `${JSON.stringify(staleJob, null, 2)}\n`, 'utf8');
+
+  const scheduler = await runAutoDriverScheduler({
+    root,
+    actor: 'scheduler-test',
+    maxRuns: 1,
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+  const failedJob = JSON.parse(await readFile(queuePath, 'utf8'));
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-auto-stale', 'events.jsonl'));
+
+  assert.equal(scheduler.failed_stale_job_count, 1);
+  assert.equal(failedJob.status, 'failed');
+  assert.equal(failedJob.error, 'stale_worker_heartbeat_retry_exhausted');
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.scheduler_failed_stale_job'), true);
+
+  const heartbeatJob = await enqueueRunAutoDriver({ root, runId: 'run-auto-stale', actor: 'scheduler-test' });
+  const heartbeatPath = join(root, '.harness', 'runs', 'run-auto-stale', 'executions', 'auto', 'queue', `${heartbeatJob.job_id}.json`);
+  await writeFile(
+    heartbeatPath,
+    `${JSON.stringify({
+      ...heartbeatJob,
+      status: 'running',
+      worker: 'worker-alive',
+      heartbeat_at: new Date(Date.now() - 1000).toISOString(),
+      heartbeat_count: 1,
+      updated_at: new Date(Date.now() - 1000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const heartbeat = await recordAutoDriverWorkerHeartbeat({
+    root,
+    runId: 'run-auto-stale',
+    jobId: heartbeatJob.job_id,
+    actor: 'worker-alive'
+  });
+  const heartbeatEvents = await readEvents(join(root, '.harness', 'runs', 'run-auto-stale', 'events.jsonl'));
+
+  assert.equal(heartbeat.status, 'running');
+  assert.equal(heartbeat.heartbeat_count, 2);
+  assert.equal(heartbeat.heartbeat_by, 'worker-alive');
+  assert.equal(heartbeatEvents.some((event) => event.type === 'run.auto_driver.worker_heartbeat'), true);
 });
 
 test('executeRunAutoDriver protects active leases and renews them', async () => {

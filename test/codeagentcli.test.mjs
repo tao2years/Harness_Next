@@ -263,6 +263,50 @@ test('parseCliArgs dispatches supported harness commands', () => {
     leaseId: 'adl-1',
     actor: 'worker'
   });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'auto-driver-heartbeat',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--job-id',
+    'adj-1',
+    '--actor',
+    'worker'
+  ]), {
+    command: 'auto-driver-heartbeat',
+    subcommand: 'auto-driver-heartbeat',
+    root: 'D:/repo',
+    runId: 'run-1',
+    jobId: 'adj-1',
+    actor: 'worker'
+  });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'auto-driver-scheduler',
+    '--root',
+    'D:/repo',
+    '--max-runs',
+    '5',
+    '--max-jobs-per-run',
+    '2',
+    '--stale-job-ms',
+    '1000',
+    '--retry-limit',
+    '3',
+    '--actor',
+    'scheduler'
+  ]), {
+    command: 'auto-driver-scheduler',
+    subcommand: 'auto-driver-scheduler',
+    root: 'D:/repo',
+    maxRuns: 5,
+    maxJobsPerRun: 2,
+    staleJobMs: 1000,
+    retryLimit: 3,
+    actor: 'scheduler'
+  });
   assert.deepEqual(parseCliArgs(['compile', '--root', 'D:/repo']), {
     command: 'compile',
     root: 'D:/repo'

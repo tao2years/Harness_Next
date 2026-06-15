@@ -2668,7 +2668,7 @@ function render(snapshot) {
   renderProviderManagement(snapshot.governance?.audit ?? null);
   renderContextLifecycle(snapshot.contexts ?? []);
   attachContextDetailLinks(snapshot.contexts ?? []);
-  renderRuns(snapshot.runs);
+  renderRuns(snapshot.runs, snapshot.auto_driver_scheduler ?? null);
   renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
   renderTraces(snapshot.traces);
@@ -3311,15 +3311,21 @@ function renderContextDetail(detail) {
   target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(detail.context_id) + '</div><div class="muted">' + escapeHtml(detail.run_id) + ' · ' + escapeHtml(item.source ?? 'unknown') + ' · ' + escapeHtml(item.path ?? item.source_path ?? 'no path') + '</div></div><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status ?? 'unknown') + '</span></div><div class="muted">hash ' + escapeHtml(shortHash(item.context_hash)) + ' · stage ' + escapeHtml((item.stage_refs ?? []).join(', ') || 'all') + '</div><div class="muted">summary ' + escapeHtml(item.summary ?? '') + '</div><div class="muted">drift ' + escapeHtml(item.drift?.status ?? 'none') + ' · governance ' + escapeHtml(item.governance?.decision ?? 'none') + '</div><h3>生命周期事件</h3>' + (events || '<div class="empty">暂无生命周期事件</div>') + '<h3>关联 Evidence</h3>' + (evidence || '<div class="empty">暂无关联 Evidence</div>') + '<h3>关联 Trace</h3>' + (traces || '<div class="empty">暂无关联 Trace</div>') + '<h3>关联 Recovery</h3>' + (recoveryPlan + recoveryExecutions || '<div class="empty">暂无关联 Recovery</div>') + '<h3>关联审计</h3>' + (findings || '<div class="empty">暂无关联审计 finding</div>') + '</article>';
 }
 
-function renderRuns(runs) {
+function renderRuns(runs, scheduler) {
   const target = document.getElementById('runs');
   if (runs.length === 0) {
     target.innerHTML = '<div class="empty">暂无 Run</div>';
     return;
   }
+  const schedulerLine = scheduler?.latest
+    ? ' · Auto Scheduler ' + escapeHtml(scheduler.latest.processed_job_count ?? 0) + ' jobs / requeued ' + escapeHtml(scheduler.latest.requeued_job_count ?? 0) + ' / failed stale ' + escapeHtml(scheduler.latest.failed_stale_job_count ?? 0)
+    : '';
   target.innerHTML = runs.map((run) => {
     const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : '未知 Package';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + '</span></div>';
+    const autoDriver = run.auto_driver
+      ? ' · Auto Queue ' + escapeHtml(run.auto_driver.pending_queue_count ?? 0) + '/' + escapeHtml(run.auto_driver.queue_count ?? 0)
+      : '';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + schedulerLine + '</span></div>';
   }).join('');
 }
 

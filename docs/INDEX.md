@@ -42,6 +42,8 @@
    Auto Driver Lease / Resume、自动驱动租约、暂停、恢复、CLI / Workbench 入口和 snapshot 可观察性。
 2. `docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md`
    Auto Driver Queue / Worker / Lease Renewal、自动驱动队列、worker 领取、lease 续约、过期和抢占保护。
+2. `docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md`
+   Auto Driver Scheduler / Heartbeat / Stale Retry、跨 run 调度 tick、worker 心跳、stale job retry 和失败事实。
 2. `docs/review/2026-06-15-full-requirements-current-audit.md`
    完整需求当前审计、已完成能力、剩余核心缺口和最高优先级。
 2. `docs/trace/2026-06-15-lifecycle-detail.md`

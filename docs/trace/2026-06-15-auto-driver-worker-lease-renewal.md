@@ -85,7 +85,7 @@ node --test test\kernel.test.mjs --test-name-pattern "AutoDriverWorker|auto driv
 
 ## 后续
 
-- 需要把 `runAutoDriverWorker()` 提升为常驻 daemon / scheduler，支持跨 run 扫描、心跳、并发上限和失败重试。
+- Auto Driver scheduler tick、跨 run 扫描、worker 心跳、stale retry 和 stale failure 已在 `docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md` 落地。
 - Lifecycle 需要把 Auto Driver queue、worker、lease renewal、lease expired 纳入 phase 级恢复视图。
 - Workbench 可以把 approval signal 与审批表单自动联动，减少人工复制字段。
 - `codeagentcli.execute` adapter 仍需在外部项目 dogfood 中验证长任务真实执行链路。

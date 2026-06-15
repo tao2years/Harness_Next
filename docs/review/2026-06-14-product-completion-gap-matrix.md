@@ -88,7 +88,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
-- Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
+- Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
 
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -1466,6 +1466,28 @@ docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
 - 未过期 active lease 抢占保护。
 
 剩余缺口更新：
-- 常驻 daemon / scheduler、跨 run 调度、worker 心跳、并发上限和失败重试仍需深化。
+- scheduler tick、跨 run 调度、worker 心跳、stale retry 和 stale failure 已在后续增量落地。
 - Lifecycle phase 级 Auto Driver queue / worker / lease 状态汇总仍需深化。
 - Workbench approval signal 与审批表单自动联动仍需深化。
+
+# 最新更新：Auto Driver Scheduler / Heartbeat / Stale Retry
+
+本轮关闭 Auto Driver 缺少跨 run 调度 tick、worker 心跳、stale running job retry 和超限失败事实的缺口。自动驱动现在可以由 scheduler 扫描多个 run 的 queue，worker 可以记录 heartbeat，失联 job 可以重新排队或进入 failed。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
+```
+
+已关闭：
+- Runtime `runAutoDriverScheduler()` 和 `recordAutoDriverWorkerHeartbeat()`。
+- CLI `run auto-driver-scheduler` / `run auto-driver-heartbeat`。
+- `.harness/scheduler/auto-driver/` 全局 scheduler ledger。
+- `auto_driver.scheduler.tick_started` / `auto_driver.scheduler.tick_completed` 事件。
+- `run.auto_driver.worker_heartbeat`、`run.auto_driver.scheduler_requeued`、`run.auto_driver.scheduler_failed_stale_job` 事件。
+- Workbench snapshot 中的 scheduler latest tick 和 queue heartbeat 字段。
+
+剩余缺口更新：
+- 真正后台进程或云端定时任务托管仍需深化。
+- Lifecycle phase 级 scheduler / heartbeat / stale retry 汇总仍需深化。
+- Workbench Scheduler Console 仍可继续增强。

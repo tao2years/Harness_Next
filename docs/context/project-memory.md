@@ -1,5 +1,32 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Auto Driver Scheduler / Heartbeat / Stale Retry
+
+更新时间：2026-06-15
+
+Auto Driver 已经具备 scheduler tick、worker heartbeat、stale retry 和 stale failure 事实链。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
+```
+
+当前事实：
+- `runAutoDriverScheduler()` 会扫描 `.harness/runs/*/executions/auto/queue/*.json`。
+- Scheduler tick 写入 `.harness/scheduler/auto-driver/{scheduler_id}.json`、`latest.json` 和 hash-chained `events.jsonl`。
+- Scheduler 全局事件为 `auto_driver.scheduler.tick_started` 和 `auto_driver.scheduler.tick_completed`。
+- `recordAutoDriverWorkerHeartbeat()` 会更新 running job 的 `heartbeat_at`、`heartbeat_by` 和 `heartbeat_count`。
+- Worker 领取 job 时会写入 `attempt_count` 和首次 `heartbeat_at`。
+- stale running job 未超过 `retry_limit` 时重新排队，并写入 `run.auto_driver.scheduler_requeued`。
+- stale running job 达到 `retry_limit` 时进入 failed，并写入 `run.auto_driver.scheduler_failed_stale_job`。
+- CLI 已有 `run auto-driver-scheduler` 和 `run auto-driver-heartbeat`。
+- Workbench snapshot 暴露 `auto_driver_scheduler.latest`、scheduler event log 和 queue heartbeat 字段。
+
+当前仍待深化：
+- 需要把 scheduler tick 托管为真正后台进程或云端定时任务。
+- Lifecycle 需要纳入 scheduler tick、heartbeat、stale retry 和 stale failure 状态。
+- Workbench 可以继续扩展 Scheduler Console。
+
 ## 最新记忆：Auto Driver Queue / Worker / Lease Renewal
 
 更新时间：2026-06-15
@@ -22,7 +49,7 @@ docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
 - Workbench snapshot 暴露 `auto_driver.queue_count`、`auto_driver.pending_queue_count` 和最近 queue jobs。
 
 当前仍待深化：
-- 需要常驻 daemon / scheduler、跨 run 扫描、worker 心跳、并发上限和失败重试。
+- scheduler tick、跨 run 扫描、worker 心跳、stale retry 和 stale failure 已在后续增量落地。
 - Lifecycle 需要纳入 Auto Driver queue / worker / lease renewal / lease expired 状态。
 - `codeagentcli.execute` adapter 需要在外部项目 dogfood 中验证长任务真实执行链路。
 
@@ -278,7 +305,7 @@ Auto Driver：
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
+4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

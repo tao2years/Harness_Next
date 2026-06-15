@@ -99,7 +99,7 @@ docs/trace/2026-06-15-cloud-run-request-to-run.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 将 schema validation finding 纳入发布前治理审查。
-- Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
+- Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
 
 ## 最新审计增量：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -404,7 +404,7 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试：让自动驱动具备外部进程级长任务控制能力。
+1. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义：让自动驱动具备外部进程级长任务控制能力。
 2. Lifecycle resume / recover：让生命周期启动链路可按 phase 恢复。
 3. Workbench approval signal 联动：把 stage execution / Auto Driver 中的 approval signal 自动带入审批操作。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
@@ -538,6 +538,32 @@ docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
 
 剩余缺口：
 
-- 需要常驻 daemon / scheduler、跨 run 调度、worker 心跳、并发上限和失败重试。
+- scheduler tick、跨 run 调度、worker 心跳、stale retry 和 stale failure 已在后续增量落地。
 - Lifecycle 仍需纳入 Auto Driver queue、worker、lease renewal、lease expired 状态。
 - Workbench 需要把 approval signal 与审批表单进一步联动。
+
+# 最新审计增量：Auto Driver Scheduler / Heartbeat / Stale Retry
+
+Auto Driver 已经具备跨 run scheduler tick、worker heartbeat、stale retry 和 stale failure 事实：
+
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
+```
+
+已关闭的缺口：
+
+- Runtime 新增 `runAutoDriverScheduler()` 和 `recordAutoDriverWorkerHeartbeat()`。
+- CLI 新增 `run auto-driver-scheduler` 和 `run auto-driver-heartbeat`。
+- Scheduler tick 写入 `.harness/scheduler/auto-driver/` 全局事实。
+- Scheduler tick 能扫描多个 run 的 pending queue job 并调用 worker。
+- Worker 领取 job 时写入 attempt 和 heartbeat 字段。
+- Running job 可以通过 heartbeat 更新活性。
+- Stale running job 可以重新排队，并写入 `run.auto_driver.scheduler_requeued`。
+- Retry 超限的 stale running job 会进入 failed，并写入 `run.auto_driver.scheduler_failed_stale_job`。
+- Workbench snapshot 暴露 scheduler latest tick 与 queue heartbeat 字段。
+
+剩余缺口：
+
+- 需要把 scheduler tick 托管为真正后台进程或云端定时任务。
+- Lifecycle 仍需纳入 scheduler tick、heartbeat、stale retry 和 stale failure 状态。
+- Workbench 可以继续扩展 Scheduler Console。

@@ -17,6 +17,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const traces = await readTraces(harnessRoot);
   const adapters = await readAdapters();
   const runs = await readRuns(harnessRoot, evidence, traces);
+  const autoDriverScheduler = await readAutoDriverScheduler(harnessRoot);
   const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
   const lifecycles = await readLifecycles(harnessRoot);
@@ -39,6 +40,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     adapters,
     instances,
     runs,
+    auto_driver_scheduler: autoDriverScheduler,
     contexts,
     evidence,
     traces,
@@ -1854,6 +1856,10 @@ async function readRunAutoDriver(runDir) {
       worker: job.worker ?? null,
       driver_id: job.driver_id ?? null,
       driver_status: job.driver_status ?? null,
+      attempt_count: job.attempt_count ?? null,
+      heartbeat_at: job.heartbeat_at ?? null,
+      heartbeat_count: job.heartbeat_count ?? null,
+      stale_worker: job.stale_worker ?? null,
       queued_at: job.queued_at ?? null,
       updated_at: job.updated_at ?? null,
       error: job.error ?? null
@@ -1868,6 +1874,43 @@ async function readRunAutoDriver(runDir) {
       started_at: record.started_at ?? null,
       completed_at: record.completed_at ?? null
     }))
+  };
+}
+
+async function readAutoDriverScheduler(harnessRoot) {
+  const schedulerDir = join(harnessRoot, 'scheduler', 'auto-driver');
+  const latest = await readJsonFile(join(schedulerDir, 'latest.json'), null);
+  const eventsPath = join(schedulerDir, 'events.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  return {
+    latest: latest
+      ? {
+          scheduler_id: latest.scheduler_id,
+          status: latest.status,
+          actor: latest.actor,
+          started_at: latest.started_at,
+          completed_at: latest.completed_at,
+          scanned_run_count: latest.scanned_run_count ?? 0,
+          eligible_run_count: latest.eligible_run_count ?? 0,
+          processed_run_count: latest.processed_run_count ?? 0,
+          processed_job_count: latest.processed_job_count ?? 0,
+          requeued_job_count: latest.requeued_job_count ?? 0,
+          failed_stale_job_count: latest.failed_stale_job_count ?? 0,
+          stale_job_ms: latest.stale_job_ms ?? null,
+          retry_limit: latest.retry_limit ?? null
+        }
+      : null,
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    }
   };
 }
 

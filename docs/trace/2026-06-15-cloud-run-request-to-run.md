@@ -185,4 +185,4 @@ node --test test/workbench.test.mjs --test-name-pattern "auto-drives automatic|e
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
+4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。

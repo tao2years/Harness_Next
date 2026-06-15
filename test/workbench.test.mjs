@@ -6,7 +6,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { canonicalJson, sha256Hex } from '../src/core/hash.mjs';
-import { compilePackage, startRun } from '../src/runtime/kernel.mjs';
+import {
+  compilePackage,
+  enqueueRunAutoDriver,
+  recordAutoDriverWorkerHeartbeat,
+  runAutoDriverScheduler,
+  startRun
+} from '../src/runtime/kernel.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 import { runHookBridge } from '../scripts/hook-bridge.mjs';
 import { buildGovernanceAuditReportDetail, buildWorkbenchSnapshot } from '../src/workbench/model.mjs';
@@ -146,6 +152,61 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
   assert.equal(snapshot.governance.audit.run_scopes[0].adapter_count, 1);
 });
 
+test('workbench snapshot exposes Auto Driver scheduler and queue heartbeat facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-auto-scheduler-'));
+  await startRun({
+    root,
+    runId: 'run-workbench-auto-scheduler',
+    request: 'workbench auto scheduler visibility',
+    runRequest: {
+      request: 'workbench auto scheduler visibility',
+      execution: {
+        mode: 'manual',
+        auto_advance: false
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  const job = await enqueueRunAutoDriver({
+    root,
+    runId: 'run-workbench-auto-scheduler',
+    actor: 'snapshot-test'
+  });
+  const queuePath = join(root, '.harness', 'runs', 'run-workbench-auto-scheduler', 'executions', 'auto', 'queue', `${job.job_id}.json`);
+  await writeFile(
+    queuePath,
+    `${JSON.stringify({
+      ...job,
+      status: 'running',
+      worker: 'snapshot-worker',
+      heartbeat_at: new Date().toISOString(),
+      heartbeat_count: 1,
+      updated_at: new Date().toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await recordAutoDriverWorkerHeartbeat({
+    root,
+    runId: 'run-workbench-auto-scheduler',
+    jobId: job.job_id,
+    actor: 'snapshot-worker'
+  });
+  await runAutoDriverScheduler({
+    root,
+    actor: 'snapshot-scheduler',
+    staleJobMs: 300000
+  });
+
+  const snapshot = await buildWorkbenchSnapshot({ root });
+
+  assert.equal(snapshot.auto_driver_scheduler.latest.actor, 'snapshot-scheduler');
+  assert.equal(snapshot.auto_driver_scheduler.latest.scanned_run_count, 1);
+  assert.equal(snapshot.auto_driver_scheduler.event_log.status, 'valid');
+  assert.equal(snapshot.runs[0].auto_driver.queue[0].status, 'running');
+  assert.equal(snapshot.runs[0].auto_driver.queue[0].heartbeat_count, 2);
+  assert.equal(snapshot.runs[0].auto_driver.queue[0].worker, 'snapshot-worker');
+});
+
 test('workbench server serves the app shell and snapshot api', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-server-'));
   const compiled = await compilePackage({
@@ -255,6 +316,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/runs\/queue-auto-driver/);
     assert.match(appScript, /api\/runs\/auto-driver-worker/);
     assert.match(appScript, /api\/runs\/renew-auto-driver-lease/);
+    assert.match(appScript, /Auto Scheduler/);
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);

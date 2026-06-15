@@ -23,6 +23,7 @@
 13. `docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md`
 14. `docs/trace/2026-06-15-auto-driver-lease-resume.md`
 15. `docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md`
+16. `docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md`
 5. `docs/trace/2026-06-15-lifecycle-detail.md`
 6. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
 7. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`

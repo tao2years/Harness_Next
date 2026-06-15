@@ -31,6 +31,7 @@ export async function initWorkspace({ root }) {
     'governance',
     'instances',
     'lifecycle',
+    'scheduler',
     'runs',
     'evo',
     'changes',
@@ -4799,6 +4800,10 @@ export async function runAutoDriverWorker({
       ...job,
       status: 'running',
       started_at: startedAt,
+      heartbeat_at: startedAt,
+      heartbeat_by: actor,
+      heartbeat_count: (job.heartbeat_count ?? 0) + 1,
+      attempt_count: job.attempt_count ?? 1,
       worker: actor,
       updated_at: startedAt
     };
@@ -4871,6 +4876,191 @@ export async function runAutoDriverWorker({
     processed_count: results.length,
     results
   };
+}
+
+export async function recordAutoDriverWorkerHeartbeat({
+  root,
+  runId = 'latest',
+  jobId = 'latest',
+  actor = 'runtime-worker'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const jobs = await readAutoDriverQueueJobs(runDir);
+  const job = jobId === 'latest'
+    ? jobs.filter((candidate) => candidate.status === 'running').at(-1)
+    : jobs.find((candidate) => candidate.job_id === jobId);
+  if (!job) {
+    throw new Error(`Auto Driver queue job not found: ${jobId}`);
+  }
+  if (job.status !== 'running') {
+    throw new Error(`Auto Driver queue job is not running: ${job.status}`);
+  }
+  const heartbeatAt = new Date().toISOString();
+  const heartbeatJob = {
+    ...job,
+    heartbeat_at: heartbeatAt,
+    heartbeat_by: actor,
+    heartbeat_count: (job.heartbeat_count ?? 0) + 1,
+    updated_at: heartbeatAt
+  };
+  await writeAutoDriverQueueJob({ runDir, job: heartbeatJob });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.worker_heartbeat',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'running',
+      job_id: heartbeatJob.job_id,
+      worker: heartbeatJob.worker ?? actor,
+      heartbeat_count: heartbeatJob.heartbeat_count,
+      heartbeat_at: heartbeatAt
+    }
+  });
+  await writeState(runDir);
+  return heartbeatJob;
+}
+
+export async function runAutoDriverScheduler({
+  root,
+  actor = 'auto-driver-scheduler',
+  maxRuns = 10,
+  maxJobsPerRun = 1,
+  staleJobMs = 300000,
+  retryLimit = 2
+}) {
+  await initWorkspace({ root });
+  const startedAt = new Date().toISOString();
+  const schedulerId = `ads-${sha256Hex({ actor, started_at: startedAt }).slice(0, 16)}`;
+  const schedulerDir = join(harnessPath(root), 'scheduler', 'auto-driver');
+  const schedulerEventsPath = join(schedulerDir, 'events.jsonl');
+  await ensureDir(schedulerDir);
+  await appendEvent(schedulerEventsPath, {
+    scheduler_id: schedulerId,
+    type: 'auto_driver.scheduler.tick_started',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'running',
+      max_runs: maxRuns,
+      max_jobs_per_run: maxJobsPerRun,
+      stale_job_ms: staleJobMs,
+      retry_limit: retryLimit
+    }
+  });
+
+  const runIds = await listDirNames(join(harnessPath(root), 'runs'));
+  const runLimit = Number.isInteger(maxRuns) && maxRuns > 0 ? maxRuns : 10;
+  const jobsPerRun = Number.isInteger(maxJobsPerRun) && maxJobsPerRun > 0 ? maxJobsPerRun : 1;
+  const results = [];
+  let scannedRunCount = 0;
+  let eligibleRunCount = 0;
+  let processedRunCount = 0;
+  let processedJobCount = 0;
+  let requeuedJobCount = 0;
+  let failedStaleJobCount = 0;
+
+  for (const runId of runIds) {
+    const runDir = runPath(root, runId);
+    const eventsPath = join(runDir, 'events.jsonl');
+    const jobs = await readAutoDriverQueueJobs(runDir);
+    if (jobs.length === 0) {
+      continue;
+    }
+    scannedRunCount += 1;
+    const reconciliation = await reconcileAutoDriverQueueJobs({
+      runDir,
+      eventsPath,
+      runId,
+      actor,
+      jobs,
+      staleJobMs,
+      retryLimit
+    });
+    requeuedJobCount += reconciliation.requeued_count;
+    failedStaleJobCount += reconciliation.failed_count;
+    const pendingJobs = (await readAutoDriverQueueJobs(runDir)).filter((job) => job.status === 'pending');
+    if (pendingJobs.length === 0) {
+      results.push({
+        run_id: runId,
+        status: 'idle',
+        pending_count: 0,
+        reconciliation
+      });
+      continue;
+    }
+    eligibleRunCount += 1;
+    if (processedRunCount >= runLimit) {
+      results.push({
+        run_id: runId,
+        status: 'skipped_by_run_limit',
+        pending_count: pendingJobs.length,
+        reconciliation
+      });
+      continue;
+    }
+    const worker = await runAutoDriverWorker({
+      root,
+      runId,
+      actor: `${actor}:worker`,
+      maxJobs: jobsPerRun
+    });
+    processedRunCount += 1;
+    processedJobCount += worker.processed_count;
+    results.push({
+      run_id: runId,
+      status: worker.processed_count > 0 ? 'processed' : 'idle',
+      pending_count: pendingJobs.length,
+      reconciliation,
+      worker: {
+        processed_count: worker.processed_count,
+        results: worker.results.map((result) => ({
+          job_id: result.job?.job_id ?? null,
+          job_status: result.job?.status ?? null,
+          driver_status: result.driver?.status ?? null,
+          error: result.error ?? null
+        }))
+      }
+    });
+  }
+
+  const completedAt = new Date().toISOString();
+  const record = {
+    schema_version: 1,
+    scheduler_id: schedulerId,
+    status: 'completed',
+    actor,
+    started_at: startedAt,
+    completed_at: completedAt,
+    scanned_run_count: scannedRunCount,
+    eligible_run_count: eligibleRunCount,
+    processed_run_count: processedRunCount,
+    processed_job_count: processedJobCount,
+    requeued_job_count: requeuedJobCount,
+    failed_stale_job_count: failedStaleJobCount,
+    stale_job_ms: staleJobMs,
+    retry_limit: retryLimit,
+    max_runs: runLimit,
+    max_jobs_per_run: jobsPerRun,
+    results
+  };
+  await writeJsonFile(join(schedulerDir, `${schedulerId}.json`), record);
+  await writeJsonFile(join(schedulerDir, 'latest.json'), record);
+  await appendEvent(schedulerEventsPath, {
+    scheduler_id: schedulerId,
+    type: 'auto_driver.scheduler.tick_completed',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'completed',
+      scanned_run_count: scannedRunCount,
+      eligible_run_count: eligibleRunCount,
+      processed_run_count: processedRunCount,
+      processed_job_count: processedJobCount,
+      requeued_job_count: requeuedJobCount,
+      failed_stale_job_count: failedStaleJobCount
+    }
+  });
+  return record;
 }
 
 async function driveRunStages({
@@ -5011,6 +5201,92 @@ async function readAutoDriverQueueJobs(runDir) {
   return (await readJsonFilesInDir(join(runDir, 'executions', 'auto', 'queue')))
     .filter((job) => job.job_id)
     .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')));
+}
+
+async function reconcileAutoDriverQueueJobs({
+  runDir,
+  eventsPath,
+  runId,
+  actor,
+  jobs,
+  staleJobMs,
+  retryLimit
+}) {
+  const staleMs = Number.isInteger(staleJobMs) && staleJobMs > 0 ? staleJobMs : 300000;
+  const retryCap = Number.isInteger(retryLimit) && retryLimit > 0 ? retryLimit : 2;
+  const now = Date.now();
+  const reconciledAt = new Date(now).toISOString();
+  const requeued = [];
+  const failed = [];
+  for (const job of jobs) {
+    if (job.status !== 'running') {
+      continue;
+    }
+    const heartbeatAt = Date.parse(job.heartbeat_at ?? job.updated_at ?? job.started_at ?? '');
+    if (!Number.isFinite(heartbeatAt) || now - heartbeatAt <= staleMs) {
+      continue;
+    }
+    const attemptCount = Number.isInteger(job.attempt_count) && job.attempt_count > 0 ? job.attempt_count : 1;
+    if (attemptCount < retryCap) {
+      const requeuedJob = {
+        ...job,
+        status: 'pending',
+        worker: null,
+        heartbeat_by: null,
+        stale_worker: job.worker ?? null,
+        stale_detected_at: reconciledAt,
+        requeued_at: reconciledAt,
+        updated_at: reconciledAt,
+        attempt_count: attemptCount + 1,
+        last_error: 'stale_worker_heartbeat'
+      };
+      await writeAutoDriverQueueJob({ runDir, job: requeuedJob });
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'run.auto_driver.scheduler_requeued',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'pending',
+          job_id: job.job_id,
+          stale_worker: job.worker ?? null,
+          attempt_count: requeuedJob.attempt_count,
+          stale_job_ms: staleMs
+        }
+      });
+      requeued.push(requeuedJob);
+    } else {
+      const failedJob = {
+        ...job,
+        status: 'failed',
+        failed_at: reconciledAt,
+        stale_detected_at: reconciledAt,
+        updated_at: reconciledAt,
+        error: 'stale_worker_heartbeat_retry_exhausted',
+        attempt_count: attemptCount
+      };
+      await writeAutoDriverQueueJob({ runDir, job: failedJob });
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'run.auto_driver.scheduler_failed_stale_job',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'failed',
+          job_id: job.job_id,
+          worker: job.worker ?? null,
+          attempt_count: failedJob.attempt_count,
+          stale_job_ms: staleMs,
+          error: failedJob.error
+        }
+      });
+      failed.push(failedJob);
+    }
+  }
+  return {
+    requeued_count: requeued.length,
+    failed_count: failed.length,
+    requeued_job_ids: requeued.map((job) => job.job_id),
+    failed_job_ids: failed.map((job) => job.job_id)
+  };
 }
 
 async function pauseAutoDriverLease({

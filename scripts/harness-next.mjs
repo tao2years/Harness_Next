@@ -47,6 +47,8 @@ import {
   renewRunAutoDriverLease,
   enqueueRunAutoDriver,
   runAutoDriverWorker,
+  recordAutoDriverWorkerHeartbeat,
+  runAutoDriverScheduler,
   distillContext,
   governPromotedContext,
   unloadContext,
@@ -70,7 +72,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'renew-auto-driver-lease'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'renew-auto-driver-lease'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -100,6 +102,9 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--lease-id') {
       parsed.leaseId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--job-id') {
+      parsed.jobId = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--mode') {
       parsed.mode = requireOptionValue(args, index, token);
@@ -329,6 +334,18 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--limit') {
       parsed.limit = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--max-runs') {
+      parsed.maxRuns = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--max-jobs-per-run') {
+      parsed.maxJobsPerRun = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--stale-job-ms') {
+      parsed.staleJobMs = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--retry-limit') {
+      parsed.retryLimit = parsePositiveInteger(requireOptionValue(args, index, token), token);
       index += 1;
     } else if (token === '--approval-id') {
       parsed.approvalId = requireOptionValue(args, index, token);
@@ -745,6 +762,24 @@ export async function runCli(argv = process.argv.slice(2)) {
       runId: args.runId ?? 'latest',
       actor: args.actor ?? 'cli-worker',
       maxJobs: args.limit ?? 1
+    });
+  }
+  if (command === 'auto-driver-heartbeat') {
+    return recordAutoDriverWorkerHeartbeat({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      jobId: args.jobId ?? 'latest',
+      actor: args.actor ?? 'cli-worker'
+    });
+  }
+  if (command === 'auto-driver-scheduler') {
+    return runAutoDriverScheduler({
+      root: args.root,
+      actor: args.actor ?? 'cli-scheduler',
+      maxRuns: args.maxRuns ?? args.limit ?? 10,
+      maxJobsPerRun: args.maxJobsPerRun ?? 1,
+      staleJobMs: args.staleJobMs ?? 300000,
+      retryLimit: args.retryLimit ?? 2
     });
   }
   if (command === 'renew-auto-driver-lease') {
