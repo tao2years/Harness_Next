@@ -9,6 +9,9 @@ import { promisify } from 'node:util';
 import {
   initWorkspace,
   compilePackage,
+  publishPackage,
+  installPackage,
+  anchorRegistryAuditLog,
   createInstance,
   createInstanceWizard,
   createTemplate,
@@ -178,6 +181,90 @@ test('generateGovernanceAuditReport audits ProjectProfile default policy set bin
   assert.equal(finding.severity, 'error');
   assert.deepEqual(finding.refs.unresolved_policy_set_ids, ['missing-policy']);
   assert.equal(finding.refs.resolution_sources[0].source_label, 'Formalized Evolution Policy');
+});
+
+test('generateGovernanceAuditReport links package policy snapshots to registry events and anchors', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-package-policy-anchor-audit-'));
+  await initWorkspace({ root });
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'org-package-policy',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          title: 'Implementation',
+          gates: ['tests'],
+          capabilities: ['bash_command']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'tests',
+          required_evidence: [{ kind: 'command_result', subject: 'npm test' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'bash_command',
+          adapter_id: 'codeagentcli',
+          operation: 'execute',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      },
+      trace: { provider: 'manual', required: false },
+      context: { items: [] },
+      evolution: { candidate_types: [] },
+      dependencies: []
+    }
+  });
+  await publishPackage({ root, packageLockPath: compiled.packageLockPath, channel: 'latest', source: 'test' });
+  await installPackage({
+    root,
+    packageId: 'org-package-policy',
+    version: '1.0.0',
+    request: 'install package policy snapshot',
+    actor: 'test'
+  });
+  const anchor = await anchorRegistryAuditLog({ root, actor: 'test', subject: 'organization.registry' });
+  await saveCloudConfigDraft({
+    root,
+    configType: 'project_profile',
+    actor: 'test',
+    config: {
+      ...defaultCloudConfig('project_profile'),
+      project_id: 'policy-anchor-project',
+      default_policy_set_ids: ['org-package-policy@1.0.0']
+    }
+  });
+
+  const report = await generateGovernanceAuditReport({ root, actor: 'test' });
+  const snapshot = report.registry.package_policy_snapshots.find((item) => item.package_id === 'org-package-policy');
+  const source = report.cloud_configs.default_policy_sets.resolution_sources.find((item) =>
+    item.policy_set_id === 'org-package-policy@1.0.0'
+  );
+
+  assert.equal(snapshot.rule_count, 1);
+  assert.equal(snapshot.registry_events[0].type, 'package.installed');
+  assert.match(snapshot.latest_registry_event_hash, /^[a-f0-9]{64}$/);
+  assert.equal(snapshot.registry_anchor_ref.anchor_id, anchor.anchor_id);
+  assert.equal(snapshot.registry_anchor_ref.status, 'anchored');
+  assert.equal(source.source, 'package_policy_snapshot');
+  assert.equal(source.source_ref.latest_registry_event_hash, snapshot.latest_registry_event_hash);
+  assert.equal(source.source_ref.registry_events[0].event_hash, snapshot.registry_events[0].event_hash);
+  assert.equal(source.source_ref.registry_anchor_ref.anchor_hash, anchor.anchor_hash);
 });
 
 test('generateGovernanceAuditReport audits lifecycle recovery phases', async () => {

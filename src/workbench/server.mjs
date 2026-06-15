@@ -2767,8 +2767,11 @@ function renderCloudConfigGovernanceSummary(entry) {
     : '';
   const policySetSources = (policySets?.resolution_sources ?? []).slice(0, 6).map((item) => {
     const ref = item.source_ref ?? {};
+    const eventHash = ref.latest_registry_event_hash ?? ref.registry_events?.at?.(-1)?.event_hash ?? null;
+    const anchorRef = ref.registry_anchor_ref ?? null;
+    const packageRefText = [ref.package_id, ref.version, shortHash(ref.package_hash), eventHash ? 'event ' + shortHash(eventHash) : null, anchorRef?.anchor_id ? 'anchor ' + anchorRef.anchor_id + ' ' + (anchorRef.status ?? 'unknown') : null].filter(Boolean).join(' · ');
     const refText = ref.kind === 'package_policy_snapshot'
-      ? [ref.package_id, ref.version, shortHash(ref.package_hash)].filter(Boolean).join('@')
+      ? packageRefText
       : [ref.policy_id, shortHash(ref.target_hash), ref.applied_by].filter(Boolean).join(' · ');
     return '<div class="stage-node' + policySetFindingClass + '"' + policySetFindingAttrs + ' data-policy-set-id="' + escapeHtml(item.policy_set_id ?? '') + '" data-policy-source="' + escapeHtml(item.source ?? 'unknown') + '"><div class="item-head"><strong>' + escapeHtml(item.policy_set_id ?? '') + '</strong><span class="badge event">' + escapeHtml(item.source_label ?? item.source ?? 'unknown') + '</span></div><div class="muted">status ' + escapeHtml(item.status ?? 'unknown') + ' · rules ' + escapeHtml(item.policy_rule_count ?? 0) + '</div><div class="muted">source ' + escapeHtml(refText || item.source || 'unknown') + '</div></div>';
   }).join('');

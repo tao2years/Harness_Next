@@ -1965,6 +1965,7 @@ export async function generateGovernanceAuditReport({
     finding_count: findings.length,
     coverage: report.coverage,
     findings,
+    registry: report.registry,
     cloud_configs: report.cloud_configs,
     lifecycle_recoveries: report.lifecycle_recoveries,
     formalized_evolution_governance: report.formalized_evolution_governance
@@ -10647,7 +10648,13 @@ async function collectRegistryAuditReport(harnessRoot, anchorProviderTrust = def
       anchors.push(summarizeAnchorAuditRecord(anchor, 'registry_audit_log', anchorProviderTrust));
     }
   }
-  const packageSnapshots = await collectPackagePolicyAuditSnapshots(registryRoot);
+  const summarizedLatestAnchor = latestAnchor
+    ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'registry_audit_log', anchorProviderTrust)
+    : null;
+  const packageSnapshots = await collectPackagePolicyAuditSnapshots(registryRoot, {
+    events,
+    latestAnchor: summarizedLatestAnchor
+  });
   return {
     event_log: {
       path: eventsPath,
@@ -10658,9 +10665,7 @@ async function collectRegistryAuditReport(harnessRoot, anchorProviderTrust = def
       failure_count: validation.failures.length,
       failures: validation.failures
     },
-    latest_anchor: latestAnchor
-      ? anchors.find((anchor) => anchor.anchor_id === latestAnchor.anchor_id) ?? summarizeAnchorAuditRecord(latestAnchor, 'registry_audit_log', anchorProviderTrust)
-      : null,
+    latest_anchor: summarizedLatestAnchor,
     anchor_count: anchorFiles.length,
     anchors: anchors.sort((a, b) => String(a.anchored_at ?? '').localeCompare(String(b.anchored_at ?? ''))),
     verified_receipt_count: anchors.filter((anchor) => anchor.remote_receipt?.verification_status === 'verified').length,
@@ -10939,7 +10944,11 @@ function collectProjectProfileDefaultPolicySetAudit({ cloudConfigs, formalizedEv
           version: packagePolicy.version,
           package_hash: packagePolicy.package_hash ?? null,
           signature_status: packagePolicy.signature_status ?? 'unknown',
-          source_path: packagePolicy.source_path ?? null
+          source_path: packagePolicy.source_path ?? packagePolicy.registry_record_path ?? null,
+          registry_record_path: packagePolicy.registry_record_path ?? null,
+          latest_registry_event_hash: packagePolicy.latest_registry_event_hash ?? null,
+          registry_events: packagePolicy.registry_events ?? [],
+          registry_anchor_ref: packagePolicy.registry_anchor_ref ?? null
         }
       });
       continue;
@@ -12069,7 +12078,57 @@ function normalizePublicKeySource(source) {
   };
 }
 
-async function collectPackagePolicyAuditSnapshots(registryRoot) {
+function collectPackagePolicyRegistryEvents(record, events) {
+  const packageId = record.package_id ?? null;
+  const version = record.version ?? null;
+  const packageHash = record.package_hash ?? null;
+  if (!packageId || !version) {
+    return [];
+  }
+  return events
+    .filter((event) => {
+      if (!event.type?.startsWith('package.') || event.package_id !== packageId) {
+        return false;
+      }
+      const eventVersion = event.resolved_version ?? event.version ?? null;
+      if (eventVersion !== version) {
+        return false;
+      }
+      return !event.package_hash || !packageHash || event.package_hash === packageHash;
+    })
+    .map((event) => ({
+      seq: event.seq,
+      type: event.type,
+      event_hash: event.event_hash,
+      package_id: event.package_id,
+      requested_version: event.requested_version ?? null,
+      resolved_version: event.resolved_version ?? event.version ?? null,
+      package_hash: event.package_hash ?? null,
+      instance_id: event.instance_id ?? null,
+      timestamp: event.timestamp ?? null
+    }));
+}
+
+function summarizePackagePolicyRegistryAnchorRef(latestAnchor, latestEvent) {
+  if (!latestAnchor || !latestEvent?.seq) {
+    return null;
+  }
+  const anchoredEventCount = latestAnchor.event_count ?? 0;
+  return {
+    anchor_id: latestAnchor.anchor_id ?? null,
+    anchor_hash: latestAnchor.anchor_hash ?? null,
+    provider: latestAnchor.provider ?? null,
+    status: anchoredEventCount >= latestEvent.seq ? 'anchored' : 'lagging',
+    anchored_event_count: anchoredEventCount,
+    source_event_seq: latestEvent.seq,
+    source_event_hash: latestEvent.event_hash ?? null,
+    head_event_hash: latestAnchor.head_event_hash ?? null,
+    anchored_at: latestAnchor.anchored_at ?? null,
+    remote_receipt: latestAnchor.remote_receipt ?? null
+  };
+}
+
+async function collectPackagePolicyAuditSnapshots(registryRoot, { events = [], latestAnchor = null } = {}) {
   const packagesRoot = join(registryRoot, 'packages');
   const packageIds = await listDirNames(packagesRoot);
   const snapshots = [];
@@ -12082,6 +12141,8 @@ async function collectPackagePolicyAuditSnapshots(registryRoot) {
         continue;
       }
       const policy = record.policy_bundle ?? { rules: [] };
+      const registryEvents = collectPackagePolicyRegistryEvents(record, events);
+      const latestRegistryEvent = registryEvents.at(-1) ?? null;
       snapshots.push({
         package_id: record.package_id ?? packageId,
         version: record.version ?? fileName.replace(/\.json$/, ''),
@@ -12089,6 +12150,10 @@ async function collectPackagePolicyAuditSnapshots(registryRoot) {
         status: record.status ?? 'unknown',
         signature_status: record.signature?.status ?? 'unsigned',
         rule_count: Array.isArray(policy.rules) ? policy.rules.length : 0,
+        registry_record_path: join(versionsDir, fileName),
+        registry_events: registryEvents,
+        latest_registry_event_hash: latestRegistryEvent?.event_hash ?? null,
+        registry_anchor_ref: summarizePackagePolicyRegistryAnchorRef(latestAnchor, latestRegistryEvent),
         dependency_graph_policy: policy.dependency_graph
           ? {
               max_depth: policy.dependency_graph.max_depth ?? null,

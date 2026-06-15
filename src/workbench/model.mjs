@@ -63,7 +63,10 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
   const eventsPath = join(registryRoot, 'events.jsonl');
   const registryEvents = await readRegistryEvents(eventsPath);
   const anchors = await readAuditAnchors(registryRoot);
-  const policySnapshots = await readPackagePolicySnapshots(registryRoot);
+  const policySnapshots = await readPackagePolicySnapshots(registryRoot, {
+    events: registryEvents.events,
+    latestAnchor: anchors.latest
+  });
   const instanceScopes = instances.map(summarizeInstanceGovernanceScope);
   const runScopes = runs.map(summarizeRunGovernanceScope);
   const policyViolations = summarizePolicyViolations(evidenceGroups);
@@ -1101,7 +1104,57 @@ function summarizeAnchorProviderKeyRefresh(event) {
   };
 }
 
-async function readPackagePolicySnapshots(registryRoot) {
+function collectPackagePolicySnapshotEvents(record, events) {
+  const packageId = record.package_id ?? null;
+  const version = record.version ?? null;
+  const packageHash = record.package_hash ?? null;
+  if (!packageId || !version) {
+    return [];
+  }
+  return events
+    .filter((event) => {
+      if (!event.type?.startsWith('package.') || event.package_id !== packageId) {
+        return false;
+      }
+      const eventVersion = event.resolved_version ?? event.version ?? null;
+      if (eventVersion !== version) {
+        return false;
+      }
+      return !event.package_hash || !packageHash || event.package_hash === packageHash;
+    })
+    .map((event) => ({
+      seq: event.seq,
+      type: event.type,
+      event_hash: event.event_hash,
+      package_id: event.package_id,
+      requested_version: event.requested_version ?? null,
+      resolved_version: event.resolved_version ?? event.version ?? null,
+      package_hash: event.package_hash ?? null,
+      instance_id: event.instance_id ?? null,
+      timestamp: event.timestamp ?? null
+    }));
+}
+
+function summarizePackagePolicySnapshotAnchorRef(latestAnchor, latestEvent) {
+  if (!latestAnchor || !latestEvent?.seq) {
+    return null;
+  }
+  const anchoredEventCount = latestAnchor.event_count ?? 0;
+  return {
+    anchor_id: latestAnchor.anchor_id ?? null,
+    anchor_hash: latestAnchor.anchor_hash ?? null,
+    provider: latestAnchor.provider ?? null,
+    status: anchoredEventCount >= latestEvent.seq ? 'anchored' : 'lagging',
+    anchored_event_count: anchoredEventCount,
+    source_event_seq: latestEvent.seq,
+    source_event_hash: latestEvent.event_hash ?? null,
+    head_event_hash: latestAnchor.head_event_hash ?? null,
+    anchored_at: latestAnchor.anchored_at ?? null,
+    remote_receipt: latestAnchor.remote_receipt ?? null
+  };
+}
+
+async function readPackagePolicySnapshots(registryRoot, { events = [], latestAnchor = null } = {}) {
   const packagesRoot = join(registryRoot, 'packages');
   const packageIds = await listDirNames(packagesRoot);
   const snapshots = [];
@@ -1114,6 +1167,8 @@ async function readPackagePolicySnapshots(registryRoot) {
         continue;
       }
       const policy = record.policy_bundle ?? { rules: [] };
+      const registryEvents = collectPackagePolicySnapshotEvents(record, events);
+      const latestRegistryEvent = registryEvents.at(-1) ?? null;
       snapshots.push({
         package_id: record.package_id ?? packageId,
         version: record.version ?? fileName.replace(/\.json$/, ''),
@@ -1121,6 +1176,10 @@ async function readPackagePolicySnapshots(registryRoot) {
         status: record.status ?? 'unknown',
         signature_status: record.signature?.status ?? 'unsigned',
         rule_count: Array.isArray(policy.rules) ? policy.rules.length : 0,
+        registry_record_path: join(versionsDir, fileName),
+        registry_events: registryEvents,
+        latest_registry_event_hash: latestRegistryEvent?.event_hash ?? null,
+        registry_anchor_ref: summarizePackagePolicySnapshotAnchorRef(latestAnchor, latestRegistryEvent),
         dependency_graph_policy: policy.dependency_graph
           ? {
               max_depth: policy.dependency_graph.max_depth ?? null,

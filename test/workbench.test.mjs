@@ -151,6 +151,10 @@ test('workbench snapshot summarizes registry packages instances and runs from ha
   assert.equal(snapshot.governance.audit.package_events[0].type, 'package.installed');
   assert.equal(snapshot.governance.audit.policy_snapshots[0].package_id, 'workbench-flow');
   assert.equal(snapshot.governance.audit.policy_snapshots[0].rule_count, 1);
+  assert.match(snapshot.governance.audit.policy_snapshots[0].latest_registry_event_hash, /^[a-f0-9]{64}$/);
+  assert.equal(snapshot.governance.audit.policy_snapshots[0].registry_events[0].type, 'package.installed');
+  assert.equal(snapshot.governance.audit.policy_snapshots[0].registry_anchor_ref.status, 'anchored');
+  assert.equal(snapshot.governance.audit.policy_snapshots[0].registry_anchor_ref.anchor_id, snapshot.governance.audit.latest_anchor.anchor_id);
   assert.equal(snapshot.governance.audit.instance_scopes[0].instance_id, installed.instanceId);
   assert.equal(snapshot.governance.audit.instance_scopes[0].permission_count, 1);
   assert.equal(snapshot.governance.audit.instance_scopes[0].enforced_permission_count, 1);
