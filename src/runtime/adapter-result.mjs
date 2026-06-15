@@ -53,6 +53,24 @@ function normalizeKnownAdapterResult(base, output) {
       }
     };
   }
+  if (base.adapter_id === 'codeagentcli' && base.operation === 'execute') {
+    return {
+      ...base,
+      kind: 'codeagentcli_execute',
+      summary: `codeagentcli ${stringOrDefault(output.conclusion, base.status)}`,
+      refs: [
+        ...(output.conclusion ? [{ kind: 'host_conclusion', value: String(output.conclusion) }] : []),
+        ...(output.prompt_hash ? [{ kind: 'prompt_hash', value: String(output.prompt_hash) }] : []),
+        ...(output.command ? [{ kind: 'runtime_command', value: String(output.command) }] : []),
+        ...(output.output_format ? [{ kind: 'output_format', value: String(output.output_format) }] : []),
+        ...(output.plugin_dir ? [{ kind: 'plugin_dir_hash', value: sha256Hex(String(output.plugin_dir)) }] : [])
+      ],
+      metrics: {
+        ...(Number.isFinite(output.duration_ms) ? { duration_ms: output.duration_ms } : {}),
+        ...(Number.isInteger(output.exit_code) ? { exit_code: output.exit_code } : {})
+      }
+    };
+  }
   if (base.adapter_id === 'mcp') {
     return {
       ...base,

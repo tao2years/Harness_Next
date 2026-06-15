@@ -1375,6 +1375,121 @@ test('adapter invoke CLI can execute a local ci run_check adapter', async () => 
   assert.equal(report.status, 'pass');
 });
 
+test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-codeagentcli-adapter-exec-'));
+  const wrapperPath = join(root, 'fake-codeagentcli.mjs');
+  await writeFile(
+    wrapperPath,
+    [
+      'const args = process.argv.slice(2);',
+      'console.log(JSON.stringify({ adapter: "codeagentcli", args }));'
+    ].join('\n'),
+    'utf8'
+  );
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'codeagentcli-adapter-execute-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['runtime-host'],
+          capabilities: ['codeagentcli.execute']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'runtime-host',
+          required_evidence: [{ kind: 'adapter_result', subject: 'codeagentcli execute' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'codeagentcli.execute',
+          adapter_id: 'codeagentcli',
+          operation: 'execute',
+          enforceability: 'enforced'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'codeagentcli.execute',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'codeagentcli adapter execution validation',
+    instanceConfig: {
+      permissions: [
+        {
+          capability: 'codeagentcli.execute',
+          resource_scope: 'repo',
+          effect: 'allow',
+          enforceability: 'enforced'
+        }
+      ],
+      adapter_bindings: [{ adapter_id: 'codeagentcli', kind: 'runtime_host', operations: ['execute'] }]
+    }
+  });
+  await startRun({
+    root,
+    runId: 'run-fixed',
+    request: 'codeagentcli adapter execution validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const result = await runCli([
+    'adapter',
+    'invoke',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--adapter-id',
+    'codeagentcli',
+    '--operation',
+    'execute',
+    '--capability',
+    'codeagentcli.execute',
+    '--subject',
+    'codeagentcli execute',
+    '--execute-adapter',
+    '--input-json',
+    JSON.stringify({
+      command: process.execPath,
+      args: [wrapperPath],
+      plugin_dir: root,
+      prompt: '/harness-next:harness run start --root . --request "adapter smoke"',
+      output_format: 'json',
+      timeout_ms: 10000
+    })
+  ]);
+  const report = await validateRunById({ root, runId: 'latest' });
+  const hostArgs = JSON.parse(result.invocation.output.stdout).args;
+
+  assert.equal(result.status, 'valid');
+  assert.equal(result.record.payload.normalized_result.kind, 'codeagentcli_execute');
+  assert.equal(result.record.payload.normalized_result.summary, 'codeagentcli success');
+  assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'prompt_hash'), true);
+  assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'plugin_dir_hash'), true);
+  assert.equal(result.record.payload.normalized_result.metrics.exit_code, 0);
+  assert.equal(hostArgs.includes('--plugin-dir'), true);
+  assert.equal(hostArgs.includes('-p'), true);
+  assert.equal(hostArgs.includes('--output-format'), true);
+  assert.equal(hostArgs.includes('/harness-next:harness run start --root . --request "adapter smoke"'), true);
+  assert.equal(report.status, 'pass');
+});
+
 test('executeCurrentStage runs stage capabilities, validates gates, and advances the run', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-executor-'));
   const compiled = await compilePackage({

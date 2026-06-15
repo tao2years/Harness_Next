@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { sha256Hex } from '../core/hash.mjs';
 
 const execFileAsync = promisify(execFile);
+const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export async function executeAdapterOperation({ root, adapterId, operation, input = {} }) {
   try {
@@ -33,6 +35,9 @@ async function executeKnownAdapterOperation({ root, adapterId, operation, input 
   }
   if (adapterId === 'ci' && operation === 'run_check') {
     return executeCiRunCheck({ root, input });
+  }
+  if (adapterId === 'codeagentcli' && operation === 'execute') {
+    return executeCodeAgentCliExecute({ root, input });
   }
   if (adapterId === 'mcp' && operation === 'invoke') {
     return executeMcpInvoke({ root, input });
@@ -100,6 +105,100 @@ async function executeCiRunCheck({ root, input }) {
       message: error.message
     };
   }
+}
+
+async function executeCodeAgentCliExecute({ root, input }) {
+  const prompt = stringOrDefault(input.prompt ?? input.request ?? input.query, null);
+  if (!prompt) {
+    throw new Error('codeagentcli execute requires input.prompt');
+  }
+  const command = stringOrDefault(input.command, 'codeagentcli');
+  const cwd = resolveExecutionCwd(root, input.cwd);
+  const pluginDir = resolvePluginDir(input.plugin_dir ?? input.pluginDir);
+  const args = Array.isArray(input.args) ? input.args.map((arg) => String(arg)) : [];
+  if (input.dangerously_skip_permissions !== false) {
+    args.push('--dangerously-skip-permissions');
+  }
+  args.push('--plugin-dir', pluginDir);
+  if (input.max_budget_usd !== undefined && input.max_budget_usd !== null && input.max_budget_usd !== '') {
+    args.push('--max-budget-usd', String(input.max_budget_usd));
+  }
+  if (input.debug_file) {
+    args.push('--debug-file', resolve(cwd, String(input.debug_file)));
+  }
+  args.push('-p', prompt);
+  if (input.output_format !== false) {
+    args.push('--output-format', stringOrDefault(input.output_format, 'json'));
+  }
+  if (Array.isArray(input.passthrough_args)) {
+    args.push(...input.passthrough_args.map((arg) => String(arg)));
+  }
+  const timeoutMs = Number.isInteger(input.timeout_ms) && input.timeout_ms > 0 ? input.timeout_ms : 30 * 60 * 1000;
+  const started = Date.now();
+  try {
+    const result = await execFileAsync(command, args, {
+      cwd,
+      timeout: timeoutMs,
+      maxBuffer: 10 * 1024 * 1024,
+      env: mergeEnv(input.env)
+    });
+    return {
+      command,
+      cwd,
+      plugin_dir: pluginDir,
+      prompt_hash: sha256Hex(prompt),
+      output_format: input.output_format === false ? 'raw' : stringOrDefault(input.output_format, 'json'),
+      conclusion: 'success',
+      exit_code: 0,
+      duration_ms: Date.now() - started,
+      stdout: summarizeText(result.stdout),
+      stderr: summarizeText(result.stderr)
+    };
+  } catch (error) {
+    return {
+      command,
+      cwd,
+      plugin_dir: pluginDir,
+      prompt_hash: sha256Hex(prompt),
+      output_format: input.output_format === false ? 'raw' : stringOrDefault(input.output_format, 'json'),
+      conclusion: error.killed ? 'timeout' : 'failed',
+      exit_code: Number.isInteger(error.code) ? error.code : 1,
+      duration_ms: Date.now() - started,
+      stdout: summarizeText(error.stdout),
+      stderr: summarizeText(error.stderr),
+      message: error.message
+    };
+  }
+}
+
+function resolveExecutionCwd(root, requestedCwd) {
+  const absoluteRoot = resolve(root);
+  if (!requestedCwd) {
+    return absoluteRoot;
+  }
+  const absoluteCwd = resolve(absoluteRoot, String(requestedCwd));
+  const pathFromRoot = relative(absoluteRoot, absoluteCwd);
+  if (pathFromRoot.startsWith('..') || isAbsolutePath(pathFromRoot)) {
+    throw new Error('codeagentcli execute cwd must stay within the harness root');
+  }
+  return absoluteCwd;
+}
+
+function resolvePluginDir(pluginDir) {
+  return resolve(pluginDir ? String(pluginDir) : SOURCE_ROOT);
+}
+
+function mergeEnv(env) {
+  if (!env || typeof env !== 'object' || Array.isArray(env)) {
+    return process.env;
+  }
+  const merged = { ...process.env };
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof key === 'string' && key.trim() !== '' && value !== undefined && value !== null) {
+      merged[key] = String(value);
+    }
+  }
+  return merged;
 }
 
 function summarizeText(value) {
