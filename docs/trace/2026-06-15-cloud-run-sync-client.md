@@ -117,8 +117,14 @@ npm run cloud-sync:mock -- --root D:\path\to\project --port 8787
 接收 endpoint：
 
 ```text
+GET /projects/{project_id}/harness/configs
 POST /projects/{project_id}/harness/runs/{run_id}/sync
 ```
+
+配置返回规则：
+
+- 如果存在 `.harness/cloud-sync/mock-configs/{project_id}.json`，直接返回该 bundle。
+- 否则从 `.harness/cloud-config/*.json` 汇总当前草稿，返回 `configs[]`。
 
 收到 payload 后写入：
 

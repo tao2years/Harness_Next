@@ -538,7 +538,15 @@ npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id
 npm run cloud-sync:mock -- --root D:\path\to\project --port 8787
 ```
 
-然后将客户端 endpoint 指向：
+Cloud Config Pull endpoint：
+
+```text
+http://127.0.0.1:8787/projects/{project_id}/harness/configs
+```
+
+如果存在 `.harness/cloud-sync/mock-configs/{project_id}.json`，mock 会优先返回该 bundle；否则从 `.harness/cloud-config/*.json` 汇总当前草稿。
+
+Run Sync endpoint：
 
 ```text
 http://127.0.0.1:8787/projects/{project_id}/harness/runs/{run_id}/sync

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ensureDir, writeJsonFile } from '../src/core/fs.mjs';
+import { ensureDir, readJsonFile, writeJsonFile } from '../src/core/fs.mjs';
 
 function parseArgs(argv) {
   const args = {
@@ -32,17 +33,27 @@ export async function startMockCloudSyncServer(options = {}) {
   await ensureDir(storeRoot);
   const server = createServer(async (request, response) => {
     try {
+      const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
+      const configMatch = pathname.match(/^\/projects\/([^/]+)\/harness\/configs$/);
+      if (configMatch) {
+        if (request.method !== 'GET') {
+          sendJson(response, 405, { error: 'method_not_allowed' });
+          return;
+        }
+        const projectId = decodeURIComponent(configMatch[1]);
+        sendJson(response, 200, await readMockConfigBundle({ root, projectId }));
+        return;
+      }
+      const syncMatch = pathname.match(/^\/projects\/([^/]+)\/harness\/runs\/([^/]+)\/sync$/);
+      if (!syncMatch) {
+        sendJson(response, 404, { error: 'not_found' });
+        return;
+      }
       if (request.method !== 'POST') {
         sendJson(response, 405, { error: 'method_not_allowed' });
         return;
       }
-      const match = new URL(request.url, `http://${request.headers.host}`).pathname
-        .match(/^\/projects\/([^/]+)\/harness\/runs\/([^/]+)\/sync$/);
-      if (!match) {
-        sendJson(response, 404, { error: 'not_found' });
-        return;
-      }
-      const [, projectId, runId] = match.map(decodeURIComponent);
+      const [, projectId, runId] = syncMatch.map(decodeURIComponent);
       const payload = await readJsonBody(request);
       const receivedAt = new Date().toISOString();
       const receiptId = `mock-sync-${receivedAt.replace(/[:.]/g, '-')}`;
@@ -72,7 +83,36 @@ export async function startMockCloudSyncServer(options = {}) {
     server,
     url: `http://${host}:${port}`,
     endpoint: `http://${host}:${port}/projects/{project_id}/harness/runs/{run_id}/sync`,
+    config_endpoint: `http://${host}:${port}/projects/{project_id}/harness/configs`,
     store_root: storeRoot
+  };
+}
+
+async function readMockConfigBundle({ root, projectId }) {
+  const configured = await readJsonFile(join(root, '.harness', 'cloud-sync', 'mock-configs', `${projectId}.json`), null);
+  if (configured) {
+    return configured;
+  }
+  const cloudConfigRoot = join(root, '.harness', 'cloud-config');
+  const configs = [];
+  for (const fileName of await listJsonFiles(cloudConfigRoot)) {
+    if (!['project-profile.json', 'harness-spec.json', 'instance-config.json', 'run-request.json'].includes(fileName)) {
+      continue;
+    }
+    const record = await readJsonFile(join(cloudConfigRoot, fileName), null);
+    if (record?.config_type && record?.config) {
+      configs.push({
+        config_type: record.config_type,
+        base_config_hash: record.config_hash ?? null,
+        config: record.config
+      });
+    }
+  }
+  return {
+    schema_version: 1,
+    kind: 'harness_next.mock_cloud_config_bundle',
+    project_id: projectId,
+    configs
   };
 }
 
@@ -90,11 +130,26 @@ function sendJson(response, statusCode, body) {
   response.end(JSON.stringify(body, null, 2));
 }
 
+async function listJsonFiles(dir) {
+  try {
+    return (await readdir(dir, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
 function usage() {
   return [
     'Usage: node scripts/mock-cloud-sync-server.mjs --root <project> --host 127.0.0.1 --port 8787',
     '',
     'Endpoint:',
+    '  GET  /projects/{project_id}/harness/configs',
     '  POST /projects/{project_id}/harness/runs/{run_id}/sync',
     '',
     'Records are stored under:',
@@ -112,6 +167,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(JSON.stringify({
         url: result.url,
         endpoint: result.endpoint,
+        config_endpoint: result.config_endpoint,
         store_root: result.store_root
       }, null, 2));
     })
