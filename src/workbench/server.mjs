@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
 import { buildCloudConfigCenter, loadCloudConfig, saveCloudConfigDraft } from '../runtime/cloud-config.mjs';
+import { runCloudConfigPull } from '../../scripts/cloud-config-pull.mjs';
 import { runCloudSyncRun } from '../../scripts/cloud-sync-run.mjs';
 import {
   buildContextDetail,
@@ -129,6 +130,25 @@ export function createWorkbenchServer({ root }) {
           configType,
           config,
           actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/cloud-config/pull') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await runCloudConfigPull({
+          root,
+          projectId: body.project_id || 'local',
+          endpoint: body.endpoint || undefined,
+          token: body.token || undefined,
+          payloadPath: body.payload_path || undefined,
+          configTypes: body.config_type ? [body.config_type] : undefined,
+          actor: body.actor || 'workbench',
+          dryRun: body.dry_run === true,
+          force: body.force === true
         }));
         return;
       }
@@ -1069,6 +1089,26 @@ function appHtml() {
           <label class="full">配置 JSON<textarea name="config_json" rows="14" spellcheck="false">{}</textarea></label>
           <button class="primary-button" type="submit">保存配置草稿</button>
           <p id="cloud-config-status" class="muted full" role="status"></p>
+        </form>
+        <form id="cloud-config-pull-form" class="form-grid compact">
+          <label>Project ID<input name="project_id" value="local" autocomplete="off" required></label>
+          <label>配置对象
+            <select name="config_type">
+              <option value="">全部</option>
+              <option value="project_profile">ProjectProfile</option>
+              <option value="harness_spec">HarnessSpec</option>
+              <option value="instance_config">InstanceConfig</option>
+              <option value="run_request">RunRequest</option>
+            </select>
+          </label>
+          <label class="full">Endpoint<input name="endpoint" value="" placeholder="https://cloud.example.com/projects/{project_id}/harness/configs" autocomplete="off"></label>
+          <label class="full">Payload Path<input name="payload_path" value="" autocomplete="off"></label>
+          <label class="full">Bearer Token<input name="token" value="" autocomplete="off"></label>
+          <label>Actor<input name="actor" value="workbench" autocomplete="off"></label>
+          <label class="checkbox-row"><input name="dry_run" type="checkbox" checked> Dry Run</label>
+          <label class="checkbox-row"><input name="force" type="checkbox"> Force</label>
+          <button class="secondary-button" type="submit">拉取云端配置</button>
+          <p id="cloud-config-pull-status" class="muted full" role="status"></p>
         </form>
         <div id="cloud-configs" class="stack"></div>
       </div>
@@ -4057,6 +4097,34 @@ document.getElementById('cloud-config-form').addEventListener('submit', async (e
     return;
   }
   status.textContent = '已保存 ' + result.config_type + ' · ' + shortHash(result.config_hash);
+  await load();
+});
+document.getElementById('cloud-config-pull-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('cloud-config-pull-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    project_id: data.get('project_id') || 'local',
+    config_type: data.get('config_type') || undefined,
+    endpoint: data.get('endpoint') || undefined,
+    payload_path: data.get('payload_path') || undefined,
+    token: data.get('token') || undefined,
+    actor: data.get('actor') || 'workbench',
+    dry_run: data.get('dry_run') === 'on',
+    force: data.get('force') === 'on'
+  };
+  status.textContent = '拉取云端配置中';
+  const response = await fetch('/api/cloud-config/pull', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || '拉取云端配置失败';
+    return;
+  }
+  status.textContent = 'Cloud Config Pull ' + result.status + ' · saved ' + result.saved_count + ' · conflicts ' + result.conflict_count + ' · invalid ' + result.invalid_count;
   await load();
 });
 document.getElementById('changes').addEventListener('click', (event) => {

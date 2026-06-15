@@ -82,6 +82,13 @@ npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to
 - 本地当前 hash 不匹配时，客户端写入 `conflict` 结果并跳过保存。
 - `--force` 可以显式覆盖冲突。
 
+Workbench 操作入口：
+
+- `/api/cloud-config/pull` 调用 `runCloudConfigPull()`。
+- 云端配置契约面板新增 Cloud Config Pull 表单。
+- 表单支持 endpoint、payload path、config type、dry-run、force 和 bearer token。
+- 提交后刷新 snapshot，云端配置草稿会立即反映到 Workbench 配置卡片。
+
 ## 回执
 
 每次执行会写入：
