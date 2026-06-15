@@ -128,6 +128,9 @@ npm run dogfood:codeagentcli -- --root D:\harness_repos\Harness_Next_E2E\moco-co
 | trace_correlation_id | `corr-f159dba420f18b38` |
 | hook_gateway_blocked_count | `0` |
 | report_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\dogfood\codeagentcli-execute\run-codeagentcli-acceptance-pack-20260615-acceptance.md` |
+| ccrt_trace_id | `trace-e7e7a168053d8c3c` |
+| ccrt_record_count | `2` |
+| ccrt_source | `ccrt_rest / http://127.0.0.1:3001 / session c2ccfb2b-fe13-4d7b-96fd-6d5e3f2ced02` |
 
 Recovery demo：
 
@@ -146,6 +149,7 @@ Recovery demo：
 ```powershell
 node --check scripts\dogfood-codeagentcli-execute.mjs
 node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|codeagentcli"
+node scripts\harness-next.mjs trace pull --root D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO --run-id run-codeagentcli-acceptance-pack-20260615 --provider ccrt --from rest --base-url http://127.0.0.1:3001 --session-id c2ccfb2b-fe13-4d7b-96fd-6d5e3f2ced02 --limit 5 --label "MOCO dogfood ccrt provider pull"
 ```
 
-验证结果：21 个定向测试通过；未跑全量测试。
+验证结果：21 个定向测试通过；ccrt REST provider pull 写入 2 条 trace record；未跑全量测试。
