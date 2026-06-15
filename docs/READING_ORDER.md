@@ -4,14 +4,15 @@
 
 1. `docs/PROGRESS.md`
 2. `docs/design/cloud-config-contract.md`
-3. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`
-4. `docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md`
-5. `docs/trace/2026-06-15-workbench-cloud-config-center.md`
-6. `docs/trace/2026-06-15-cloud-config-json-schema.md`
-7. `docs/review/2026-06-15-full-requirements-current-audit.md`
-8. `docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md`
-9. `docs/trace/2026-06-15-hook-gateway-runtime.md`
-10. `docs/trace/2026-06-15-runtime-stage-executor.md`
+3. `docs/trace/2026-06-15-cloud-run-request-to-run.md`
+4. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`
+5. `docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md`
+6. `docs/trace/2026-06-15-workbench-cloud-config-center.md`
+7. `docs/trace/2026-06-15-cloud-config-json-schema.md`
+8. `docs/review/2026-06-15-full-requirements-current-audit.md`
+9. `docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md`
+10. `docs/trace/2026-06-15-hook-gateway-runtime.md`
+11. `docs/trace/2026-06-15-runtime-stage-executor.md`
 5. `docs/trace/2026-06-15-lifecycle-detail.md`
 6. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
 7. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`

@@ -1,5 +1,25 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：云端 RunRequest 草稿启动 Run
+
+更新时间：2026-06-15
+
+本轮关闭配置中心 `RunRequest` 不能启动 Runtime Run 的问题：保存的 cloud `RunRequest` 草稿现在可以进入 `/api/runs/start`，并通过 `instance_ref` 加载 InstanceLock。
+
+已完成：
+
+- `POST /api/runs/start` 支持 `run_request_source: "cloud_config"`。
+- Run start 使用 `RunRequest.request`。
+- Run start 使用 `RunRequest.instance_ref`。
+- Workbench “启动 Run”表单可使用 RunRequest 草稿。
+- Workbench 测试覆盖 cloud `RunRequest` 启动 Run。
+
+剩余缺口更新：
+
+- 将 `RunRequest.inputs`、`execution`、`trace` 写入 Runtime run facts。
+- 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+- 发布前治理审查仍需纳入 schema validation finding。
+
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 
 更新时间：2026-06-15
@@ -16,7 +36,7 @@
 
 剩余缺口更新：
 
-- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 配置中心 RunRequest 已在后续增量接入 Run 启动。
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
 

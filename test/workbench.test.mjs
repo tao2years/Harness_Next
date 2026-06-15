@@ -195,6 +195,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /使用 HarnessSpec 草稿发布/);
     assert.match(app, /使用 HarnessSpec 草稿启动/);
     assert.match(app, /使用 InstanceConfig 草稿生成/);
+    assert.match(app, /使用 RunRequest 草稿启动/);
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="template-publish-form"/);
@@ -2328,6 +2329,72 @@ test('workbench instance wizard can use the saved cloud InstanceConfig draft', a
     assert.deepEqual(snapshot.instances[0].target_paths, ['src']);
     assert.equal(snapshot.instances[0].delivery_settings.mode, 'supervised');
     assert.equal(snapshot.instances[0].delivery_settings.auto_advance, true);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench run start can use the saved cloud RunRequest draft', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-run-request-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'cloud-run-request-flow',
+      version: '1.0.0',
+      gates: [{ gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }]
+    }
+  });
+  const instance = await runCli([
+    'instance',
+    'create',
+    '--root',
+    root,
+    '--package-lock',
+    compiled.packageLockPath,
+    '--request',
+    'cloud run request instance'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const center = await (await fetch(`http://127.0.0.1:${port}/api/cloud-config`)).json();
+    const baseRunRequest = center.entries.find((entry) => entry.config_type === 'run_request').config;
+    const saveResponse = await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'run_request',
+        actor: 'workbench-test',
+        config: {
+          ...baseRunRequest,
+          request: '使用云端 RunRequest 草稿启动',
+          spec_ref: {
+            package_id: 'cloud-run-request-flow',
+            version: '1.0.0'
+          },
+          instance_ref: instance.instanceId
+        }
+      })
+    });
+    const runResponse = await fetch(`http://127.0.0.1:${port}/api/runs/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-cloud-request',
+        run_request_source: 'cloud_config'
+      })
+    });
+    const saved = await saveResponse.json();
+    const run = await runResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(saveResponse.status, 201);
+    assert.equal(saved.status, 'saved');
+    assert.equal(runResponse.status, 201);
+    assert.equal(run.runId, 'run-cloud-request');
+    assert.equal(snapshot.runs[0].run_id, 'run-cloud-request');
+    assert.equal(snapshot.runs[0].request, '使用云端 RunRequest 草稿启动');
   } finally {
     await close(server);
   }

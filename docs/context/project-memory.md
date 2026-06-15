@@ -1,5 +1,41 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端 RunRequest 草稿启动 Run
+
+更新时间：2026-06-15
+
+配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路：
+
+```text
+docs/trace/2026-06-15-cloud-run-request-to-run.md
+```
+
+已接入：
+
+- `POST /api/runs/start`
+
+调用方式：
+
+```json
+{
+  "run_request_source": "cloud_config"
+}
+```
+
+当前已使用字段：
+
+- `request`
+- `instance_ref`
+
+当前最高优先级：
+
+1. 将 `RunRequest.inputs`、`execution`、`trace` 写入 Runtime run facts。
+2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新记忆：云端 InstanceConfig 草稿进入 Instance Wizard
 
 更新时间：2026-06-15
@@ -30,7 +66,7 @@ docs/trace/2026-06-15-cloud-instance-config-to-instance.md
 
 当前最高优先级：
 
-1. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+1. 配置中心 RunRequest 已在后续增量接入 Run 启动。
 2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。

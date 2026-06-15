@@ -378,11 +378,12 @@ export function createWorkbenchServer({ root }) {
           return;
         }
         const body = await readRequestJson(request);
-        const instanceId = safeSegment(body.instance_id, 'instance id');
+        const runRequest = await resolveRunRequestInput({ root, body });
+        const instanceId = safeSegment(runRequest?.instance_ref ?? body.instance_id, 'instance id');
         const run = await startRun({
           root,
           runId: body.run_id || undefined,
-          request: body.request ?? 'Workbench run',
+          request: runRequest?.request ?? body.request ?? 'Workbench run',
           instanceLockPath: join(root, '.harness', 'instances', instanceId, 'instance.lock.json')
         });
         sendJson(response, 201, run);
@@ -1188,7 +1189,8 @@ tests|command_result|npm test</textarea></label>
           <label>Instance ID<input name="instance_id" autocomplete="off" required></label>
           <label>Run ID<input name="run_id" autocomplete="off" placeholder="auto"></label>
           <label class="full">请求说明<input name="request" value="Workbench run" autocomplete="off"></label>
-          <button class="primary-button" type="submit">启动</button>
+          <button class="primary-button" name="action" value="run-form" type="submit">启动</button>
+          <button class="secondary-button" name="action" value="run-cloud-config" type="submit">使用 RunRequest 草稿启动</button>
           <p id="run-status" class="muted full" role="status"></p>
         </form>
       </div>
@@ -4162,12 +4164,14 @@ document.getElementById('run-form').addEventListener('submit', async (event) => 
   event.preventDefault();
   const status = document.getElementById('run-status');
   const data = new FormData(event.currentTarget);
+  const useCloudConfig = event.submitter?.value === 'run-cloud-config';
   const payload = {
-    instance_id: data.get('instance_id'),
+    instance_id: useCloudConfig ? undefined : data.get('instance_id'),
     run_id: data.get('run_id') || undefined,
-    request: data.get('request') || 'Workbench run'
+    request: useCloudConfig ? undefined : data.get('request') || 'Workbench run',
+    run_request_source: useCloudConfig ? 'cloud_config' : undefined
   };
-  status.textContent = '启动中';
+  status.textContent = useCloudConfig ? '使用 RunRequest 草稿启动 Run' : '启动中';
   const response = await fetch('/api/runs/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -4724,6 +4728,13 @@ async function resolveInstanceConfigInput({ root, body }) {
     return adaptCloudInstanceConfig((await loadCloudConfig({ root, configType: 'instance_config' })).config);
   }
   return parseInstanceWizardConfig(body);
+}
+
+async function resolveRunRequestInput({ root, body }) {
+  if (body.run_request_source === 'cloud_config' || body.use_cloud_run_request === true) {
+    return (await loadCloudConfig({ root, configType: 'run_request' })).config;
+  }
+  return parseOptionalJsonField(body.run_request, body.run_request_json, null);
 }
 
 function adaptCloudInstanceConfig(config) {
