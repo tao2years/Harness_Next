@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Lifecycle Recovery Governance Audit
+
+Lifecycle Recovery phase 已经进入 Governance Audit coverage：
+
+```text
+docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md
+```
+
+已关闭的缺口：
+
+- Governance Audit Report 新增 `lifecycle_recoveries`。
+- Coverage 新增 lifecycle recovery phase、needs recovery、failed phase、waiting phase、recommended action 等统计。
+- Finding 覆盖 lifecycle event log invalid、needs recovery、manual required、approval required、partial execution。
+- Workbench Governance Audit 面板新增 `Lifecycle Recovery Governance`。
+- Workbench snapshot 的 latest report 摘要带出 lifecycle recovery records。
+
+剩余缺口：
+
+- daemon 托管参数需要接入云端配置来源。
+- `codeagentcli.execute` adapter 仍需要外部项目真实验证。
+- 默认策略集解析来源展示需要继续细化。
+
 ## 最新审计增量：Workbench Approval Signal Autofill
 
 审批信号已经从运行事实自动进入 Workbench 决策入口：
@@ -20,7 +42,7 @@ docs/trace/2026-06-15-workbench-approval-signal-autofill.md
 
 剩余缺口：
 
-- Lifecycle Recovery phase 仍需要进入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - daemon 托管参数需要接入云端配置来源。
 - `codeagentcli.execute` adapter 仍需要外部项目真实验证。
 
@@ -46,7 +68,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
 
 - Workbench Approval Signal Autofill 已在后续增量落地。
 - daemon interval、lock TTL、max runs、retry limit 需要接入云端配置来源。
-- Lifecycle Recovery phase 仍需要进入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 
 ## 最新审计增量：Lifecycle Recover Runtime API
 
@@ -69,8 +91,8 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 剩余缺口：
 
 - Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
-- Lifecycle Recovery phase 仍需要进入 Governance Audit coverage。
-- 审批信号需要自动带入 Workbench Approval Decision 表单。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 
 ## 最新审计增量：Workbench 云端配置治理面板
 
@@ -659,5 +681,5 @@ docs/trace/2026-06-15-lifecycle-recovery-view.md
 剩余缺口：
 
 - Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
-- Lifecycle Recovery phase 还需要进入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - Workbench 可以增加 phase drilldown。

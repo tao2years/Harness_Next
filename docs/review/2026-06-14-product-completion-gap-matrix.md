@@ -1,5 +1,27 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Lifecycle Recovery Governance Audit
+
+更新时间：2026-06-15
+
+本轮关闭 Lifecycle Recovery phase 未进入 Governance Audit coverage 的缺口：审计报告现在会采集 lifecycle recovery phase、recommended actions、latest recovery execution 和 lifecycle event log，并在 Workbench Governance Audit 面板展示。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md
+```
+
+已关闭：
+- Governance Audit Report 新增 `lifecycle_recoveries`。
+- Coverage 新增 lifecycle recovery phase、needs recovery、failed phase、waiting phase、recommended action 等统计。
+- Finding 覆盖 lifecycle event log invalid、needs recovery、manual required、approval required、partial execution。
+- Workbench Governance Audit 面板新增 `Lifecycle Recovery Governance`。
+
+仍需深化：
+- daemon 托管参数需要进入云端配置契约。
+- `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
+- 默认策略集解析来源展示需要继续细化。
+
 ## 最新更新：Workbench Approval Signal Autofill
 
 更新时间：2026-06-15
@@ -19,7 +41,7 @@ docs/trace/2026-06-15-workbench-approval-signal-autofill.md
 - Runtime pending approval 统计修正为读取 `pending` 状态。
 
 仍需深化：
-- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - daemon 托管参数需要进入云端配置契约。
 - `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
 
@@ -46,7 +68,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
 仍需深化：
 - Workbench Approval Signal Autofill 已在后续增量落地。
 - daemon 托管参数需要进入云端配置契约。
-- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 
 ## 最新更新：Lifecycle Recover Runtime API
 
@@ -70,7 +92,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 
 仍需深化：
 - Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
-- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - Workbench Approval Signal Autofill 已在后续增量落地。
 
 ## 最新更新：Workbench 云端配置治理面板
@@ -1583,5 +1605,5 @@ docs/trace/2026-06-15-lifecycle-recovery-view.md
 
 剩余缺口更新：
 - Lifecycle recover Runtime API 已落地，仍需深化后台托管、审批联动和治理审计。
-- Governance Audit coverage 仍需纳入 Lifecycle Recovery phase。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - Workbench phase drilldown 仍可继续增强。

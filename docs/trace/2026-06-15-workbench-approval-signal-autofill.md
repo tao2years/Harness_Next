@@ -65,6 +65,6 @@ node --test test\kernel.test.mjs --test-name-pattern "recordCommandEvidence requ
 
 ## 后续
 
-- 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
 - `codeagentcli.execute` adapter 与外部项目真实 dogfood。

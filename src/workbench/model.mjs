@@ -1428,6 +1428,27 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
           default_policy_sets: reportBody.cloud_configs.default_policy_sets ?? null
         }
       : null,
+    lifecycle_recoveries: reportBody?.lifecycle_recoveries
+      ? {
+          lifecycle_count: reportBody.lifecycle_recoveries.lifecycle_count ?? 0,
+          phase_count: reportBody.lifecycle_recoveries.phase_count ?? 0,
+          needs_recovery_count: reportBody.lifecycle_recoveries.needs_recovery_count ?? 0,
+          in_progress_count: reportBody.lifecycle_recoveries.in_progress_count ?? 0,
+          completed_count: reportBody.lifecycle_recoveries.completed_count ?? 0,
+          latest_recovery_count: reportBody.lifecycle_recoveries.latest_recovery_count ?? 0,
+          recommended_action_count: reportBody.lifecycle_recoveries.recommended_action_count ?? 0,
+          failed_phase_count: reportBody.lifecycle_recoveries.failed_phase_count ?? 0,
+          waiting_phase_count: reportBody.lifecycle_recoveries.waiting_phase_count ?? 0,
+          records: (reportBody.lifecycle_recoveries.records ?? []).map((record) => ({
+            lifecycle_id: record.lifecycle_id,
+            run_id: record.run_id ?? null,
+            status: record.status,
+            latest_recovery_status: record.latest_recovery_status ?? null,
+            recommended_actions: record.recommended_actions ?? [],
+            phases: record.phases ?? []
+          }))
+        }
+      : null,
     coverage: latest.coverage ?? {},
     latest_anchor: latest.latest_anchor ? summarizeGovernanceReportAnchor(latest.latest_anchor) : null
   };

@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md`
+   Lifecycle Recovery Governance Audit，记录 lifecycle recovery phase 如何进入 Governance Audit coverage、finding 和 Workbench 治理面板。
 2. `docs/trace/2026-06-15-workbench-approval-signal-autofill.md`
    Workbench Approval Signal Autofill，记录 Stage Execution、Auto Driver 和 Recovery approval signal 如何进入 snapshot 待审批队列并自动带入审批表单。
 2. `docs/trace/2026-06-15-auto-driver-scheduler-daemon.md`

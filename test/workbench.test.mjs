@@ -12,6 +12,7 @@ import {
   enqueueRunAutoDriver,
   executeCurrentStage,
   executeRunAutoDriver,
+  generateGovernanceAuditReport,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
   runAutoDriverSchedulerDaemon,
@@ -385,6 +386,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /evolution-draft-review-form/);
     assert.match(appScript, /evolution-draft-apply-form/);
     assert.match(appScript, /Formalized Evolution Governance/);
+    assert.match(appScript, /Lifecycle Recovery Governance/);
     assert.match(appScript, /formalized_evolution/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
@@ -725,6 +727,56 @@ test('workbench lifecycle detail summarizes Auto Driver scheduler recovery phase
   assert.equal(queuePhase.stale_failure_count, 1);
   assert.equal(schedulerPhase.failed_stale_count, 1);
   assert.equal(detail.lifecycle_recovery.recommended_actions.includes('review_auto_driver_stale_failure'), true);
+});
+
+test('workbench governance audit surfaces lifecycle recovery phase coverage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-lifecycle-recovery-audit-'));
+  await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-workbench-recovery-audit',
+    runId: 'run-workbench-recovery-audit',
+    request: 'lifecycle recovery governance workbench',
+    actor: 'workbench-audit'
+  });
+  const job = await enqueueRunAutoDriver({
+    root,
+    runId: 'run-workbench-recovery-audit',
+    actor: 'workbench-audit'
+  });
+  const queuePath = join(root, '.harness', 'runs', 'run-workbench-recovery-audit', 'executions', 'auto', 'queue', `${job.job_id}.json`);
+  await writeFile(
+    queuePath,
+    `${JSON.stringify({
+      ...job,
+      status: 'running',
+      worker: 'lost-worker',
+      attempt_count: 1,
+      heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+      updated_at: new Date(Date.now() - 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runAutoDriverScheduler({
+    root,
+    actor: 'workbench-scheduler',
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+  await generateGovernanceAuditReport({ root, actor: 'workbench-audit' });
+
+  const snapshot = await buildWorkbenchSnapshot({ root });
+  const report = snapshot.governance.audit.latest_report;
+  const lifecycleRecoveries = report.lifecycle_recoveries;
+  const lifecycle = lifecycleRecoveries.records[0];
+
+  assert.equal(report.coverage.lifecycle_recovery_count, 1);
+  assert.equal(report.coverage.lifecycle_recovery_phase_count, 4);
+  assert.equal(report.coverage.lifecycle_recovery_needs_recovery_count, 1);
+  assert.equal(report.coverage.lifecycle_recovery_failed_phase_count, 1);
+  assert.equal(lifecycle.lifecycle_id, 'lc-workbench-recovery-audit');
+  assert.equal(lifecycle.status, 'needs_recovery');
+  assert.equal(lifecycle.phases.some((phase) => phase.phase_id === 'auto_driver_queue' && phase.status === 'failed'), true);
+  assert.equal(lifecycle.recommended_actions.includes('review_auto_driver_stale_failure'), true);
 });
 
 test('workbench lifecycle orchestrator can start from the saved cloud HarnessSpec draft', async () => {

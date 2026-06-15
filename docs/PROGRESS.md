@@ -1,5 +1,41 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Lifecycle Recovery Governance Audit
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Lifecycle Recovery phase 纳入 Governance Audit 正式覆盖。审计报告现在会采集 lifecycle recovery analysis、phase 状态、recommended actions、latest recovery execution 和 lifecycle event log，并在存在待恢复 phase、人工处理、审批等待或 partial execution 时生成治理 finding。
+
+已完成：
+
+- Governance Audit Report 新增 `lifecycle_recoveries`。
+- Coverage 新增 lifecycle recovery 数量、phase 数量、needs recovery、in progress、completed、latest execution、recommended action、failed phase、waiting phase 统计。
+- Finding 新增 lifecycle event log invalid、needs recovery、manual required、approval required、partial execution。
+- Workbench Governance Audit 面板新增 `Lifecycle Recovery Governance` 卡片。
+- Workbench snapshot 的 latest report 摘要带出 lifecycle recovery records。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs
+node --check src\workbench\model.mjs
+node --check src\workbench\server.mjs
+node --test test\kernel.test.mjs --test-name-pattern "lifecycle recovery phases|GovernanceAuditReport audits"
+node --test test\workbench.test.mjs --test-name-pattern "lifecycle recovery phase coverage|Auto Driver scheduler recovery phases|app shell"
+```
+
+下一步优先级：
+1. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+2. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+3. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Workbench Approval Signal Autofill
 
 更新时间：2026-06-15
@@ -33,7 +69,7 @@ node --test test\kernel.test.mjs --test-name-pattern "recordCommandEvidence requ
 ```
 
 下一步优先级：
-1. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+1. Lifecycle Recovery Governance Audit 已在后续增量落地。
 2. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
 3. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 4. 默认策略集解析来源展示为更细的来源标签。
@@ -77,7 +113,7 @@ node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 
 下一步优先级：
 1. Workbench Approval Signal Autofill 已在后续增量落地。
-2. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+2. Lifecycle Recovery Governance Audit 已在后续增量落地。
 3. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -119,8 +155,8 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle recover|lifec
 
 下一步优先级：
 1. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
-2. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
-3. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+2. Workbench Approval Signal Autofill 已在后续增量落地。
+3. Lifecycle Recovery Governance Audit 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
 
@@ -159,7 +195,7 @@ node --test test/workbench.test.mjs --test-name-pattern "lifecycle detail|lifecy
 下一步优先级：
 1. Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
 2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
-3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+3. Workbench Approval Signal Autofill 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
 
@@ -203,7 +239,7 @@ node --test test/workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 下一步优先级：
 1. Lifecycle phase 级恢复视图已在后续增量落地，下一步是 Runtime API 执行动作。
 2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
-3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+3. Workbench Approval Signal Autofill 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
 
@@ -243,7 +279,7 @@ node --test test/kernel.test.mjs --test-name-pattern "AutoDriverWorker|auto driv
 下一步优先级：
 1. Auto Driver scheduler tick、跨 run 调度、worker 心跳和 stale retry 已在后续增量落地。
 2. Lifecycle phase 级 resume / recover。
-3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+3. Workbench Approval Signal Autofill 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
 
@@ -286,7 +322,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|auto-drives a
 下一步优先级：
 1. Auto Driver 队列 worker、lease 续约和抢占保护已在后续增量落地。
 2. Lifecycle phase 级 resume / recover。
-3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+3. Workbench Approval Signal Autofill 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
 

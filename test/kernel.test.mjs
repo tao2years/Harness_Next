@@ -174,6 +174,56 @@ test('generateGovernanceAuditReport audits ProjectProfile default policy set bin
   assert.deepEqual(finding.refs.unresolved_policy_set_ids, ['missing-policy']);
 });
 
+test('generateGovernanceAuditReport audits lifecycle recovery phases', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-lifecycle-recovery-audit-'));
+  await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-governance-recovery',
+    runId: 'run-governance-recovery',
+    request: 'lifecycle recovery governance audit',
+    actor: 'audit-test'
+  });
+  const job = await enqueueRunAutoDriver({
+    root,
+    runId: 'run-governance-recovery',
+    actor: 'audit-test'
+  });
+  const queuePath = join(root, '.harness', 'runs', 'run-governance-recovery', 'executions', 'auto', 'queue', `${job.job_id}.json`);
+  await writeFile(
+    queuePath,
+    `${JSON.stringify({
+      ...job,
+      status: 'running',
+      worker: 'lost-worker',
+      attempt_count: 1,
+      heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+      updated_at: new Date(Date.now() - 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runAutoDriverScheduler({
+    root,
+    actor: 'audit-scheduler',
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+
+  const report = await generateGovernanceAuditReport({ root, actor: 'audit-test' });
+  const body = JSON.parse(await readFile(report.report_path, 'utf8'));
+  const finding = report.findings.find((item) => item.reason === 'lifecycle_recovery_needs_recovery');
+
+  assert.equal(report.coverage.status, 'fail');
+  assert.equal(report.coverage.lifecycle_recovery_count, 1);
+  assert.equal(report.coverage.lifecycle_recovery_phase_count, 4);
+  assert.equal(report.coverage.lifecycle_recovery_needs_recovery_count, 1);
+  assert.equal(report.coverage.lifecycle_recovery_failed_phase_count, 1);
+  assert.equal(report.lifecycle_recoveries.records[0].recommended_actions.includes('review_auto_driver_stale_failure'), true);
+  assert.equal(body.lifecycle_recoveries.records[0].phases.some((phase) => phase.phase_id === 'auto_driver_queue' && phase.status === 'failed'), true);
+  assert.equal(finding.severity, 'error');
+  assert.equal(finding.refs.lifecycle_id, 'lc-governance-recovery');
+  assert.deepEqual(finding.refs.phase_ids, ['auto_driver_queue']);
+});
+
 test('compilePackage and createInstance write hash locked control files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-locks-'));
   await initWorkspace({ root });

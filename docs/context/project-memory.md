@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Lifecycle Recovery Governance Audit
+
+更新时间：2026-06-15
+
+Lifecycle Recovery phase 已经进入 Governance Audit 正式覆盖。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md
+```
+
+当前事实：
+- Governance Audit Report 输出 `lifecycle_recoveries`。
+- Coverage 统计 lifecycle recovery 数量、phase 数量、needs recovery、in progress、completed、latest execution、recommended action、failed phase 和 waiting phase。
+- Finding 覆盖 lifecycle event log invalid、needs recovery、manual required、approval required、partial execution。
+- Workbench Governance Audit 面板展示 `Lifecycle Recovery Governance`。
+- Workbench snapshot 的 latest report 摘要带出 lifecycle recovery records。
+
+当前仍待深化：
+- daemon 托管参数需要接入云端配置来源。
+- `codeagentcli.execute` adapter 需要真实外部项目 dogfood。
+- 默认策略集解析来源展示需要继续细化。
+
 ## 最新记忆：Workbench Approval Signal Autofill
 
 更新时间：2026-06-15
@@ -19,7 +42,7 @@ docs/trace/2026-06-15-workbench-approval-signal-autofill.md
 - Runtime run status 的 pending approval 统计已修正为读取 `pending`。
 
 当前仍待深化：
-- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - daemon 托管参数需要接入云端配置来源。
 - `codeagentcli.execute` adapter 需要真实外部项目 dogfood。
 
@@ -46,7 +69,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
 
 当前仍待深化：
 - Workbench Approval Signal Autofill 已在后续增量落地。
-- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - daemon 托管参数需要接入云端配置来源。
 
 ## 最新记忆：Lifecycle Recover Runtime API
@@ -73,7 +96,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 当前仍待深化：
 - Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Workbench Approval Signal Autofill 已在后续增量落地。
-- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 
 ## 最新记忆：Lifecycle Recovery Phase View
 
@@ -98,7 +121,7 @@ docs/trace/2026-06-15-lifecycle-recovery-view.md
 
 当前仍待深化：
 - Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
-- 需要把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+- Lifecycle Recovery Governance Audit 已在后续增量落地。
 - Workbench 可以增加 phase drilldown。
 
 ## 最新记忆：Auto Driver Scheduler / Heartbeat / Stale Retry

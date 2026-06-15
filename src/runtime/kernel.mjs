@@ -1849,6 +1849,7 @@ export async function generateGovernanceAuditReport({
     registry
   });
   const instances = await collectInstanceAuditReport(harnessRoot);
+  const lifecycleRecoveries = await collectLifecycleRecoveryAuditReport({ root, harnessRoot });
   const runIds = runId
     ? [await resolveRunId(root, runId)]
     : await listDirNames(join(harnessRoot, 'runs'));
@@ -1867,6 +1868,7 @@ export async function generateGovernanceAuditReport({
     anchorReceiptVerifications,
     formalizedEvolutionGovernance,
     cloudConfigs,
+    lifecycleRecoveries,
     anchorProviderTrust,
     runs
   }));
@@ -1895,6 +1897,7 @@ export async function generateGovernanceAuditReport({
     anchor_receipt_verifications: anchorReceiptVerifications,
     formalized_evolution_governance: formalizedEvolutionGovernance,
     cloud_configs: cloudConfigs,
+    lifecycle_recoveries: lifecycleRecoveries,
     instances,
     runs,
     findings,
@@ -1909,6 +1912,7 @@ export async function generateGovernanceAuditReport({
       anchorReceiptVerifications,
       formalizedEvolutionGovernance,
       cloudConfigs,
+      lifecycleRecoveries,
       anchorProviderTrust,
       instances,
       runs,
@@ -1962,6 +1966,7 @@ export async function generateGovernanceAuditReport({
     coverage: report.coverage,
     findings,
     cloud_configs: report.cloud_configs,
+    lifecycle_recoveries: report.lifecycle_recoveries,
     formalized_evolution_governance: report.formalized_evolution_governance
   };
 }
@@ -11943,6 +11948,83 @@ async function collectInstanceAuditReport(harnessRoot) {
   return instances.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
 }
 
+async function collectLifecycleRecoveryAuditReport({ root, harnessRoot }) {
+  const lifecycleRoot = join(harnessRoot, 'lifecycle');
+  const lifecycleIds = (await listDirNames(lifecycleRoot)).filter((id) => id !== 'archive');
+  const records = [];
+  for (const lifecycleId of lifecycleIds) {
+    const lifecycleDir = join(lifecycleRoot, lifecycleId);
+    const lifecycle = await readJsonFile(join(lifecycleDir, 'lifecycle.json'), null);
+    if (!lifecycle) {
+      continue;
+    }
+    const runId = lifecycle.run?.run_id ?? null;
+    const eventsPath = lifecycle.events_path ?? join(lifecycleDir, 'events.jsonl');
+    const events = await readEventsOrEmpty(eventsPath);
+    const validation = events.length > 0
+      ? await validateEventChain(eventsPath)
+      : { ok: true, failures: [] };
+    const latestRecovery = await readJsonFile(join(lifecycleDir, 'recovery', 'latest.json'), null);
+    const analysis = latestRecovery?.analysis ?? (runId
+      ? await analyzeLifecycleRecoveryForRuntime({ root, runId })
+      : null);
+    const phases = analysis?.phases ?? [];
+    records.push({
+      lifecycle_id: lifecycle.lifecycle_id ?? lifecycleId,
+      run_id: runId,
+      status: analysis?.status ?? lifecycle.status ?? 'unknown',
+      lifecycle_status: lifecycle.status ?? 'unknown',
+      latest_recovery_status: latestRecovery?.status ?? null,
+      latest_recovery_id: latestRecovery?.recovery_id ?? null,
+      latest_recovery_mode: latestRecovery?.mode ?? null,
+      phase_count: phases.length,
+      phases: phases.map((phase) => ({
+        phase_id: phase.phase_id,
+        status: phase.status,
+        current_stage: phase.current_stage ?? null,
+        blocked_reason: phase.blocked_reason ?? null,
+        pending_count: phase.pending_count ?? 0,
+        running_count: phase.running_count ?? 0,
+        failed_count: phase.failed_count ?? 0,
+        stale_failure_count: phase.stale_failure_count ?? 0,
+        failed_stale_count: phase.failed_stale_count ?? 0,
+        latest_lease_status: phase.latest_lease_status ?? null,
+        recovery_id: phase.recovery_id ?? null,
+        failure_code: phase.failure_code ?? null,
+        action_count: phase.action_count ?? 0
+      })),
+      recommended_actions: analysis?.recommended_actions ?? [],
+      latest_actions: (latestRecovery?.actions ?? []).map((action) => ({
+        action: action.action,
+        status: action.status,
+        executed: Boolean(action.executed),
+        detail: action.detail ?? null
+      })),
+      event_log: {
+        path: eventsPath,
+        status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+        event_count: events.length,
+        head_seq: events.at(-1)?.seq ?? null,
+        head_event_hash: events.at(-1)?.event_hash ?? null,
+        failure_count: validation.failures.length,
+        failures: validation.failures
+      }
+    });
+  }
+  return {
+    lifecycle_count: records.length,
+    phase_count: records.reduce((sum, record) => sum + record.phase_count, 0),
+    needs_recovery_count: records.filter((record) => record.status === 'needs_recovery').length,
+    in_progress_count: records.filter((record) => record.status === 'in_progress').length,
+    completed_count: records.filter((record) => record.status === 'completed').length,
+    latest_recovery_count: records.filter((record) => record.latest_recovery_id).length,
+    recommended_action_count: records.reduce((sum, record) => sum + (record.recommended_actions?.length ?? 0), 0),
+    failed_phase_count: records.reduce((sum, record) => sum + record.phases.filter((phase) => ['failed', 'blocked'].includes(phase.status)).length, 0),
+    waiting_phase_count: records.reduce((sum, record) => sum + record.phases.filter((phase) => ['pending', 'running', 'approval_required'].includes(phase.status)).length, 0),
+    records: records.sort((a, b) => a.lifecycle_id.localeCompare(b.lifecycle_id))
+  };
+}
+
 async function collectRunAuditReport({ root, runId }) {
   const runDir = runPath(root, runId);
   const eventsPath = join(runDir, 'events.jsonl');
@@ -12095,6 +12177,7 @@ function summarizeAuditFindings({
   anchorReceiptVerifications,
   formalizedEvolutionGovernance,
   cloudConfigs,
+  lifecycleRecoveries,
   anchorProviderTrust,
   runs
 }) {
@@ -12301,6 +12384,55 @@ function summarizeAuditFindings({
         unresolved_policy_set_ids: defaultPolicySets.unresolved_policy_set_ids
       }
     });
+  }
+  for (const lifecycle of lifecycleRecoveries?.records ?? []) {
+    if (lifecycle.event_log?.status === 'invalid') {
+      findings.push({
+        severity: 'critical',
+        run_id: lifecycle.run_id ?? null,
+        subject: 'lifecycle.recovery.event_log',
+        reason: 'lifecycle_event_log_invalid',
+        detail: lifecycle.event_log.failures?.[0]?.message ?? 'Lifecycle event log validation failed',
+        refs: {
+          lifecycle_id: lifecycle.lifecycle_id,
+          event_log_path: lifecycle.event_log.path ?? null,
+          head_event_hash: lifecycle.event_log.head_event_hash ?? null
+        }
+      });
+    }
+    if (lifecycle.status === 'needs_recovery') {
+      findings.push({
+        severity: 'error',
+        run_id: lifecycle.run_id ?? null,
+        subject: 'lifecycle.recovery',
+        reason: 'lifecycle_recovery_needs_recovery',
+        detail: `${lifecycle.lifecycle_id} has failed recovery phase(s)`,
+        refs: {
+          lifecycle_id: lifecycle.lifecycle_id,
+          recovery_id: lifecycle.latest_recovery_id ?? null,
+          phase_ids: lifecycle.phases.filter((phase) => ['failed', 'blocked'].includes(phase.status)).map((phase) => phase.phase_id),
+          recommended_actions: lifecycle.recommended_actions ?? []
+        }
+      });
+    }
+    if (['manual_required', 'approval_required', 'partial'].includes(lifecycle.latest_recovery_status)) {
+      findings.push({
+        severity: lifecycle.latest_recovery_status === 'partial' ? 'error' : 'warning',
+        run_id: lifecycle.run_id ?? null,
+        subject: 'lifecycle.recovery.execution',
+        reason: `lifecycle_recovery_${lifecycle.latest_recovery_status}`,
+        detail: lifecycle.latest_recovery_id ?? lifecycle.lifecycle_id,
+        refs: {
+          lifecycle_id: lifecycle.lifecycle_id,
+          recovery_id: lifecycle.latest_recovery_id ?? null,
+          mode: lifecycle.latest_recovery_mode ?? null,
+          action_statuses: lifecycle.latest_actions.map((action) => ({
+            action: action.action,
+            status: action.status
+          }))
+        }
+      });
+    }
   }
   for (const verification of anchorReceiptVerifications?.verifications ?? []) {
     if (verification.status !== 'verified') {
@@ -12914,6 +13046,7 @@ function summarizeAuditReportCoverage({
   anchorReceiptVerifications = { verification_count: 0, verified_count: 0, failed_count: 0, inclusion_verified_count: 0, inclusion_failed_count: 0, event_log: { event_count: 0 } },
   formalizedEvolutionGovernance = { rule_count: 0, policy_count: 0, template_count: 0, active_rule_count: 0, active_policy_count: 0, active_template_count: 0, record_count: 0, policy_rule_count: 0, malformed_count: 0 },
   cloudConfigs = { config_count: 0, valid_count: 0, invalid_count: 0, draft_count: 0, default_count: 0, event_log: { event_count: 0 } },
+  lifecycleRecoveries = { lifecycle_count: 0, phase_count: 0, needs_recovery_count: 0, in_progress_count: 0, completed_count: 0, latest_recovery_count: 0, recommended_action_count: 0, failed_phase_count: 0, waiting_phase_count: 0 },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -12991,6 +13124,15 @@ function summarizeAuditReportCoverage({
     project_profile_default_policy_set_count: cloudConfigs.default_policy_sets?.requested_count ?? 0,
     project_profile_default_policy_set_resolved_count: cloudConfigs.default_policy_sets?.resolved_count ?? 0,
     project_profile_default_policy_set_unresolved_count: cloudConfigs.default_policy_sets?.unresolved_count ?? 0,
+    lifecycle_recovery_count: lifecycleRecoveries.lifecycle_count ?? 0,
+    lifecycle_recovery_phase_count: lifecycleRecoveries.phase_count ?? 0,
+    lifecycle_recovery_needs_recovery_count: lifecycleRecoveries.needs_recovery_count ?? 0,
+    lifecycle_recovery_in_progress_count: lifecycleRecoveries.in_progress_count ?? 0,
+    lifecycle_recovery_completed_count: lifecycleRecoveries.completed_count ?? 0,
+    lifecycle_recovery_latest_execution_count: lifecycleRecoveries.latest_recovery_count ?? 0,
+    lifecycle_recovery_recommended_action_count: lifecycleRecoveries.recommended_action_count ?? 0,
+    lifecycle_recovery_failed_phase_count: lifecycleRecoveries.failed_phase_count ?? 0,
+    lifecycle_recovery_waiting_phase_count: lifecycleRecoveries.waiting_phase_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,
