@@ -59,6 +59,68 @@ test('cloud config draft save validates schema and writes an event-ledger-backed
   assert.equal(draft.config_hash, saved.config_hash);
 });
 
+test('cloud config defaults derive HarnessSpec InstanceConfig and RunRequest from ProjectProfile', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-cloud-config-profile-defaults-'));
+  const projectProfile = {
+    ...defaultCloudConfig('project_profile', { root }),
+    project_id: 'cloud-project',
+    name: 'Cloud Project',
+    primary_repo: {
+      provider: 'github',
+      url: 'git@github.com:example/cloud-project.git',
+      default_branch: 'main'
+    },
+    workspace: {
+      default_target_paths: ['src', 'test']
+    },
+    team: {
+      owners: ['alice', 'bob'],
+      approver_groups: ['platform']
+    },
+    default_trace: {
+      provider: 'ccrt',
+      required: true
+    }
+  };
+
+  await saveCloudConfigDraft({
+    root,
+    configType: 'project_profile',
+    config: projectProfile,
+    actor: 'cloud-admin'
+  });
+  const derivedSpec = await loadCloudConfig({ root, configType: 'harness_spec' });
+  const derivedInstance = await loadCloudConfig({ root, configType: 'instance_config' });
+
+  assert.equal(derivedSpec.source, 'default');
+  assert.equal(derivedSpec.config.trace.required, true);
+  assert.deepEqual(derivedSpec.config.stages[0].capabilities, ['codeagentcli.execute']);
+  assert.equal(derivedSpec.config.capability_bindings[0].adapter_id, 'codeagentcli');
+  assert.deepEqual(derivedInstance.config.target_paths, ['src', 'test']);
+  assert.deepEqual(
+    derivedInstance.config.actors.map((actor) => actor.actor_id),
+    ['alice', 'bob']
+  );
+  assert.equal(derivedInstance.config.repo_set[0].path, root);
+  assert.equal(derivedInstance.config.adapter_bindings[0].adapter_id, 'codeagentcli');
+
+  await saveCloudConfigDraft({
+    root,
+    configType: 'harness_spec',
+    config: {
+      ...derivedSpec.config,
+      package_id: 'cloud-profile-flow',
+      version: '2.0.0'
+    },
+    actor: 'cloud-admin'
+  });
+  const derivedRunRequest = await loadCloudConfig({ root, configType: 'run_request' });
+
+  assert.equal(derivedRunRequest.config.spec_ref.package_id, 'cloud-profile-flow');
+  assert.equal(derivedRunRequest.config.spec_ref.version, '2.0.0');
+  assert.equal(derivedRunRequest.config.trace.required, true);
+});
+
 test('cloud config validation rejects unsafe ProjectProfile runtime command', async () => {
   const schema = await readCloudConfigSchema('project_profile');
   const legacyShortCommand = ['ca', 'c'].join('');

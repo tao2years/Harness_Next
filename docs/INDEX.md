@@ -8,6 +8,8 @@
    云端用户配置项清单，面向产品/API 对接梳理用户需要填写的字段、系统生成对象和字段进入运行链路的位置。
 2. `docs/design/cloud-config-contract.md`
    云端用户配置契约，定义 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest 与锁定产物边界。
+2. `docs/trace/2026-06-15-cloud-project-profile-defaults.md`
+   云端 ProjectProfile 默认值推导，记录项目级 runtime、trace、target path、owner 如何进入 HarnessSpec、InstanceConfig 和 RunRequest 默认草稿。
 2. `docs/trace/2026-06-15-cloud-run-request-to-run.md`
    云端 RunRequest 草稿进入 Run 启动链路的实现和验证记录。
 2. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`

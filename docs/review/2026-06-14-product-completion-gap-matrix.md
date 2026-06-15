@@ -1,5 +1,26 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：云端 ProjectProfile 默认值推导
+
+更新时间：2026-06-15
+
+本轮关闭 ProjectProfile 只能保存、不能影响后续配置草稿的问题：保存的 ProjectProfile 现在会作为默认值来源，推导 HarnessSpec、InstanceConfig 和 RunRequest 的默认字段。
+
+已完成：
+
+- HarnessSpec 默认 runtime capability / trace 从 ProjectProfile 推导。
+- InstanceConfig 默认 repo、target paths、actors、permissions、adapter bindings 从 ProjectProfile 推导。
+- RunRequest 默认 trace 从 ProjectProfile 推导。
+- RunRequest 默认 spec_ref 从已保存 HarnessSpec 草稿推导。
+- 无效草稿不会污染默认值推导。
+- 测试覆盖 ProjectProfile 默认值映射。
+
+剩余缺口更新：
+
+- ProjectProfile 默认策略集仍需接入发布前治理审查。
+- schema validation finding 仍需进入 Governance Audit Report。
+- Workbench 配置中心需要展示默认值来源。
+
 ## 最新更新：云端 RunRequest 草稿启动 Run
 
 更新时间：2026-06-15

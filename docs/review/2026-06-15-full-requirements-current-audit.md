@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：云端 ProjectProfile 默认值推导
+
+配置中心保存的 `ProjectProfile` 已经进入默认值推导链路：
+
+```text
+docs/trace/2026-06-15-cloud-project-profile-defaults.md
+```
+
+已完成：
+
+- HarnessSpec 默认 runtime capability / trace 可从 ProjectProfile 推导。
+- InstanceConfig 默认 repo、target paths、actors、permissions、adapter bindings 可从 ProjectProfile 推导。
+- RunRequest 默认 trace 可从 ProjectProfile 推导。
+- RunRequest 默认 spec_ref 可从已保存 HarnessSpec 草稿推导。
+- 无效 ProjectProfile / HarnessSpec 草稿不会污染默认值推导。
+- 测试覆盖 ProjectProfile 到 HarnessSpec / InstanceConfig / RunRequest 的映射。
+
+因此，云端配置缺口已从“ProjectProfile 只能保存但不驱动后续配置”缩小为：
+
+- 将 ProjectProfile 默认策略集接入发布前治理审查。
+- 将 schema validation finding 纳入 Governance Audit Report。
+- 在 Workbench 配置中心展示默认值来源。
+
 ## 最新审计增量：云端 RunRequest 草稿启动 Run
 
 配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路、写入 Runtime run facts，驱动 Stage Executor，并在 automatic 模式下触发 Runtime 自动执行：

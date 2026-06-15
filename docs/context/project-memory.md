@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端 ProjectProfile 默认值推导
+
+更新时间：2026-06-15
+
+配置中心保存的 `ProjectProfile` 已经进入默认值推导链路，项目级 runtime、trace、target path 和 owner 会影响未保存的 HarnessSpec、InstanceConfig、RunRequest 默认草稿。
+
+追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-project-profile-defaults.md
+```
+
+当前映射：
+
+- `default_runtime.adapter_id` -> 默认 capability `{adapter_id}.execute`、HarnessSpec capability binding、InstanceConfig adapter binding。
+- `default_trace` -> HarnessSpec trace、RunRequest trace。
+- `workspace.default_target_paths[]` -> InstanceConfig target paths。
+- `team.owners[]` -> InstanceConfig actors。
+- 已保存 HarnessSpec `package_id/version` -> RunRequest `spec_ref`。
+
+当前边界：
+
+- 只影响未保存的默认草稿，不覆盖用户已经保存的草稿。
+- 无效 ProjectProfile / HarnessSpec 草稿不会参与默认值推导。
+- `default_policy_set_ids` 仍需接入发布前治理审查和 Governance Audit Report。
+
 ## 最新记忆：云端 RunRequest 草稿启动 Run
 
 更新时间：2026-06-15

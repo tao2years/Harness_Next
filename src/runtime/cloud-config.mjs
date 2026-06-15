@@ -35,7 +35,7 @@ export async function buildCloudConfigCenter({ root }) {
   const entries = [];
   for (const [configType, definition] of Object.entries(CLOUD_CONFIG_TYPES)) {
     const schema = await readCloudConfigSchema(configType);
-    const defaultConfig = defaultCloudConfig(configType, { root });
+    const defaultConfig = await resolvedDefaultCloudConfig(configType, { root });
     const draft = await readJsonFile(cloudConfigDraftPath(root, configType), null);
     const config = draft?.config ?? defaultConfig;
     const validation = validateCloudConfig(configType, config, schema);
@@ -116,7 +116,7 @@ export async function loadCloudConfig({ root, configType }) {
   assertCloudConfigType(configType);
   const schema = await readCloudConfigSchema(configType);
   const draft = await readJsonFile(cloudConfigDraftPath(root, configType), null);
-  const config = draft?.config ?? defaultCloudConfig(configType, { root });
+  const config = draft?.config ?? await resolvedDefaultCloudConfig(configType, { root });
   const validation = validateCloudConfig(configType, config, schema);
   if (!validation.ok) {
     throw new Error(`Cloud config validation failed: ${validation.failures.join('; ')}`);
@@ -151,35 +151,59 @@ export function validateCloudConfig(configType, config, schema = null) {
 }
 
 export function defaultCloudConfig(configType, { root = '.' } = {}) {
+  return defaultCloudConfigFromProfile(configType, {
+    root,
+    projectProfile: defaultProjectProfile(root),
+    harnessSpec: null
+  });
+}
+
+async function resolvedDefaultCloudConfig(configType, { root = '.' } = {}) {
+  assertCloudConfigType(configType);
+  const projectProfile = await resolveEffectiveProjectProfile(root);
+  const harnessSpec = await resolveEffectiveHarnessSpec(root, projectProfile);
+  return defaultCloudConfigFromProfile(configType, { root, projectProfile, harnessSpec });
+}
+
+async function resolveEffectiveProjectProfile(root) {
+  const fallback = defaultProjectProfile(root);
+  const draft = await readJsonFile(cloudConfigDraftPath(root, 'project_profile'), null);
+  if (!draft?.config) {
+    return fallback;
+  }
+  const schema = await readCloudConfigSchema('project_profile');
+  const validation = validateCloudConfig('project_profile', draft.config, schema);
+  return validation.ok ? draft.config : fallback;
+}
+
+async function resolveEffectiveHarnessSpec(root, projectProfile) {
+  const fallback = defaultCloudConfigFromProfile('harness_spec', {
+    root,
+    projectProfile,
+    harnessSpec: null
+  });
+  const draft = await readJsonFile(cloudConfigDraftPath(root, 'harness_spec'), null);
+  if (!draft?.config) {
+    return fallback;
+  }
+  const schema = await readCloudConfigSchema('harness_spec');
+  const validation = validateCloudConfig('harness_spec', draft.config, schema);
+  return validation.ok ? draft.config : fallback;
+}
+
+function defaultCloudConfigFromProfile(configType, { root = '.', projectProfile, harnessSpec }) {
   assertCloudConfigType(configType);
   if (configType === 'project_profile') {
-    return {
-      project_id: 'local-project',
-      name: 'Local Project',
-      primary_repo: {
-        provider: 'local',
-        url: root,
-        default_branch: 'current'
-      },
-      workspace: {
-        default_target_paths: ['.']
-      },
-      team: {
-        owners: ['owner'],
-        approver_groups: ['maintainers']
-      },
-      default_runtime: {
-        adapter_id: 'codeagentcli',
-        command: 'codeagentcli',
-        plugin_dir: SOURCE_ROOT
-      },
-      default_trace: {
-        provider: 'ccrt',
-        required: false
-      },
-      default_policy_set_ids: ['org-default', 'repo-safe-mutation']
-    };
+    return defaultProjectProfile(root);
   }
+  const fallbackProfile = defaultProjectProfile(root);
+  const runtime = projectProfile.default_runtime ?? fallbackProfile.default_runtime;
+  const trace = projectProfile.default_trace ?? fallbackProfile.default_trace;
+  const targetPaths = projectProfile.workspace?.default_target_paths?.length
+    ? projectProfile.workspace.default_target_paths
+    : fallbackProfile.workspace.default_target_paths;
+  const owners = projectProfile.team?.owners?.length ? projectProfile.team.owners : fallbackProfile.team.owners;
+  const runtimeCapability = `${runtime.adapter_id}.execute`;
   if (configType === 'harness_spec') {
     return {
       schema_version: 1,
@@ -195,7 +219,7 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
           type: 'design',
           inputs: ['request', 'repo_context'],
           outputs: ['design_doc'],
-          capabilities: ['codeagentcli.execute'],
+          capabilities: [runtimeCapability],
           gates: ['design-doc'],
           checkpoint: { trigger: 'after_stage' },
           recovery: { routes: ['collect_required_evidence', 'rerun_validation'] }
@@ -206,7 +230,7 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
           type: 'implementation',
           inputs: ['design_doc'],
           outputs: ['implementation_summary', 'diff'],
-          capabilities: ['codeagentcli.execute'],
+          capabilities: [runtimeCapability],
           gates: ['tests'],
           checkpoint: { trigger: 'after_stage' },
           recovery: { routes: ['collect_required_evidence', 'rerun_validation'] }
@@ -229,8 +253,8 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
       ],
       capability_bindings: [
         {
-          capability_id: 'codeagentcli.execute',
-          adapter_id: 'codeagentcli',
+          capability_id: runtimeCapability,
+          adapter_id: runtime.adapter_id,
           operation: 'execute',
           enforceability: 'observed'
         }
@@ -238,14 +262,14 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
       policy: {
         rules: [
           {
-            capability: 'codeagentcli.execute',
+            capability: runtimeCapability,
             resource_scope: 'repo',
             effect: 'allow_observed',
             enforceability: 'observed'
           }
         ]
       },
-      trace: { provider: 'ccrt', required: false },
+      trace,
       context: { items: [] },
       evolution: { candidate_types: ['pattern', 'pitfall', 'template_improvement'] },
       dependencies: []
@@ -253,14 +277,14 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
   }
   if (configType === 'instance_config') {
     return {
-      repo_set: [{ repo_id: 'primary', path: '.' }],
-      target_paths: ['.'],
-      actors: [{ actor_id: 'owner', role: 'owner' }],
+      repo_set: [{ repo_id: 'primary', path: projectRepoPath(projectProfile, root) }],
+      target_paths: targetPaths,
+      actors: owners.map((owner) => ({ actor_id: owner, role: 'owner' })),
       permissions: [
-        { capability: 'codeagentcli.execute', effect: 'allow', enforceability: 'observed' }
+        { capability: runtimeCapability, effect: 'allow', enforceability: 'observed' }
       ],
       adapter_bindings: [
-        { adapter_id: 'codeagentcli', kind: 'runtime_host', operations: ['execute'] }
+        { adapter_id: runtime.adapter_id, kind: 'runtime_host', operations: ['execute'] }
       ],
       secret_profile: { profile_id: 'none', required: false },
       policy_overrides: { rules: [] },
@@ -270,8 +294,8 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
   return {
     request: '按 Harness 编排执行当前工程任务',
     spec_ref: {
-      package_id: 'workbench-lifecycle-flow',
-      version: '1.0.0'
+      package_id: harnessSpec?.package_id ?? 'workbench-lifecycle-flow',
+      version: harnessSpec?.version ?? '1.0.0'
     },
     instance_ref: 'project-main',
     inputs: {
@@ -282,8 +306,44 @@ export function defaultCloudConfig(configType, { root = '.' } = {}) {
       auto_advance: true,
       require_approval_on_risky_action: true
     },
-    trace: { provider: 'ccrt', required: false }
+    trace
   };
+}
+
+function defaultProjectProfile(root) {
+  return {
+    project_id: 'local-project',
+    name: 'Local Project',
+    primary_repo: {
+      provider: 'local',
+      url: root,
+      default_branch: 'current'
+    },
+    workspace: {
+      default_target_paths: ['.']
+    },
+    team: {
+      owners: ['owner'],
+      approver_groups: ['maintainers']
+    },
+    default_runtime: {
+      adapter_id: 'codeagentcli',
+      command: 'codeagentcli',
+      plugin_dir: SOURCE_ROOT
+    },
+    default_trace: {
+      provider: 'ccrt',
+      required: false
+    },
+    default_policy_set_ids: ['org-default', 'repo-safe-mutation']
+  };
+}
+
+function projectRepoPath(projectProfile, root) {
+  if (projectProfile.primary_repo?.provider === 'local' && projectProfile.primary_repo.url) {
+    return projectProfile.primary_repo.url;
+  }
+  return root;
 }
 
 function cloudConfigRoot(root) {

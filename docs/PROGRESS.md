@@ -1,5 +1,46 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：云端 ProjectProfile 默认值推导
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把配置中心保存的 `ProjectProfile` 从孤立项目设置推进为默认值推导来源：项目级 runtime、trace、target path 和 owner 现在会进入未保存的 HarnessSpec、InstanceConfig、RunRequest 默认草稿。
+
+已完成：
+
+- `buildCloudConfigCenter()` 默认草稿改为读取有效 `ProjectProfile`。
+- `loadCloudConfig()` 默认草稿改为读取有效 `ProjectProfile`。
+- HarnessSpec 默认 `capability_bindings`、stage capabilities 和 `trace` 可从 ProjectProfile 推导。
+- InstanceConfig 默认 `repo_set`、`target_paths`、`actors`、`permissions` 和 `adapter_bindings` 可从 ProjectProfile 推导。
+- RunRequest 默认 `trace` 可从 ProjectProfile 推导。
+- RunRequest 默认 `spec_ref` 可从已保存 HarnessSpec 草稿推导。
+- 无效 ProjectProfile / HarnessSpec 草稿不会参与默认值推导。
+- 新增测试覆盖 ProjectProfile 到 HarnessSpec / InstanceConfig / RunRequest 的默认值映射。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-project-profile-defaults.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/cloud-config.mjs
+node --check test/cloud-config.test.mjs
+node --test test/cloud-config.test.mjs
+```
+
+下一步优先级：
+
+1. 将 ProjectProfile 默认策略集接入发布前治理审查。
+2. 将 schema validation finding 纳入 Governance Audit Report。
+3. Stage executor resume / recover。
+4. Auto Driver 长任务后台队列、租约和暂停恢复。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：云端 RunRequest 草稿启动 Run
 
 更新时间：2026-06-15
