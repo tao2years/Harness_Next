@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Workbench Task Runtime Detail
+
+Task Runtime 已经从 Run 列表总览和 Governance Audit 面板继续下钻到 Lifecycle Detail：
+
+```text
+docs/trace/2026-06-15-workbench-task-runtime-detail.md
+```
+
+已关闭的缺口：
+
+- Lifecycle Detail 已暴露 `task_runtime`。
+- Lifecycle Detail 已展示 Task Queue 汇总。
+- Lifecycle Detail 已展示 Task Lease 汇总。
+- Lifecycle Detail 已逐条展示 queue job 的状态、worker、reason、conflicting lease。
+- Lifecycle Detail 已逐条展示 lease 的状态、worker、expires、released 或 expired。
+
+仍未完成的执行引擎成品缺口：
+
+- 复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+- Task graph / DAG readiness 可视化下钻尚未完成。
+- Task Runtime UI 尚未展示 constraint / acceptance 失败细节。
+
 ## 最新审计增量：Workbench Task Scheduler Governance
 
 Task Scheduler / Task Worker 的治理事实已经进入 Workbench：

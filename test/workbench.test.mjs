@@ -344,6 +344,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /loadLifecycleDetail/);
     assert.match(appScript, /renderLifecycleDetail/);
     assert.match(appScript, /Lifecycle Recovery/);
+    assert.match(appScript, /Task Runtime/);
     assert.match(appScript, /data-lifecycle-recover/);
     assert.match(appScript, /parseJsonObjectTextarea/);
     assert.match(appScript, /Template v/);
@@ -761,6 +762,86 @@ test('workbench lifecycle detail summarizes Auto Driver scheduler recovery phase
   assert.equal(queuePhase.stale_failure_count, 1);
   assert.equal(schedulerPhase.failed_stale_count, 1);
   assert.equal(detail.lifecycle_recovery.recommended_actions.includes('review_auto_driver_stale_failure'), true);
+});
+
+test('workbench lifecycle detail exposes task queue and lease drilldown', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-task-runtime-detail-'));
+  await startLifecycleRun({
+    root,
+    lifecycleId: 'lc-task-runtime-detail',
+    runId: 'run-task-runtime-detail',
+    request: 'task runtime detail visibility',
+    actor: 'workbench-task-detail'
+  });
+  const runDir = join(root, '.harness', 'runs', 'run-task-runtime-detail');
+  const queueDir = join(runDir, 'executions', 'tasks', 'queue');
+  const leaseDir = join(runDir, 'executions', 'tasks', 'leases');
+  await mkdir(queueDir, { recursive: true });
+  await mkdir(leaseDir, { recursive: true });
+  const now = new Date().toISOString();
+  await writeFile(join(queueDir, 'tdj-detail-pending.json'), `${JSON.stringify({
+    schema_version: 1,
+    job_id: 'tdj-detail-pending',
+    run_id: 'run-task-runtime-detail',
+    stage_id: 'implementation',
+    task_id: 'run-tests',
+    status: 'pending',
+    actor: 'workbench-task-detail',
+    queued_at: now,
+    updated_at: now
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(join(queueDir, 'tdj-detail-conflict.json'), `${JSON.stringify({
+    schema_version: 1,
+    job_id: 'tdj-detail-conflict',
+    run_id: 'run-task-runtime-detail',
+    stage_id: 'implementation',
+    task_id: 'run-tests',
+    status: 'blocked',
+    reason: 'task_active_lease_exists',
+    conflicting_lease_id: 'tdl-detail-active',
+    conflicting_worker: 'worker-a',
+    attempt_count: 1,
+    queued_at: now,
+    updated_at: now
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'tdl-detail-active.json'), `${JSON.stringify({
+    schema_version: 1,
+    lease_id: 'tdl-detail-active',
+    run_id: 'run-task-runtime-detail',
+    stage_id: 'implementation',
+    task_id: 'run-tests',
+    status: 'active',
+    job_id: 'tdj-detail-running',
+    acquired_by: 'worker-a',
+    acquired_at: now,
+    expires_at: now
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'tdl-detail-expired.json'), `${JSON.stringify({
+    schema_version: 1,
+    lease_id: 'tdl-detail-expired',
+    run_id: 'run-task-runtime-detail',
+    stage_id: 'implementation',
+    task_id: 'run-tests',
+    status: 'expired',
+    job_id: 'tdj-detail-expired',
+    acquired_by: 'worker-b',
+    acquired_at: now,
+    expires_at: now,
+    expired_at: now
+  }, null, 2)}\n`, 'utf8');
+
+  const detail = await buildLifecycleDetail({ root, lifecycleId: 'lc-task-runtime-detail' });
+
+  assert.equal(detail.task_runtime.queue_count, 2);
+  assert.equal(detail.task_runtime.pending_count, 1);
+  assert.equal(detail.task_runtime.blocked_count, 1);
+  assert.equal(detail.task_runtime.lease_count, 2);
+  assert.equal(detail.task_runtime.active_lease_count, 1);
+  assert.equal(detail.task_runtime.expired_lease_count, 1);
+  assert.equal(detail.task_runtime.lease_conflict_count, 1);
+  const conflictJob = detail.task_runtime.queue.find((job) => job.job_id === 'tdj-detail-conflict');
+  assert.equal(conflictJob.conflicting_lease_id, 'tdl-detail-active');
+  assert.equal(detail.task_runtime.leases[0].lease_id, 'tdl-detail-active');
 });
 
 test('workbench governance audit surfaces lifecycle recovery phase coverage', async () => {

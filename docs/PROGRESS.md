@@ -1,5 +1,33 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Task Runtime Detail
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Runtime 从 Run 列表总览和 Governance Audit 面板继续下钻到 Lifecycle Detail。用户进入一次生命周期详情后，可以直接看到当前 Run 的 task queue、task lease、冲突、过期、失败、阻塞和跳过记录。
+
+已完成：
+
+- `buildLifecycleDetail()` 返回 `task_runtime`。
+- Lifecycle Detail 新增 `Task Runtime` 小节。
+- `Task Runtime` 展示 Task Queue 和 Task Lease 汇总。
+- `Task Runtime` 展示逐条 queue job 和 lease 明细。
+- Workbench app shell 测试新增 `Task Runtime` 入口断言。
+- `buildLifecycleDetail()` 回归测试覆盖 queue / lease 下钻字段。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-task-runtime-detail.md
+```
+
+下一步优先级：
+
+1. 复杂 DAG 下的并行 ready task 预算分配策略。
+2. Task graph / DAG readiness 的可视化下钻。
+3. Task Runtime UI 展示 constraint / acceptance 失败细节。
+
 ## 最新增量：Workbench Task Scheduler Governance
 
 更新时间：2026-06-15

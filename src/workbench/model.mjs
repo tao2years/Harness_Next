@@ -289,6 +289,9 @@ export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
   const runContext = runId ? contexts.find((item) => item.run_id === runId) ?? null : null;
   const runRecovery = runId ? recovery.find((item) => item.run_id === runId) ?? null : null;
   const runEvents = runId ? await readRunEvents(join(harnessRoot, 'runs', runId)) : [];
+  const taskRuntime = runId
+    ? run?.task_runtime ?? await readRunTaskRuntime(join(harnessRoot, 'runs', runId))
+    : null;
   const relatedEvolution = summarizeLifecycleEvolution(evolution, runId, runEvidence);
   const lifecycleRecovery = summarizeLifecycleRecovery({
     run,
@@ -327,6 +330,7 @@ export async function buildLifecycleDetail({ root, lifecycleId = 'latest' }) {
     lifecycle_events: lifecycleEvents.map(summarizeEvent),
     run: run ? summarizeAuditRunDetail(run) : null,
     run_events: runEvents.map(summarizeEvent),
+    task_runtime: taskRuntime,
     evidence: runEvidence,
     traces: runTraces,
     context: runContext,

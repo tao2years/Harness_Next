@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench Task Runtime Detail
+
+更新时间：2026-06-15
+
+Lifecycle Detail 已经可以展示 Task Runtime 下钻信息。
+
+追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-task-runtime-detail.md
+```
+
+当前事实：
+
+- `buildLifecycleDetail()` 返回 `task_runtime`。
+- `task_runtime` 读取当前 Run 的 task queue 与 task lease。
+- Lifecycle Detail 展示 `Task Runtime` 小节。
+- 详情页可以逐条查看 queue job 的状态、worker、reason、conflicting lease。
+- 详情页可以逐条查看 lease 的状态、worker、expires、released 或 expired。
+
+当前仍待深化：
+
+- 复杂 DAG 下并行 ready task 的预算分配策略。
+- Task graph / DAG readiness 可视化下钻。
+- constraint / acceptance 失败细节继续进入 Task Runtime UI。
+
 ## 最新记忆：Workbench Task Scheduler Governance
 
 更新时间：2026-06-15
