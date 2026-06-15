@@ -1,5 +1,51 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：MOCO CodeAgentCLI Execute 外部项目验证
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮完成 `codeagentcli.execute` 的真实外部项目 dogfood。使用 `git@github.com:tao2years/MOCO.git` 克隆到隔离目录，在 MOCO 中通过当前 Harness_Next 插件执行 `codeagentcli`，生成 `codeagentcli_execute` 归一化 Evidence，并让 Runtime Gate validation pass。
+
+已完成：
+
+- 在 MOCO 外部项目中执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next`。
+- 确认插件命令需要使用 `/harness-next:harness` 前缀。
+- 创建 `moco-codeagentcli-execute-dogfood` HarnessSpec，Gate 要求 `adapter_result / codeagentcli external status`。
+- 创建 InstanceLock，冻结 `codeagentcli.execute` 权限和 runtime_host adapter binding。
+- 执行真实 `recordAdapterInvocation({ executeAdapter: true })`，由 Runtime 调用本机 `codeagentcli`。
+- 最终 Run `run-codeagentcli-isolated` 状态为 `validated`，`validateRunById` 返回 pass。
+- Evidence `ev-b52d22b3f26ebc96` 为 `adapter_result`，`normalized_result.kind = codeagentcli_execute`，`summary = codeagentcli success`。
+
+Dogfood 发现并修复：
+
+- 内层 CodeAgentCLI hooks 原本会写回外层 latest run，可能产生 `hook.gateway.blocked` side-effect。
+- `scripts/hook-bridge.mjs` 新增 `HARNESS_HOOK_BRIDGE_DISABLED` 禁用开关。
+- `codeagentcli.execute` 默认向子进程注入 `HARNESS_HOOK_BRIDGE_DISABLED=1`。
+- 如需采集内层 hooks，可显式传入 `capture_hooks: true`。
+- 修复后干净 Run 的 `hook.gateway.blocked` 计数为 `0`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md
+```
+
+已通过验证：
+
+```text
+node --check scripts\hook-bridge.mjs
+node --check src\runtime\adapter-executor.mjs
+node --test test\codeagentcli.test.mjs --test-name-pattern "HookBridge|hook"
+node --test test\kernel.test.mjs --test-name-pattern "codeagentcli runtime host adapter"
+MOCO run validate --run-id run-codeagentcli-isolated: pass
+```
+
+下一步优先级：
+1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
+2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+3. 将真实 dogfood 脚本沉淀为可重复执行的 e2e smoke。
+
 ## 最新增量：ProjectProfile 默认策略集来源明细
 
 更新时间：2026-06-15
@@ -31,9 +77,9 @@ node --test test\workbench.test.mjs --test-name-pattern "default policy set"
 ```
 
 下一步优先级：
-1. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
-2. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
-3. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
+2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+3. 将真实 dogfood 脚本沉淀为可重复执行的 e2e smoke。
 
 ## 最新增量：Auto Driver Daemon 云端配置来源
 

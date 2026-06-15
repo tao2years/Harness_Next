@@ -135,18 +135,31 @@ exit 0
 
 ## 6. 当前边界
 
-本轮验证使用临时 Node wrapper 模拟 `codeagentcli` 可执行文件，证明 Runtime 参数拼装、Adapter invocation、Evidence 和 gate validation 主链成立。
+初始验证使用临时 Node wrapper 模拟 `codeagentcli` 可执行文件，证明 Runtime 参数拼装、Adapter invocation、Evidence 和 gate validation 主链成立。
 
-尚未完成：
+后续已完成真实外部项目 dogfood：
 
-- 未在外部项目中运行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next -p ...`。
+```text
+docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md
+```
+
+结论：
+
+- 已在 MOCO 外部项目中运行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next -p ...`。
+- 已生成 `adapter_result` Evidence。
+- 已生成 `codeagentcli_execute` 归一化结果。
+- 干净 Run `run-codeagentcli-isolated` 的 validation 结果为 pass。
+- Dogfood 暴露并修复了嵌套 Runtime Host hook side-effect：`codeagentcli.execute` 默认注入 `HARNESS_HOOK_BRIDGE_DISABLED=1`，需要采集内层 hooks 时可显式传入 `capture_hooks: true`。
+
+仍需继续：
+
 - 未与 ccrt trace provider 做真实 query 级关联。
 - 未验证长任务超时、真实模型调用失败和恢复链路。
 - 未把该能力接入 Workbench manifest-driven 输入表单。
 
 ## 7. 后续顺序
 
-1. 在外部项目执行真实 `codeagentcli --plugin-dir` dogfood。
-2. 记录真实 debug file、Run evidence、events、trace refs 和 ccrt query。
+1. 与 ccrt trace provider 做真实 query 级关联。
+2. 验证长任务超时、真实模型调用失败和恢复链路。
 3. 将 Workbench Adapter invoke 表单按 manifest 自动生成 `codeagentcli.execute` 输入字段。
 4. 将 `codeagentcli.execute` 纳入 Auto Driver 外部项目长任务恢复验证。

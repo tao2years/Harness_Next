@@ -2,6 +2,39 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：MOCO CodeAgentCLI Execute 外部项目验证
+
+`codeagentcli.execute` 已完成真实外部项目 dogfood：
+
+```text
+docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md
+```
+
+已关闭的缺口：
+
+- 在隔离目录克隆 `git@github.com:tao2years/MOCO.git`。
+- 使用真实 `codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harness_Next` 加载当前插件。
+- 确认插件命令路由为 `/harness-next:harness`。
+- 在 MOCO 中编译 `moco-codeagentcli-execute-dogfood` PackageLock。
+- 创建 InstanceLock，冻结 `codeagentcli.execute` 权限和 runtime_host adapter binding。
+- 执行真实 `recordAdapterInvocation({ executeAdapter: true })`，由 Runtime adapter executor 调用本机 `codeagentcli`。
+- 生成 `adapter_result` Evidence，`normalized_result.kind = codeagentcli_execute`。
+- 干净 Run `run-codeagentcli-isolated` 的 `validateRunById` 结果为 pass。
+- 干净 Run 的 `hook.gateway.blocked` 计数为 `0`。
+
+Dogfood 发现并修复：
+
+- 内层 CodeAgentCLI hooks 会写回外层 latest run，导致嵌套 Runtime Host 调用产生 hook side-effect。
+- `scripts/hook-bridge.mjs` 新增 `HARNESS_HOOK_BRIDGE_DISABLED`。
+- `codeagentcli.execute` 默认注入 `HARNESS_HOOK_BRIDGE_DISABLED=1`。
+- 需要采集内层 hooks 时可显式传入 `capture_hooks: true`。
+
+剩余缺口：
+
+- Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动可以继续深化。
+- package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
+- 外部 dogfood 可沉淀为自动化 e2e smoke。
+
 ## 最新审计增量：ProjectProfile 默认策略集来源明细
 
 ProjectProfile 默认策略集已经从“解析数量展示”推进为“来源可解释展示”：
@@ -21,7 +54,6 @@ docs/trace/2026-06-15-project-profile-policy-source-detail.md
 
 剩余缺口：
 
-- `codeagentcli.execute` adapter 仍需要外部项目真实验证。
 - Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动可以继续深化。
 - package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
 
@@ -44,8 +76,8 @@ docs/trace/2026-06-15-auto-driver-daemon-cloud-config.md
 
 剩余缺口：
 
-- `codeagentcli.execute` adapter 仍需要外部项目真实验证。
-- 默认策略集解析来源展示需要继续细化。
+- `codeagentcli.execute` adapter 外部项目 dogfood 已完成，后续可沉淀为自动化 e2e smoke。
+- 默认策略集解析来源展示已细化，后续可增加点击联动和 audit anchor 引用。
 
 ## 最新审计增量：Lifecycle Recovery Governance Audit
 
@@ -66,8 +98,8 @@ docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md
 剩余缺口：
 
 - Auto Driver Daemon 云端配置来源已在后续增量落地。
-- `codeagentcli.execute` adapter 仍需要外部项目真实验证。
-- 默认策略集解析来源展示需要继续细化。
+- `codeagentcli.execute` adapter 外部项目 dogfood 已在后续增量落地。
+- 默认策略集解析来源展示已在后续增量落地。
 
 ## 最新审计增量：Workbench Approval Signal Autofill
 
@@ -89,7 +121,7 @@ docs/trace/2026-06-15-workbench-approval-signal-autofill.md
 
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
 - Auto Driver Daemon 云端配置来源已在后续增量落地。
-- `codeagentcli.execute` adapter 仍需要外部项目真实验证。
+- `codeagentcli.execute` adapter 外部项目 dogfood 已在后续增量落地。
 
 ## 最新审计增量：Auto Driver Scheduler Daemon
 

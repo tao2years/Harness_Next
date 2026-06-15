@@ -1118,6 +1118,28 @@ test('runHookBridge appends host event to latest Harness run when HARNESS_ROOT i
   assert.equal(existsSync(result.gateway_record_path), true);
 });
 
+test('runHookBridge can be disabled for nested runtime host executions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-hook-disabled-'));
+  await initWorkspace({ root });
+  const run = await startRun({ root, runId: 'run-hook-disabled', request: 'hook disabled validation' });
+
+  const result = await runHookBridge({
+    stdin: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }),
+    env: {
+      CODEAGENT3_PLUGIN_ROOT: 'D:/plugin',
+      HARNESS_ROOT: root,
+      HARNESS_HOOK_BRIDGE_DISABLED: '1'
+    }
+  });
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.appended, false);
+  assert.equal(result.reason, 'hook_bridge_disabled');
+  assert.equal(events.some((event) => event.type === 'hook.gateway.received'), false);
+  assert.equal(events.some((event) => event.type === 'action.requested'), false);
+});
+
 test('runHookBridge refreshes state projection after appending host event', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-hook-state-'));
   await initWorkspace({ root });

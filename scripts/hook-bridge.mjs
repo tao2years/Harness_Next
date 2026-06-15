@@ -22,6 +22,14 @@ async function readStdin() {
 
 export async function runHookBridge({ stdin = null, env = process.env } = {}) {
   const text = stdin ?? (await readStdin());
+  if (hookBridgeDisabled(env)) {
+    return {
+      ok: true,
+      plugin_root: resolvePluginRoot(env),
+      appended: false,
+      reason: 'hook_bridge_disabled'
+    };
+  }
   const input = JSON.parse(stripBom(text));
   const normalized = normalizeHostEvent(input);
   const appendResult = await appendToLatestRun(normalized, env);
@@ -35,6 +43,11 @@ export async function runHookBridge({ stdin = null, env = process.env } = {}) {
 
 function stripBom(text) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+function hookBridgeDisabled(env) {
+  const value = String(env.HARNESS_HOOK_BRIDGE_DISABLED ?? '').toLowerCase();
+  return value === '1' || value === 'true' || value === 'yes';
 }
 
 async function appendToLatestRun(normalized, env) {

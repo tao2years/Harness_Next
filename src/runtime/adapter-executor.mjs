@@ -140,7 +140,7 @@ async function executeCodeAgentCliExecute({ root, input }) {
       cwd,
       timeout: timeoutMs,
       maxBuffer: 10 * 1024 * 1024,
-      env: mergeEnv(input.env)
+      env: mergeEnv(input.env, input.capture_hooks === true ? {} : { HARNESS_HOOK_BRIDGE_DISABLED: '1' })
     });
     return {
       command,
@@ -188,11 +188,11 @@ function resolvePluginDir(pluginDir) {
   return resolve(pluginDir ? String(pluginDir) : SOURCE_ROOT);
 }
 
-function mergeEnv(env) {
+function mergeEnv(env, defaults = {}) {
+  const merged = { ...process.env, ...defaults };
   if (!env || typeof env !== 'object' || Array.isArray(env)) {
-    return process.env;
+    return merged;
   }
-  const merged = { ...process.env };
   for (const [key, value] of Object.entries(env)) {
     if (typeof key === 'string' && key.trim() !== '' && value !== undefined && value !== null) {
       merged[key] = String(value);

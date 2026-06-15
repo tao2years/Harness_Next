@@ -1387,7 +1387,7 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
     wrapperPath,
     [
       'const args = process.argv.slice(2);',
-      'console.log(JSON.stringify({ adapter: "codeagentcli", args }));'
+      'console.log(JSON.stringify({ adapter: "codeagentcli", args, hookBridgeDisabled: process.env.HARNESS_HOOK_BRIDGE_DISABLED ?? null }));'
     ].join('\n'),
     'utf8'
   );
@@ -1480,7 +1480,8 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
     })
   ]);
   const report = await validateRunById({ root, runId: 'latest' });
-  const hostArgs = JSON.parse(result.invocation.output.stdout).args;
+  const hostOutput = JSON.parse(result.invocation.output.stdout);
+  const hostArgs = hostOutput.args;
 
   assert.equal(result.status, 'valid');
   assert.equal(result.record.payload.normalized_result.kind, 'codeagentcli_execute');
@@ -1492,6 +1493,7 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
   assert.equal(hostArgs.includes('-p'), true);
   assert.equal(hostArgs.includes('--output-format'), true);
   assert.equal(hostArgs.includes('/harness-next:harness run start --root . --request "adapter smoke"'), true);
+  assert.equal(hostOutput.hookBridgeDisabled, '1');
   assert.equal(report.status, 'pass');
 });
 
