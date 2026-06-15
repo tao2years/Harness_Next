@@ -2537,6 +2537,16 @@ h2 { font-size: 15px; letter-spacing: 0; }
   font-weight: 700;
   cursor: pointer;
 }
+.compact-button {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.run-actions-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .stack { display: grid; gap: 10px; padding: 12px; }
 .item-card {
   border: 1px solid var(--line);
@@ -3499,7 +3509,9 @@ function renderRuns(runs, scheduler, taskScheduler) {
     const taskRuntime = run.task_runtime
       ? ' · Task Queue ' + escapeHtml(run.task_runtime.pending_count ?? 0) + '/' + escapeHtml(run.task_runtime.queue_count ?? 0) + ' · Task Lease ' + escapeHtml(run.task_runtime.active_lease_count ?? 0) + '/' + escapeHtml(run.task_runtime.lease_count ?? 0) + ' · conflicts ' + escapeHtml(run.task_runtime.lease_conflict_count ?? 0) + ' · expired ' + escapeHtml(run.task_runtime.expired_lease_count ?? 0) + ' · skipped ' + escapeHtml(run.task_runtime.duplicate_skip_count ?? 0)
       : '';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span></div>';
+    const blockedReason = run.blocked_reason ? '<span class="muted">阻塞：' + escapeHtml(run.blocked_reason) + '</span>' : '';
+    const actionStrip = '<span class="run-actions-inline"><button class="secondary-button compact-button" type="button" data-run-action="validate" data-run-id="' + escapeHtml(run.run_id) + '">校验</button><button class="secondary-button compact-button" type="button" data-run-action="recover" data-run-id="' + escapeHtml(run.run_id) + '">恢复计划</button><button class="secondary-button compact-button" type="button" data-run-action="recover-execute" data-run-id="' + escapeHtml(run.run_id) + '">执行恢复</button></span>';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span>' + blockedReason + actionStrip + '</div>';
   }).join('');
 }
 
@@ -3639,6 +3651,28 @@ function renderTraceGraphNodeDetail(node) {
     ? '<div class="muted">Recovery：' + escapeHtml(node.recoveryId) + ' · Execution：' + escapeHtml(node.executionId) + ' · Action：' + escapeHtml(node.action) + ' · ' + escapeHtml(node.status) + '</div>'
     : '';
   target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(node.ref) + '</div><div class="muted">' + escapeHtml(node.runId) + ' · ' + escapeHtml(node.type) + '</div></div><span class="badge ' + className(node.type) + '">' + escapeHtml(node.type) + '</span></div><div class="muted">' + escapeHtml(node.summary ?? '') + '</div>' + recovery + '<div class="muted">' + escapeHtml(routed) + '</div></article>';
+}
+
+async function runInlineAction(runId, action) {
+  const status = document.getElementById('run-action-status');
+  const endpoint = action === 'recover' || action === 'recover-execute' ? '/api/runs/recover' : '/api/runs/validate';
+  status.textContent = runId + ' · ' + action + ' 执行中';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      run_id: runId,
+      execute: action === 'recover-execute'
+    })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || action + ' 失败';
+    return;
+  }
+  status.textContent = runId + ' · ' + action + ' · ' + (result.status || result.plan?.recovery_id || result.recovery_id || 'ok');
+  document.querySelector('#run-actions-form [name="run_id"]').value = runId;
+  await load();
 }
 
 async function loadEventDetail(runId, eventHash) {
@@ -4025,6 +4059,21 @@ document.getElementById('context-detail').addEventListener('keydown', (event) =>
     loadEventDetail(lifecycleEvent.dataset.runId, lifecycleEvent.dataset.eventHash);
   } else if (auditFinding) {
     loadAuditReportDetailFromElement(auditFinding);
+  }
+});
+document.getElementById('runs').addEventListener('click', async (event) => {
+  const action = event.target.closest('[data-run-action]');
+  if (action) {
+    await runInlineAction(action.dataset.runId, action.dataset.runAction);
+  }
+});
+document.getElementById('runs').addEventListener('keydown', async (event) => {
+  if (event.key !== 'Enter') {
+    return;
+  }
+  const action = event.target.closest('[data-run-action]');
+  if (action) {
+    await runInlineAction(action.dataset.runId, action.dataset.runAction);
   }
 });
 document.getElementById('evidence').addEventListener('click', (event) => {
