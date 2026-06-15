@@ -26,6 +26,12 @@ docs/review/2026-06-15-harness-next-requirement-implementation-matrix.md
 npm run cloud-config:release -- --root D:\path\to\project --release-id rel-20260615 --channel latest
 ```
 
+Workbench 入口：
+
+- `/api/cloud-config/release` 调用 `releaseCloudConfig()`。
+- 云端配置契约面板新增 Cloud Config Release 表单。
+- 云端配置卡片区展示最近 release 的 id、channel、hash、actor 和 config 数量。
+
 ## 行为
 
 - 读取当前有效 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest。

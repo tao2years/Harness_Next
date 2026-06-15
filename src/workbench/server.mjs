@@ -5,6 +5,7 @@ import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
 import { buildCloudConfigCenter, loadCloudConfig, saveCloudConfigDraft } from '../runtime/cloud-config.mjs';
 import { runCloudConfigPull } from '../../scripts/cloud-config-pull.mjs';
+import { releaseCloudConfig } from '../../scripts/cloud-config-release.mjs';
 import { runCloudSyncRun } from '../../scripts/cloud-sync-run.mjs';
 import {
   buildContextDetail,
@@ -149,6 +150,20 @@ export function createWorkbenchServer({ root }) {
           actor: body.actor || 'workbench',
           dryRun: body.dry_run === true,
           force: body.force === true
+        }));
+        return;
+      }
+      if (url.pathname === '/api/cloud-config/release') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await releaseCloudConfig({
+          root,
+          releaseId: body.release_id || undefined,
+          channel: body.channel || 'latest',
+          actor: body.actor || 'workbench'
         }));
         return;
       }
@@ -1109,6 +1124,13 @@ function appHtml() {
           <label class="checkbox-row"><input name="force" type="checkbox"> Force</label>
           <button class="secondary-button" type="submit">拉取云端配置</button>
           <p id="cloud-config-pull-status" class="muted full" role="status"></p>
+        </form>
+        <form id="cloud-config-release-form" class="form-grid compact">
+          <label>Release ID<input name="release_id" value="" placeholder="auto" autocomplete="off"></label>
+          <label>Channel<input name="channel" value="latest" autocomplete="off"></label>
+          <label>Actor<input name="actor" value="workbench" autocomplete="off"></label>
+          <button class="secondary-button" type="submit">发布配置 Release</button>
+          <p id="cloud-config-release-status" class="muted full" role="status"></p>
         </form>
         <div id="cloud-configs" class="stack"></div>
       </div>
@@ -2822,7 +2844,10 @@ function renderCloudConfigs(center) {
   const latestPull = center?.pulls?.latest
     ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Cloud Config Pull</div><div class="muted">' + escapeHtml(center.pulls.latest.pulled_at ?? '') + '</div></div><span class="badge ' + className(center.pulls.latest.conflict_count > 0 || center.pulls.latest.invalid_count > 0 ? 'blocked' : 'valid') + '">' + escapeHtml(center.pulls.latest.dry_run ? 'dry-run' : 'saved') + '</span></div><div class="muted">saved ' + escapeHtml(center.pulls.latest.saved_count ?? 0) + ' · conflicts ' + escapeHtml(center.pulls.latest.conflict_count ?? 0) + ' · invalid ' + escapeHtml(center.pulls.latest.invalid_count ?? 0) + ' · results ' + escapeHtml(center.pulls.latest.result_count ?? 0) + '</div><div class="muted">' + escapeHtml(center.pulls.latest.source?.endpoint ?? center.pulls.latest.source?.payload_path ?? 'local') + '</div></article>'
     : '';
-  target.innerHTML = latestPull + entries.map((entry) => {
+  const latestRelease = center?.releases?.latest
+    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Cloud Config Release</div><div class="muted">' + escapeHtml(center.releases.latest.release_id ?? '') + ' · ' + escapeHtml(center.releases.latest.released_at ?? '') + '</div></div><span class="badge valid">' + escapeHtml(center.releases.latest.channel ?? 'latest') + '</span></div><div class="muted">configs ' + escapeHtml(center.releases.latest.config_count ?? 0) + ' · hash ' + escapeHtml(shortHash(center.releases.latest.release_hash)) + ' · actor ' + escapeHtml(center.releases.latest.actor ?? 'unknown') + '</div></article>'
+    : '';
+  target.innerHTML = latestPull + latestRelease + entries.map((entry) => {
     const status = entry.validation?.ok ? 'valid' : 'invalid';
     const failures = (entry.validation?.failures ?? []).slice(0, 4).map((failure) => '<div class="muted">' + escapeHtml(failure) + '</div>').join('');
     const governance = renderCloudConfigGovernanceSummary(entry);
@@ -4162,6 +4187,29 @@ document.getElementById('cloud-config-pull-form').addEventListener('submit', asy
     return;
   }
   status.textContent = 'Cloud Config Pull ' + result.status + ' · saved ' + result.saved_count + ' · conflicts ' + result.conflict_count + ' · invalid ' + result.invalid_count;
+  await load();
+});
+document.getElementById('cloud-config-release-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('cloud-config-release-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    release_id: data.get('release_id') || undefined,
+    channel: data.get('channel') || 'latest',
+    actor: data.get('actor') || 'workbench'
+  };
+  status.textContent = '发布 Cloud Config Release 中';
+  const response = await fetch('/api/cloud-config/release', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Cloud Config Release 发布失败';
+    return;
+  }
+  status.textContent = '已发布 ' + result.release_id + ' · ' + shortHash(result.release_hash);
   await load();
 });
 document.getElementById('changes').addEventListener('click', (event) => {

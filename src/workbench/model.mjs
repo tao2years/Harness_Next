@@ -28,7 +28,8 @@ export async function buildWorkbenchSnapshot({ root }) {
   const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces, governance.audit);
   const cloudConfigs = {
     ...await buildCloudConfigCenter({ root }),
-    pulls: await readCloudConfigPullReceipts(harnessRoot)
+    pulls: await readCloudConfigPullReceipts(harnessRoot),
+    releases: await readCloudConfigReleases(harnessRoot)
   };
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
@@ -2138,6 +2139,28 @@ async function readCloudConfigPullReceipts(harnessRoot) {
     statuses: (receipt.results ?? []).map((result) => ({
       config_type: result.config_type ?? null,
       status: result.status ?? null
+    }))
+  }));
+  return {
+    count: records.length,
+    latest: records.at(-1) ?? null,
+    records
+  };
+}
+
+async function readCloudConfigReleases(harnessRoot) {
+  const releases = await readJsonFiles(join(harnessRoot, 'cloud-config', 'releases'));
+  const records = releases.map((release) => ({
+    release_id: release.release_id ?? null,
+    channel: release.channel ?? null,
+    released_at: release.released_at ?? null,
+    actor: release.actor ?? null,
+    release_hash: release.release_hash ?? null,
+    config_count: release.config_count ?? (release.configs ?? []).length,
+    configs: (release.configs ?? []).map((config) => ({
+      config_type: config.config_type ?? null,
+      config_hash: config.config_hash ?? null,
+      source: config.source ?? null
     }))
   }));
   return {
