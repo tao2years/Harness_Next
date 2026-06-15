@@ -206,6 +206,63 @@ test('parseCliArgs dispatches supported harness commands', () => {
     runId: 'run-1',
     actor: 'codeagentcli'
   });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'queue-auto-driver',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--mode',
+    'resume-auto-driver',
+    '--actor',
+    'scheduler'
+  ]), {
+    command: 'queue-auto-driver',
+    subcommand: 'queue-auto-driver',
+    root: 'D:/repo',
+    runId: 'run-1',
+    mode: 'resume-auto-driver',
+    actor: 'scheduler'
+  });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'auto-driver-worker',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--limit',
+    '3',
+    '--actor',
+    'worker'
+  ]), {
+    command: 'auto-driver-worker',
+    subcommand: 'auto-driver-worker',
+    root: 'D:/repo',
+    runId: 'run-1',
+    limit: 3,
+    actor: 'worker'
+  });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'renew-auto-driver-lease',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--lease-id',
+    'adl-1',
+    '--actor',
+    'worker'
+  ]), {
+    command: 'renew-auto-driver-lease',
+    subcommand: 'renew-auto-driver-lease',
+    root: 'D:/repo',
+    runId: 'run-1',
+    leaseId: 'adl-1',
+    actor: 'worker'
+  });
   assert.deepEqual(parseCliArgs(['compile', '--root', 'D:/repo']), {
     command: 'compile',
     root: 'D:/repo'

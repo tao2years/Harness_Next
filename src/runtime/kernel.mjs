@@ -4484,6 +4484,7 @@ export async function executeRunAutoDriver({
       executions: []
     };
   }
+  await assertAutoDriverLeaseAvailable({ runDir, eventsPath, runId: resolvedRunId, actor });
 
   const lease = await writeAutoDriverLease({
     runDir,
@@ -4695,6 +4696,183 @@ export async function resumeRunAutoDriver({
   return { ...record, record_path: recordPath };
 }
 
+export async function renewRunAutoDriverLease({
+  root,
+  runId = 'latest',
+  leaseId = 'latest',
+  actor = 'runtime',
+  leaseTtlMs = 300000
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const currentLease = leaseId === 'latest'
+    ? await readLatestAutoDriverLease(runDir)
+    : await readJsonFile(join(runDir, 'executions', 'auto', 'leases', `${safeIdSegment(leaseId, 'auto driver lease id')}.json`), null);
+  if (!currentLease) {
+    throw new Error(`Auto Driver lease not found: ${leaseId}`);
+  }
+  if (currentLease.status !== 'active') {
+    throw new Error(`Auto Driver lease is not active: ${currentLease.status}`);
+  }
+  const renewedAt = new Date().toISOString();
+  const renewed = await writeAutoDriverLease({
+    runDir,
+    lease: {
+      ...currentLease,
+      renewed_by: actor,
+      renewed_at: renewedAt,
+      updated_at: renewedAt,
+      expires_at: new Date(Date.now() + leaseTtlMs).toISOString()
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.lease_renewed',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'active',
+      driver_id: renewed.driver_id,
+      lease_id: renewed.lease_id,
+      lease_expires_at: renewed.expires_at
+    }
+  });
+  await writeState(runDir);
+  return renewed;
+}
+
+export async function enqueueRunAutoDriver({
+  root,
+  runId = 'latest',
+  mode = 'auto-driver',
+  actor = 'runtime',
+  maxStages = null
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const queuedAt = new Date().toISOString();
+  const job = {
+    schema_version: 1,
+    job_id: `adj-${sha256Hex({ run_id: resolvedRunId, mode, actor, queued_at: queuedAt }).slice(0, 16)}`,
+    run_id: resolvedRunId,
+    mode: mode === 'resume' || mode === 'resume-auto-driver' ? 'resume-auto-driver' : 'auto-driver',
+    status: 'pending',
+    actor,
+    max_stages: Number.isInteger(maxStages) && maxStages > 0 ? maxStages : null,
+    queued_at: queuedAt,
+    updated_at: queuedAt
+  };
+  await writeAutoDriverQueueJob({ runDir, job });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.queued',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'pending',
+      job_id: job.job_id,
+      mode: job.mode,
+      max_stages: job.max_stages
+    }
+  });
+  await writeState(runDir);
+  return job;
+}
+
+export async function runAutoDriverWorker({
+  root,
+  runId = 'latest',
+  actor = 'runtime-worker',
+  maxJobs = 1
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const limit = Number.isInteger(maxJobs) && maxJobs > 0 ? maxJobs : 1;
+  const jobs = (await readAutoDriverQueueJobs(runDir))
+    .filter((job) => job.status === 'pending')
+    .slice(0, limit);
+  const results = [];
+  for (const job of jobs) {
+    const startedAt = new Date().toISOString();
+    const runningJob = {
+      ...job,
+      status: 'running',
+      started_at: startedAt,
+      worker: actor,
+      updated_at: startedAt
+    };
+    await writeAutoDriverQueueJob({ runDir, job: runningJob });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'run.auto_driver.worker_started',
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status: 'running',
+        job_id: job.job_id,
+        mode: job.mode
+      }
+    });
+    try {
+      const driver = job.mode === 'resume-auto-driver'
+        ? await resumeRunAutoDriver({ root, runId: resolvedRunId, actor, maxStages: job.max_stages ?? null })
+        : await executeRunAutoDriver({ root, runId: resolvedRunId, actor, maxStages: job.max_stages ?? null });
+      const completedAt = new Date().toISOString();
+      const completedJob = {
+        ...runningJob,
+        status: 'completed',
+        completed_at: completedAt,
+        updated_at: completedAt,
+        driver_id: driver.driver_id ?? null,
+        driver_status: driver.status,
+        result_path: driver.record_path ?? null
+      };
+      await writeAutoDriverQueueJob({ runDir, job: completedJob });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'run.auto_driver.worker_completed',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'completed',
+          job_id: job.job_id,
+          driver_id: driver.driver_id ?? null,
+          driver_status: driver.status
+        }
+      });
+      results.push({ job: completedJob, driver });
+    } catch (error) {
+      const failedAt = new Date().toISOString();
+      const failedJob = {
+        ...runningJob,
+        status: 'failed',
+        failed_at: failedAt,
+        updated_at: failedAt,
+        error: error.message
+      };
+      await writeAutoDriverQueueJob({ runDir, job: failedJob });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'run.auto_driver.worker_failed',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'failed',
+          job_id: job.job_id,
+          error: error.message
+        }
+      });
+      results.push({ job: failedJob, error: error.message });
+    }
+    await writeState(runDir);
+  }
+  return {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    worker: actor,
+    processed_count: results.length,
+    results
+  };
+}
+
 async function driveRunStages({
   root,
   runId,
@@ -4781,12 +4959,58 @@ async function readLatestAutoDriverLease(runDir) {
   return readJsonFile(join(runDir, 'executions', 'auto', 'leases', 'latest.json'), null);
 }
 
+async function assertAutoDriverLeaseAvailable({ runDir, eventsPath, runId, actor }) {
+  const latestLease = await readLatestAutoDriverLease(runDir);
+  if (!latestLease || latestLease.status !== 'active') {
+    return;
+  }
+  const expiresAt = Date.parse(latestLease.expires_at ?? '');
+  if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+    const expiredAt = new Date().toISOString();
+    await writeAutoDriverLease({
+      runDir,
+      lease: {
+        ...latestLease,
+        status: 'expired',
+        expired_at: expiredAt,
+        updated_at: expiredAt
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: runId,
+      type: 'run.auto_driver.lease_expired',
+      actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+      result: {
+        status: 'expired',
+        driver_id: latestLease.driver_id,
+        lease_id: latestLease.lease_id,
+        lease_expires_at: latestLease.expires_at
+      }
+    });
+    return;
+  }
+  throw new Error(`Auto Driver active lease already exists: ${latestLease.lease_id}`);
+}
+
 async function writeAutoDriverLease({ runDir, lease }) {
   const leasesDir = join(runDir, 'executions', 'auto', 'leases');
   await ensureDir(leasesDir);
   await writeJsonFile(join(leasesDir, `${safeIdSegment(lease.lease_id, 'auto driver lease id')}.json`), lease);
   await writeJsonFile(join(leasesDir, 'latest.json'), lease);
   return lease;
+}
+
+async function writeAutoDriverQueueJob({ runDir, job }) {
+  const queueDir = join(runDir, 'executions', 'auto', 'queue');
+  await ensureDir(queueDir);
+  await writeJsonFile(join(queueDir, `${safeIdSegment(job.job_id, 'auto driver job id')}.json`), job);
+  return job;
+}
+
+async function readAutoDriverQueueJobs(runDir) {
+  return (await readJsonFilesInDir(join(runDir, 'executions', 'auto', 'queue')))
+    .filter((job) => job.job_id)
+    .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')));
 }
 
 async function pauseAutoDriverLease({

@@ -1,4 +1,4 @@
-﻿# Harness_Next 成品系统缺口矩阵
+# Harness_Next 成品系统缺口矩阵
 
 ## 最新更新：Workbench 云端配置治理面板
 
@@ -88,7 +88,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
-- Auto Driver 后台队列 worker、lease 续约和抢占保护。
+- Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -1444,6 +1444,28 @@ docs/trace/2026-06-15-auto-driver-lease-resume.md
 - Workbench snapshot 中的 `auto_driver.latest_lease`。
 
 剩余缺口更新：
-- 后台队列 worker、外部进程级 lease 续约和抢占保护仍需深化。
+- 队列 worker、外部进程级 lease 续约和 active lease 抢占保护已在后续增量落地。
 - Lifecycle phase 级 Auto Driver pause / resume 汇总仍需深化。
+- Workbench approval signal 与审批表单自动联动仍需深化。
+
+# 最新更新：Auto Driver Queue / Worker / Lease Renewal
+
+本轮关闭 Auto Driver 缺少后台队列入口、worker 领取记录、lease 续约和 active lease 抢占保护的缺口。自动驱动现在可以先进入 queue，再由 worker 执行；运行中的 active lease 可以续约，未过期 lease 会阻止其他 driver 抢占。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
+```
+
+已关闭：
+- Auto Driver queue job 文件与 worker job 状态。
+- Runtime `enqueueRunAutoDriver()`、`runAutoDriverWorker()`、`renewRunAutoDriverLease()`。
+- CLI `run queue-auto-driver` / `run auto-driver-worker` / `run renew-auto-driver-lease`。
+- Workbench 对应 API 与 Run 操作按钮。
+- `run.auto_driver.queued` / `worker_started` / `worker_completed` / `worker_failed` / `lease_renewed` / `lease_expired` 事件。
+- 未过期 active lease 抢占保护。
+
+剩余缺口更新：
+- 常驻 daemon / scheduler、跨 run 调度、worker 心跳、并发上限和失败重试仍需深化。
+- Lifecycle phase 级 Auto Driver queue / worker / lease 状态汇总仍需深化。
 - Workbench approval signal 与审批表单自动联动仍需深化。

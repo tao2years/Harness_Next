@@ -48,6 +48,9 @@ import {
   recoverRun,
   resumeCurrentStageExecution,
   resumeRunAutoDriver,
+  renewRunAutoDriverLease,
+  enqueueRunAutoDriver,
+  runAutoDriverWorker,
   reviewEvolutionCandidate,
   reviewEvolutionDraft,
   startLifecycleRun,
@@ -454,6 +457,48 @@ export function createWorkbenchServer({ root }) {
         sendJson(response, 200, await resumeRunAutoDriver({
           root,
           runId: body.run_id ?? 'latest',
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/runs/queue-auto-driver') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await enqueueRunAutoDriver({
+          root,
+          runId: body.run_id ?? 'latest',
+          mode: body.mode ?? 'auto-driver',
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/runs/auto-driver-worker') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await runAutoDriverWorker({
+          root,
+          runId: body.run_id ?? 'latest',
+          actor: body.actor ?? 'workbench-worker',
+          maxJobs: body.max_jobs ?? 1
+        }));
+        return;
+      }
+      if (url.pathname === '/api/runs/renew-auto-driver-lease') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await renewRunAutoDriverLease({
+          root,
+          runId: body.run_id ?? 'latest',
+          leaseId: body.lease_id ?? 'latest',
           actor: body.actor ?? 'workbench'
         }));
         return;
@@ -1239,6 +1284,9 @@ tests|command_result|npm test</textarea></label>
           <button class="secondary-button" name="action" value="execute-stage" type="submit">Execute Stage</button>
           <button class="secondary-button" name="action" value="resume-stage" type="submit">Resume Stage</button>
           <button class="secondary-button" name="action" value="resume-auto-driver" type="submit">Resume Auto Driver</button>
+          <button class="secondary-button" name="action" value="queue-auto-driver" type="submit">Queue Auto Driver</button>
+          <button class="secondary-button" name="action" value="auto-driver-worker" type="submit">Run Auto Worker</button>
+          <button class="secondary-button" name="action" value="renew-auto-driver-lease" type="submit">Renew Auto Lease</button>
           <button class="primary-button" name="action" value="validate" type="submit">校验</button>
           <button class="secondary-button" name="action" value="advance" type="submit">推进</button>
           <button class="secondary-button" name="action" value="recover" type="submit">生成恢复计划</button>
@@ -4286,7 +4334,13 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
         ? '/api/runs/resume-stage'
         : action === 'resume-auto-driver'
           ? '/api/runs/resume-auto-driver'
-          : '/api/runs/' + action;
+          : action === 'queue-auto-driver'
+            ? '/api/runs/queue-auto-driver'
+            : action === 'auto-driver-worker'
+              ? '/api/runs/auto-driver-worker'
+              : action === 'renew-auto-driver-lease'
+                ? '/api/runs/renew-auto-driver-lease'
+                : '/api/runs/' + action;
   const status = document.getElementById('run-action-status');
   const data = new FormData(event.currentTarget);
   let stageInputs = {};

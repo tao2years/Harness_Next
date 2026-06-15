@@ -44,6 +44,9 @@ import {
   resumeCurrentStageExecution,
   executeRunAutoDriver,
   resumeRunAutoDriver,
+  renewRunAutoDriverLease,
+  enqueueRunAutoDriver,
+  runAutoDriverWorker,
   distillContext,
   governPromotedContext,
   unloadContext,
@@ -67,7 +70,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'renew-auto-driver-lease'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -94,6 +97,12 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--execution-id') {
       parsed.executionId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--lease-id') {
+      parsed.leaseId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--mode') {
+      parsed.mode = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--lifecycle-id') {
       parsed.lifecycleId = requireOptionValue(args, index, token);
@@ -719,6 +728,31 @@ export async function runCli(argv = process.argv.slice(2)) {
       runId: args.runId ?? 'latest',
       actor: args.actor ?? 'cli',
       maxStages: args.limit ?? null
+    });
+  }
+  if (command === 'queue-auto-driver') {
+    return enqueueRunAutoDriver({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      mode: args.mode ?? 'auto-driver',
+      actor: args.actor ?? 'cli',
+      maxStages: args.limit ?? null
+    });
+  }
+  if (command === 'auto-driver-worker') {
+    return runAutoDriverWorker({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      actor: args.actor ?? 'cli-worker',
+      maxJobs: args.limit ?? 1
+    });
+  }
+  if (command === 'renew-auto-driver-lease') {
+    return renewRunAutoDriverLease({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      leaseId: args.leaseId ?? 'latest',
+      actor: args.actor ?? 'cli'
     });
   }
   if (command === 'context' && args.subcommand === 'distill') {

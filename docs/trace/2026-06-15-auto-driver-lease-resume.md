@@ -73,6 +73,6 @@ node --test test\workbench.test.mjs --test-name-pattern "app shell|auto-drives a
 
 ## 后续
 
-- Auto Driver 还需要真正的后台队列 worker 和外部进程级 lease 续约。
+- Auto Driver 队列 worker、外部进程级 lease 续约和 active lease 抢占保护已在 `docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md` 落地。
 - pause 后的审批信号可以继续与 Workbench Approval Decision 表单自动联动。
 - Lifecycle 需要把 Auto Driver lease / pause / resume 纳入 phase 级恢复视图。

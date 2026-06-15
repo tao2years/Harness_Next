@@ -84,5 +84,5 @@ git diff --check
 1. Cloud Config Center 与 Governance Audit finding 已在 `docs/trace/2026-06-15-cloud-config-governance-linkage.md` 建立点击跳转关系。
 2. 默认策略集解析结果已展示到 Cloud Config Center 的 ProjectProfile 条目，后续需要更细的来源标签。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。

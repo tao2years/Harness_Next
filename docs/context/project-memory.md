@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Auto Driver Queue / Worker / Lease Renewal
+
+更新时间：2026-06-15
+
+Auto Driver 已经具备 queue、worker、lease renewal 和 active lease 抢占保护事实链。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
+```
+
+当前事实：
+- `enqueueRunAutoDriver()` 写入 `executions/auto/queue/{job_id}.json`。
+- `runAutoDriverWorker()` 会领取 pending job，执行 `executeRunAutoDriver()` 或 `resumeRunAutoDriver()`，并写入 completed / failed 结果。
+- `renewRunAutoDriverLease()` 可以续约 active lease，并记录 `renewed_by`、`renewed_at` 和新的 `expires_at`。
+- Auto Driver 启动前会拒绝覆盖未过期 active lease。
+- 已过期 active lease 会被标记为 `expired`，并写入 `run.auto_driver.lease_expired`。
+- CLI 已有 `run queue-auto-driver`、`run auto-driver-worker`、`run renew-auto-driver-lease`。
+- Workbench 已有对应 API 和 `Queue Auto Driver`、`Run Auto Worker`、`Renew Auto Lease` 操作。
+- Workbench snapshot 暴露 `auto_driver.queue_count`、`auto_driver.pending_queue_count` 和最近 queue jobs。
+
+当前仍待深化：
+- 需要常驻 daemon / scheduler、跨 run 扫描、worker 心跳、并发上限和失败重试。
+- Lifecycle 需要纳入 Auto Driver queue / worker / lease renewal / lease expired 状态。
+- `codeagentcli.execute` adapter 需要在外部项目 dogfood 中验证长任务真实执行链路。
+
 ## 最新记忆：Auto Driver Lease / Resume
 
 更新时间：2026-06-15
@@ -22,8 +48,7 @@ docs/trace/2026-06-15-auto-driver-lease-resume.md
 - Workbench snapshot 暴露 `auto_driver.latest_lease` 和最近 driver records。
 
 当前仍待深化：
-- 需要真正的后台队列 worker。
-- 需要外部进程级 lease 续约和抢占保护。
+- 队列 worker、lease 续约和 active lease 抢占保护已在后续增量落地。
 - Lifecycle 需要纳入 Auto Driver lease / pause / resume 状态。
 
 ## 最新记忆：Hook Gateway Approval Wait / Resume
@@ -253,7 +278,7 @@ Auto Driver：
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

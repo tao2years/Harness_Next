@@ -1828,6 +1828,9 @@ async function readRunAutoDriver(runDir) {
   const records = (await readJsonFiles(autoDir))
     .filter((record) => record.driver_id)
     .slice(-5);
+  const queue = (await readJsonFiles(join(autoDir, 'queue')))
+    .filter((job) => job.job_id)
+    .slice(-10);
   return {
     latest_lease: latestLease
       ? {
@@ -1841,6 +1844,20 @@ async function readRunAutoDriver(runDir) {
         }
       : null,
     record_count: records.length,
+    queue_count: queue.length,
+    pending_queue_count: queue.filter((job) => job.status === 'pending').length,
+    queue: queue.map((job) => ({
+      job_id: job.job_id,
+      mode: job.mode,
+      status: job.status,
+      actor: job.actor ?? null,
+      worker: job.worker ?? null,
+      driver_id: job.driver_id ?? null,
+      driver_status: job.driver_status ?? null,
+      queued_at: job.queued_at ?? null,
+      updated_at: job.updated_at ?? null,
+      error: job.error ?? null
+    })),
     records: records.map((record) => ({
       driver_id: record.driver_id,
       lease_id: record.lease_id ?? null,

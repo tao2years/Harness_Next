@@ -1,5 +1,45 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Auto Driver Queue / Worker / Lease Renewal
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Auto Driver 从具备 lease / pause / resume 的自动推进对象继续推进为可排队、可由 worker 领取、可续约、可防止 active lease 抢占的运行时任务。自动模式不再只能依赖同步触发；云端或 Workbench 可以先写入 queue，再由 worker 驱动 run，并把领取、完成、失败、续约和过期全部写成运行事实。
+
+已完成：
+
+- 新增 `.harness/runs/{run_id}/executions/auto/queue/{job_id}.json` 队列任务。
+- 新增 Runtime API `enqueueRunAutoDriver()`、`runAutoDriverWorker()`、`renewRunAutoDriverLease()`。
+- 新增 CLI 子命令 `run queue-auto-driver`、`run auto-driver-worker`、`run renew-auto-driver-lease`。
+- 新增 Workbench API `POST /api/runs/queue-auto-driver`、`POST /api/runs/auto-driver-worker`、`POST /api/runs/renew-auto-driver-lease`。
+- Workbench Run 操作区新增 `Queue Auto Driver`、`Run Auto Worker`、`Renew Auto Lease`。
+- Workbench snapshot 的 run 摘要暴露 `auto_driver.queue_count`、`auto_driver.pending_queue_count` 和最近 queue jobs。
+- 新增 `run.auto_driver.queued`、`run.auto_driver.worker_started`、`run.auto_driver.worker_completed`、`run.auto_driver.worker_failed`、`run.auto_driver.lease_renewed`、`run.auto_driver.lease_expired` 事件。
+- 未过期 active lease 会阻止新的 Auto Driver 抢占；已过期 active lease 会先标记为 `expired` 再允许接管。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/server.mjs
+node --test test/kernel.test.mjs --test-name-pattern "AutoDriverWorker|auto driver worker|active leases|resumeRunAutoDriver|executeRunAutoDriver"
+```
+
+下一步优先级：
+1. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
+2. Lifecycle phase 级 resume / recover。
+3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+5. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Auto Driver Lease / Resume
 
 更新时间：2026-06-15
@@ -37,7 +77,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|auto-drives a
 ```
 
 下一步优先级：
-1. Auto Driver 后台队列 worker、外部进程级 lease 续约和抢占保护。
+1. Auto Driver 队列 worker、lease 续约和抢占保护已在后续增量落地。
 2. Lifecycle phase 级 resume / recover。
 3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
@@ -116,7 +156,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|stage executo
 
 下一步优先级：
 1. 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义已在后续增量落地。
-2. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+2. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 3. Lifecycle phase 级 resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -154,7 +194,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|ProjectProfil
 下一步优先级：
 1. 将默认策略集解析来源展示为更细的来源标签。
 2. Stage executor resume / recover。
-3. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+3. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 4. Lifecycle resume / recover。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -194,7 +234,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|contract publ
 1. Cloud Config Center 与 Governance Audit finding 已在后续增量建立点击跳转关系。
 2. 默认策略集解析结果已在后续增量展示到 Cloud Config Center 的 ProjectProfile 条目。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -230,7 +270,7 @@ node --test test/workbench.test.mjs
 1. ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
 2. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -272,7 +312,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 1. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 2. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -313,7 +353,7 @@ node --test test/cloud-config.test.mjs
 1. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 2. 将 schema validation finding 纳入 Governance Audit Report。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -370,7 +410,7 @@ node --test test/workbench.test.mjs --test-name-pattern "auto-drives automatic|e
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
+4. Auto Driver 常驻 daemon / scheduler、跨 run 调度、worker 心跳和失败重试。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

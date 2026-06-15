@@ -247,8 +247,14 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="run_id"/);
     assert.match(app, /Resume Stage/);
     assert.match(app, /Resume Auto Driver/);
+    assert.match(app, /Queue Auto Driver/);
+    assert.match(app, /Run Auto Worker/);
+    assert.match(app, /Renew Auto Lease/);
     assert.match(appScript, /api\/runs\/resume-stage/);
     assert.match(appScript, /api\/runs\/resume-auto-driver/);
+    assert.match(appScript, /api\/runs\/queue-auto-driver/);
+    assert.match(appScript, /api\/runs\/auto-driver-worker/);
+    assert.match(appScript, /api\/runs\/renew-auto-driver-lease/);
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
