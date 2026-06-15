@@ -478,6 +478,20 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 
 该摘要只用于云端索引、列表、审计和数据湖镜像。Runtime 的权威事实仍是本地 event / evidence / trace / report 文件链；云端不能用 sync payload 反向覆盖本地事实。
 
+本地 Runtime 已提供第一版回传客户端：
+
+```powershell
+npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id demo --endpoint "https://cloud.example.com/projects/{project_id}/harness/runs/{run_id}/sync"
+```
+
+开发和联调时可以先使用 dry-run，只生成 payload 和回执，不发起网络请求：
+
+```powershell
+npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id demo --endpoint "https://cloud.example.com/projects/{project_id}/harness/runs/{run_id}/sync" --dry-run
+```
+
+脚本会在 `.harness/runs/{run_id}/cloud-sync/` 下写入 `harness_next.cloud_sync_receipt`，其中包含本次 payload、endpoint、HTTP 状态或 dry-run 状态。该回执是 Runtime 到 Cloud 的追加事实，不会修改本地 Run 状态。
+
 ## 15. Schema 校验关系
 
 云端保存草稿前应先按对象类型校验：

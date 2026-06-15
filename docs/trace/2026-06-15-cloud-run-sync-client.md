@@ -1,0 +1,78 @@
+# Cloud Run Sync Client
+
+日期：2026-06-15
+
+## 目标
+
+云端对接此前只有配置 schema、Workbench 草稿和 dogfood cloud sync JSON。为了把运行事实真正送到云端或 mock 服务，本轮新增 Runtime -> Cloud 的 run sync 客户端。
+
+这一步只做追加回传，不允许云端反写本地事实链。
+
+## 实现范围
+
+文件：
+
+```text
+scripts/cloud-sync-run.mjs
+package.json
+docs/design/cloud-config-contract.md
+progress_table.md
+docs/review/2026-06-15-harness-next-requirement-implementation-matrix.md
+```
+
+新增命令：
+
+```powershell
+npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id demo --endpoint "https://cloud.example.com/projects/{project_id}/harness/runs/{run_id}/sync"
+```
+
+dry-run：
+
+```powershell
+npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id demo --endpoint "https://cloud.example.com/projects/{project_id}/harness/runs/{run_id}/sync" --dry-run
+```
+
+## Payload 来源
+
+默认从本地 run 目录聚合：
+
+- `run.json`
+- `state.json`
+- `package.lock.json`
+- `instance.lock.json`
+- `reports/validation.json`
+- `evidence/*.json`
+- `traces/*.json`
+- `recovery/*.json`
+- `recovery-executions/*.json`
+
+也可以使用 `--payload-path` 发送已有 JSON，例如 dogfood 生成的 cloud sync summary。
+
+## 回执
+
+每次执行会写入：
+
+```text
+.harness/runs/{run_id}/cloud-sync/{timestamp}.json
+```
+
+回执类型为 `harness_next.cloud_sync_receipt`，包含：
+
+- 本次 payload。
+- endpoint 和 method。
+- dry-run 状态或 HTTP response 状态。
+- response body。
+
+## 当前边界
+
+- 未实现云端服务端。
+- 未实现租户鉴权策略，只支持 `--token` 作为 Bearer token。
+- 未实现 Cloud -> Runtime 配置拉取。
+- 未实现版本冲突、草稿发布、远端 registry 同步。
+- 本轮按当前节奏未跑测试或 dogfood，留到大阶段统一验证。
+
+## 下一步
+
+- 增加 mock cloud receiver，用于本地闭环验收。
+- 增加 Cloud -> Runtime config pull，把 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest 拉到 `.harness/cloud-config/`。
+- 在 Workbench 增加 sync 状态入口。
