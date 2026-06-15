@@ -65,6 +65,8 @@
 
 | 提交 | 内容 | 验证 |
 | --- | --- | --- |
+| `7b0bebf` | 新增 Trace Correlation 严格校验报告，区分 `strict_match` 与 `correlation_only`，并纳入成品级验收报告 | `node --check` 相关脚本通过；`npm run trace-correlation:check -- --root D:\harness_repos\Harness_Next --run-id all` 生成 partial 报告 |
+| `abb60c4` | Cloud API 新增项目级 token 签发/撤销/审计链，并修正成品级验收报告 dogfood 汇总口径 | `node --check` 相关脚本通过；`npm run cloud-api:smoke -- --root D:\harness_repos\Harness_Next --project-id demo --run-id latest` 通过 |
 | `e8396ad` | Workbench 展示 Task DAG Readiness，并新增本进度总表 | `npm test` 234 通过，plugin validate 通过 |
 | `bea2cf2` | Task Scheduler 支持并行 ready task 预算化续队 | `npm test` 233 通过，plugin validate 通过 |
 | `681a3ca` | Workbench Lifecycle Detail 展示 task queue / lease 明细 | `npm test` 232 通过，plugin validate 通过 |
@@ -75,17 +77,7 @@
 
 ## 当前未提交改动
 
-| 文件 | 内容 | 状态 |
-| --- | --- | --- |
-| `scripts/generate-acceptance-report.mjs` | 重写成中文验收报告模板，并把 dogfood 报告、cloud sync 摘要和 trace correlation 纳入统一索引 | 待提交 |
-| `scripts/cloud-api-server.mjs` | 新增项目级 token 签发、列出、撤销接口，并把 token issue/revoke 写入 Cloud API audit ledger | 待提交 |
-| `scripts/cloud-api-smoke.mjs` | 覆盖 bootstrap token 创建项目 token、项目 token 访问配置、撤销后 401、审计事件增长 | 待提交 |
-| `docs/review/2026-06-15-harness-next-acceptance-report.md` | 重新生成成品级验收报告，Dogfood 报告 3、Dogfood Cloud Sync 摘要 1、Dogfood Trace Correlation 6 | 待提交 |
-| `scripts/check-trace-correlation.mjs` 与 `docs/review/2026-06-16-trace-correlation-report.md` | 新增只读严格校验入口，区分 `strict_match` 与 `correlation_only`；当前外部 dogfood 仍为 `correlation_only` | 待提交 |
-| `package.json` | 新增 `trace-correlation:check` 脚本 | 待提交 |
-| `docs/trace/2026-06-16-cloud-api-token-rotation.md` | 记录 Cloud API token 轮换设计、接口和验收证据 | 待提交 |
-| `.harness/cloud-api/**` 与 `.harness/runs/dev-20260613/cloud-sync/**` | Cloud API smoke 生成的 token registry、release、sync、audit 和 smoke 证据 | 待提交 |
-| `progress_table.md` | 同步当前进度、证据口径和剩余缺口 | 待提交 |
+仅本文件用于同步提交后状态，下一次提交后应恢复为无。
 
 ## 为什么跑了很久还没有“最终结果”
 
