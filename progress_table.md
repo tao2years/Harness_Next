@@ -6,7 +6,7 @@
 
 远端目标分支：`codex/auto-drive-cloud-run-requests`
 
-最新已推送提交：`e8396ad feat: show task dag readiness in workbench`
+最新已推送提交：`ecd43fc docs: add requirement implementation matrix`
 
 当前工作区状态：干净，无未提交改动。
 
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，但云端对接、真实项目 dogfood、Workbench 操作闭环仍未完整。 |
 | 可运行性 | 部分完成 | 本地 plugin、CLI、Runtime、Workbench、测试链路可运行；还不是完整生产级系统。 |
-| 代码验证 | 持续通过 | `e8396ad` 前最近全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过。 |
+| 代码验证 | 持续通过 | `ecd43fc` 前最近全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过。 |
 | 文档语言 | 已纠正为中文 | 进度、审计、trace、记忆文档已按中文维护。 |
 | 可追溯性 | 部分完成 | trace 文档和 git checkpoint 持续增加；还需要把 dogfood trace、云端请求、失败恢复过程纳入统一索引。 |
 
