@@ -2,6 +2,27 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Workbench Task Scheduler Governance
+
+Task Scheduler / Task Worker 的治理事实已经进入 Workbench：
+
+```text
+docs/trace/2026-06-15-workbench-task-scheduler-governance.md
+```
+
+已关闭的缺口：
+
+- Workbench snapshot 已暴露 `runs[].task_runtime`。
+- Workbench snapshot 已暴露 `governance.audit.latest_report.task_scheduler`。
+- Workbench snapshot 已暴露 `governance.audit.latest_report.task_runtime_runs[]`。
+- Run 列表已展示 Task Queue、Task Lease、conflicts、expired、skipped。
+- Governance Audit 面板已展示 `Task Scheduler Governance` 卡片。
+
+仍未完成的执行引擎成品缺口：
+
+- Run 详情页尚未展开 task queue / lease 逐条明细。
+- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+
 ## 最新审计增量：Task Scheduler Governance Audit
 
 Task Scheduler / Task Worker 的失败与冲突事实已经进入 Governance Audit：
@@ -22,8 +43,7 @@ docs/trace/2026-06-15-task-scheduler-governance-audit.md
 
 仍未完成的执行引擎成品缺口：
 
-- Workbench Governance Audit 面板尚未展示 task scheduler / task runtime coverage 和 findings。
-- Workbench Run 视图尚未展示 task queue、lease conflict、skip 与 expired lease。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
 - 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task Scheduler 同 Tick 连续消费
@@ -44,8 +64,7 @@ docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
 
 仍未完成的执行引擎成品缺口：
 
-- Workbench UI 尚未展示 `auto_enqueues[]`、task lease conflict、skip 与 expired lease。
-- Workbench Governance Audit 面板尚未展示 task scheduler / task runtime coverage。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
 - 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task 并发 Lease 冲突控制
@@ -65,8 +84,7 @@ docs/trace/2026-06-15-task-concurrency-lease-guard.md
 
 仍未完成的执行引擎成品缺口：
 
-- Workbench UI 尚未展示 task lease conflict、skip 与 expired lease。
-- Workbench Governance Audit 面板尚未展示 task scheduler / task runtime coverage。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
 - 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task Scheduler Daemon 与云端配置
@@ -88,8 +106,8 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 
 仍未完成的执行引擎成品缺口：
 
-- Workbench UI 尚未把 task scheduler daemon 明细渲染到运行页。
-- Workbench Governance Audit 面板尚未展示 task scheduler / task runtime coverage。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
+- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task Scheduler Next-Action Auto Enqueue
 
@@ -109,7 +127,7 @@ docs/trace/2026-06-15-task-scheduler-next-action-auto-enqueue.md
 
 仍未完成的执行引擎成品缺口：
 
-- Workbench 尚未展示 auto enqueue 明细。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
 - 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task Scoped Executor
@@ -131,7 +149,7 @@ docs/trace/2026-06-15-task-scoped-executor.md
 仍未完成的执行引擎成品缺口：
 
 - Workbench 尚未展示 task scope 执行记录与 DAG 进度。
-- Workbench Governance Audit 面板尚未展示 task scheduler / task runtime coverage。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
 
 ## 最新审计增量：Task Scheduler Worker / Lease / Stale Retry
 
@@ -152,8 +170,8 @@ docs/trace/2026-06-15-task-scheduler-worker-lease.md
 
 仍未完成的执行引擎成品缺口：
 
-- Workbench 尚未展示 task queue、task lease、scheduler session 与 stale retry 明细。
-- Workbench Governance Audit 面板尚未展示 task scheduler / task runtime coverage。
+- Run 详情页尚未展开 task queue / lease 逐条明细。
+- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task 后置验收 Evaluator
 

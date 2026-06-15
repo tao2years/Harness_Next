@@ -1,5 +1,38 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Task Scheduler Governance
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Scheduler / Task Worker 的治理事实推进到 Workbench 可见界面。工作台现在可以展示 task queue、task lease、daemon failure、stale worker、lease conflict、expired lease 和 duplicate skip。
+
+已完成：
+
+- Workbench snapshot 新增 `runs[].task_runtime`。
+- Workbench snapshot 暴露 `governance.audit.latest_report.task_scheduler`。
+- Workbench snapshot 暴露 `governance.audit.latest_report.task_runtime_runs[]`。
+- Workbench 顶层 `governance.audit.coverage` 透出 task scheduler / task runtime coverage 字段。
+- Run 列表展示 Task Queue、Task Lease、conflicts、expired、skipped。
+- Governance Audit 面板新增 `Task Scheduler Governance` 卡片。
+- 测试覆盖 snapshot 字段、UI 脚本关键入口和 report anchor 计数不回归。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-workbench-task-scheduler-governance.md
+```
+
+已通过验证：
+```text
+node --check src/workbench/model.mjs
+node --check src/workbench/server.mjs
+node --test test/workbench.test.mjs --test-name-pattern "task scheduler runtime coverage|server serves the app shell|anchors governance audit report hashes|Auto Driver scheduler"
+```
+
+下一步优先级：
+1. Run 详情页展开 task queue / lease 逐条明细。
+2. 更复杂 DAG 下的并行 ready task 预算分配策略。
+
 ## 最新增量：Task Scheduler Governance Audit
 
 更新时间：2026-06-15
@@ -27,9 +60,8 @@ node --test test/kernel.test.mjs --test-name-pattern "task scheduler and worker 
 ```
 
 下一步优先级：
-1. Workbench Governance Audit 面板展示 task scheduler / task runtime coverage 和 findings。
-2. Workbench Run 视图展示 task queue、lease conflict、expired lease、skip 与 worker ownership。
-3. 更复杂 DAG 下的并行 ready task 预算分配策略。
+1. Run 详情页展开 task queue / lease 逐条明细。
+2. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scheduler 同 Tick 连续消费
 

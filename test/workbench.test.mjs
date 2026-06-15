@@ -418,6 +418,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /evolution-draft-apply-form/);
     assert.match(appScript, /Formalized Evolution Governance/);
     assert.match(appScript, /Lifecycle Recovery Governance/);
+    assert.match(appScript, /Task Scheduler Governance/);
+    assert.match(appScript, /Task Queue/);
+    assert.match(appScript, /Task Lease/);
     assert.match(appScript, /formalized_evolution/);
     assert.match(appScript, /renderContextLifecycle/);
     assert.match(appScript, /loadContextDetail/);
@@ -808,6 +811,133 @@ test('workbench governance audit surfaces lifecycle recovery phase coverage', as
   assert.equal(lifecycle.status, 'needs_recovery');
   assert.equal(lifecycle.phases.some((phase) => phase.phase_id === 'auto_driver_queue' && phase.status === 'failed'), true);
   assert.equal(lifecycle.recommended_actions.includes('review_auto_driver_stale_failure'), true);
+});
+
+test('workbench governance audit surfaces task scheduler runtime coverage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-task-runtime-audit-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-task-runtime-audit',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['task-runtime-gate'],
+          tasks: [{ task_id: 'run-ci', capabilities: ['ci.run_check'] }]
+        }
+      ],
+      gates: [{ gate_id: 'task-runtime-gate', required_evidence: [{ kind: 'adapter_result', subject: 'ci audit' }] }],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'workbench task runtime audit'
+  });
+  await startRun({
+    root,
+    runId: 'run-workbench-task-runtime-audit',
+    request: 'workbench task runtime audit',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+  const runDir = join(root, '.harness', 'runs', 'run-workbench-task-runtime-audit');
+  const queueDir = join(runDir, 'executions', 'tasks', 'queue');
+  const leaseDir = join(runDir, 'executions', 'tasks', 'leases');
+  await mkdir(queueDir, { recursive: true });
+  await mkdir(leaseDir, { recursive: true });
+  const now = new Date().toISOString();
+  await writeFile(join(queueDir, 'tdj-stale.json'), `${JSON.stringify({
+    schema_version: 1,
+    job_id: 'tdj-stale',
+    run_id: 'run-workbench-task-runtime-audit',
+    stage_id: 'implementation',
+    task_id: 'run-ci',
+    status: 'failed',
+    error: 'stale_worker_heartbeat_retry_exhausted',
+    queued_at: now,
+    updated_at: now
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(join(queueDir, 'tdj-conflict.json'), `${JSON.stringify({
+    schema_version: 1,
+    job_id: 'tdj-conflict',
+    run_id: 'run-workbench-task-runtime-audit',
+    stage_id: 'implementation',
+    task_id: 'run-ci',
+    status: 'blocked',
+    reason: 'task_active_lease_exists',
+    conflicting_lease_id: 'tdl-conflict',
+    conflicting_worker: 'worker-a',
+    queued_at: now,
+    updated_at: now
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(join(queueDir, 'tdj-skip.json'), `${JSON.stringify({
+    schema_version: 1,
+    job_id: 'tdj-skip',
+    run_id: 'run-workbench-task-runtime-audit',
+    stage_id: 'implementation',
+    task_id: 'run-ci',
+    status: 'skipped',
+    reason: 'task_already_completed',
+    queued_at: now,
+    updated_at: now
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'tdl-expired.json'), `${JSON.stringify({
+    schema_version: 1,
+    lease_id: 'tdl-expired',
+    run_id: 'run-workbench-task-runtime-audit',
+    stage_id: 'implementation',
+    task_id: 'run-ci',
+    status: 'expired',
+    job_id: 'tdj-expired',
+    acquired_by: 'worker-b',
+    acquired_at: now,
+    expires_at: now,
+    expired_at: now
+  }, null, 2)}\n`, 'utf8');
+  const daemonDir = join(root, '.harness', 'scheduler', 'tasks', 'daemon');
+  await mkdir(daemonDir, { recursive: true });
+  await writeFile(join(daemonDir, 'latest.json'), `${JSON.stringify({
+    schema_version: 1,
+    daemon_id: 'tdd-workbench-failed',
+    status: 'failed',
+    actor: 'workbench-task-daemon',
+    started_at: now,
+    failed_at: now,
+    error: 'task daemon crashed',
+    tick_count: 1
+  }, null, 2)}\n`, 'utf8');
+
+  await generateGovernanceAuditReport({ root, actor: 'workbench-test' });
+  const snapshot = await buildWorkbenchSnapshot({ root });
+  const report = snapshot.governance.audit.latest_report;
+  const run = snapshot.runs.find((item) => item.run_id === 'run-workbench-task-runtime-audit');
+  const reasons = new Set(report.findings.map((finding) => finding.reason));
+
+  assert.equal(snapshot.governance.audit.coverage.task_scheduler_daemon_failed_count, 1);
+  assert.equal(report.coverage.task_scheduler_stale_failed_job_count, 1);
+  assert.equal(report.coverage.task_lease_conflict_count, 1);
+  assert.equal(report.coverage.task_lease_expired_count, 1);
+  assert.equal(report.coverage.task_duplicate_skip_count, 1);
+  assert.equal(report.task_scheduler.daemon.status, 'failed');
+  assert.equal(report.task_runtime_runs[0].task_runtime.lease_conflict_count, 1);
+  assert.equal(run.task_runtime.queue_count, 3);
+  assert.equal(run.task_runtime.lease_conflict_count, 1);
+  assert.equal(run.task_runtime.expired_lease_count, 1);
+  assert.equal(run.task_runtime.duplicate_skip_count, 1);
+  assert.equal(reasons.has('task_scheduler_daemon_failed'), true);
+  assert.equal(reasons.has('task_scheduler_stale_job_failed'), true);
+  assert.equal(reasons.has('task_worker_lease_conflict'), true);
 });
 
 test('workbench lifecycle orchestrator can start from the saved cloud HarnessSpec draft', async () => {

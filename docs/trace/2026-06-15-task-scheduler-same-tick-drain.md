@@ -64,5 +64,5 @@ node --test test/kernel.test.mjs --test-name-pattern "same tick|auto-enqueued|ru
 ## 后续缺口
 
 - Governance Audit 覆盖已在 `docs/trace/2026-06-15-task-scheduler-governance-audit.md` 落地。
-- Workbench UI 需要展示 `auto_enqueues[]`、task queue、lease conflict、skip 与 expired lease。
+- Workbench 可见面已在 `docs/trace/2026-06-15-workbench-task-scheduler-governance.md` 落地。
 - 更复杂 DAG 后续需要支持同 tick 内多个并行 ready task 的预算分配策略。

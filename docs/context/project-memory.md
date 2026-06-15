@@ -1,5 +1,27 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench Task Scheduler Governance
+
+更新时间：2026-06-15
+
+Task Scheduler / Task Worker 的治理事实已经进入 Workbench。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-workbench-task-scheduler-governance.md
+```
+
+当前事实：
+- `runs[].task_runtime` 暴露 task queue / lease 摘要。
+- `governance.audit.latest_report.task_scheduler` 暴露正式审计报告中的 scheduler / daemon 事实。
+- `governance.audit.latest_report.task_runtime_runs[]` 暴露正式审计报告中的 run task runtime 摘要。
+- Run 列表显示 Task Queue、Task Lease、conflicts、expired、skipped。
+- Governance Audit 面板显示 `Task Scheduler Governance` 卡片和 task 相关 findings。
+
+当前仍待深化：
+- Run 详情页可以继续增加 task queue / lease 逐条展开视图。
+- 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
+
 ## 最新记忆：Task Scheduler Governance Audit
 
 更新时间：2026-06-15
@@ -19,8 +41,7 @@ docs/trace/2026-06-15-task-scheduler-governance-audit.md
 - 计数对文件事实与事件事实取最大值，避免同一事实重复计算。
 
 当前仍待深化：
-- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
-- Workbench Run 视图需要展示 task queue、lease conflict、expired lease、skip 与 worker ownership。
+- Run 详情页可以继续增加 task queue / lease 逐条展开视图。
 - 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Task Scheduler 同 Tick 连续消费
@@ -43,8 +64,8 @@ docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
 - 当前测试证明 `prepare -> verify` 可在 `maxJobsPerRun = 2` 的单 tick 内完成。
 
 当前仍待深化：
-- Workbench UI 需要展示 `auto_enqueues[]`、task queue、lease conflict、expired lease 和 skip。
-- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
+- Workbench 可见面已在 `docs/trace/2026-06-15-workbench-task-scheduler-governance.md` 落地。
+- Run 详情页可以继续增加 task queue / lease 逐条展开视图。
 - 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Task 并发 Lease 冲突控制
@@ -67,8 +88,8 @@ docs/trace/2026-06-15-task-concurrency-lease-guard.md
 - 完成态判断复用同 stage 最新 execution record。
 
 当前仍待深化：
-- Workbench UI 需要展示 task lease conflict、expired lease、skip 和 worker ownership。
-- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
+- Workbench 可见面已在 `docs/trace/2026-06-15-workbench-task-scheduler-governance.md` 落地。
+- Run 详情页可以继续增加 task queue / lease 逐条展开视图。
 - 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Task Scheduler Daemon 云端配置来源
@@ -94,8 +115,8 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 - Workbench snapshot 暴露 `task_scheduler.latest`、`task_scheduler.daemon`、`task_scheduler.daemon_lock` 和 `task_scheduler.event_log`。
 
 当前仍待深化：
-- Workbench UI 需要渲染 task scheduler daemon 与 DAG 推进明细。
-- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
+- Workbench 可见面已在 `docs/trace/2026-06-15-workbench-task-scheduler-governance.md` 落地。
+- Run 详情页可以继续增加 task queue / lease 逐条展开视图。
 - 更复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Auto Driver Daemon 云端配置来源

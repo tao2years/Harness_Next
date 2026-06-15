@@ -104,6 +104,6 @@ node --test test/kernel.test.mjs --test-name-pattern "task scheduler and worker 
 
 ## 后续缺口
 
-- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
-- Workbench Run 视图需要展示 task queue、lease conflict、expired lease、skip 与 worker ownership。
+- Workbench 可见面已在 `docs/trace/2026-06-15-workbench-task-scheduler-governance.md` 落地。
+- Run 详情页可以继续增加 task queue / lease 逐条展开视图。
 - 更复杂 DAG 下的并行 ready task 预算分配策略仍需实现。

@@ -2686,7 +2686,7 @@ function render(snapshot) {
   renderProviderManagement(snapshot.governance?.audit ?? null);
   renderContextLifecycle(snapshot.contexts ?? []);
   attachContextDetailLinks(snapshot.contexts ?? []);
-  renderRuns(snapshot.runs, snapshot.auto_driver_scheduler ?? null);
+  renderRuns(snapshot.runs, snapshot.auto_driver_scheduler ?? null, snapshot.task_scheduler ?? null);
   renderStageGraphs(snapshot.runs);
   renderEvidence(snapshot.evidence);
   renderTraces(snapshot.traces);
@@ -3139,11 +3139,33 @@ function renderGovernanceAudit(audit) {
       ? 'warn'
       : 'pass';
   const lifecycleRecoveryCard = '<article class="item-card"><div class="item-head"><div><div class="item-title">Lifecycle Recovery Governance</div><div class="muted">phase coverage / recovery execution / recommended actions</div></div><span class="badge ' + className(lifecycleRecoveryStatus) + '">' + escapeHtml(reportCoverage.lifecycle_recovery_needs_recovery_count ?? 0) + '</span></div><div class="muted">lifecycles ' + escapeHtml(reportCoverage.lifecycle_recovery_count ?? 0) + ' - phases ' + escapeHtml(reportCoverage.lifecycle_recovery_phase_count ?? 0) + ' - completed ' + escapeHtml(reportCoverage.lifecycle_recovery_completed_count ?? 0) + ' - in progress ' + escapeHtml(reportCoverage.lifecycle_recovery_in_progress_count ?? 0) + '</div><div class="muted">failed phases ' + escapeHtml(reportCoverage.lifecycle_recovery_failed_phase_count ?? 0) + ' - waiting phases ' + escapeHtml(reportCoverage.lifecycle_recovery_waiting_phase_count ?? 0) + ' - latest executions ' + escapeHtml(reportCoverage.lifecycle_recovery_latest_execution_count ?? 0) + ' - recommended actions ' + escapeHtml(reportCoverage.lifecycle_recovery_recommended_action_count ?? 0) + '</div><div class="stage-list">' + (lifecycleRecoveryItems || '<div class="empty">No Lifecycle Recovery governance</div>') + '</div></article>';
+  const taskSchedulerReport = report?.task_scheduler ?? {};
+  const taskRuntimeRuns = report?.task_runtime_runs ?? [];
+  const taskFindings = (report?.findings ?? []).filter((finding) =>
+    String(finding.subject ?? '').startsWith('task_') || String(finding.reason ?? '').startsWith('task_')
+  );
+  const taskFindingItems = taskFindings.slice(0, 6).map((finding) => {
+    const findingAttrs = report?.report_id && finding.finding_id
+      ? ' detail-link" tabindex="0" data-audit-report-id="' + escapeHtml(report.report_id) + '" data-audit-finding-id="' + escapeHtml(finding.finding_id)
+      : '';
+    return '<div class="stage-node' + findingAttrs + '"><div class="item-head"><strong>' + escapeHtml(finding.reason ?? 'task_runtime_finding') + '</strong><span class="badge ' + className(finding.severity) + '">' + escapeHtml(finding.severity ?? 'unknown') + '</span></div><div class="muted">' + escapeHtml(finding.run_id ?? finding.subject ?? 'task scheduler') + '</div><div class="muted">' + escapeHtml(finding.detail ?? finding.finding_id ?? '') + '</div></div>';
+  }).join('');
+  const taskRuntimeItems = taskRuntimeRuns.filter((run) => run.task_runtime).slice(0, 6).map((run) => {
+    const taskRuntime = run.task_runtime ?? {};
+    return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status ?? 'unknown') + '</span></div><div class="muted">queue ' + escapeHtml(taskRuntime.pending_count ?? 0) + '/' + escapeHtml(taskRuntime.queue_count ?? 0) + ' · failed ' + escapeHtml(taskRuntime.failed_count ?? 0) + ' · stale ' + escapeHtml(taskRuntime.stale_failed_count ?? 0) + '</div><div class="muted">leases ' + escapeHtml(taskRuntime.active_lease_count ?? 0) + '/' + escapeHtml(taskRuntime.lease_count ?? 0) + ' · conflicts ' + escapeHtml(taskRuntime.lease_conflict_count ?? 0) + ' · expired ' + escapeHtml(taskRuntime.expired_lease_count ?? 0) + ' · skipped ' + escapeHtml(taskRuntime.duplicate_skip_count ?? 0) + '</div></div>';
+  }).join('');
+  const taskSchedulerStatus = (reportCoverage.task_scheduler_daemon_failed_count ?? 0) > 0 || (reportCoverage.task_scheduler_stale_failed_job_count ?? 0) > 0
+    ? 'fail'
+    : (reportCoverage.task_lease_conflict_count ?? 0) > 0 || (reportCoverage.task_lease_expired_count ?? 0) > 0 || (reportCoverage.task_duplicate_skip_count ?? 0) > 0
+      ? 'warn'
+      : 'pass';
+  const taskSchedulerCard = '<article class="item-card"><div class="item-head"><div><div class="item-title">Task Scheduler Governance</div><div class="muted">queue / lease / daemon / worker failure coverage</div></div><span class="badge ' + className(taskSchedulerStatus) + '">' + escapeHtml(reportCoverage.task_scheduler_stale_failed_job_count ?? 0) + '</span></div><div class="muted">ticks ' + escapeHtml(reportCoverage.task_scheduler_tick_count ?? 0) + ' - events ' + escapeHtml(reportCoverage.task_scheduler_event_count ?? 0) + ' - daemon ' + escapeHtml(reportCoverage.task_scheduler_daemon_status ?? taskSchedulerReport.daemon?.status ?? 'none') + ' - daemon failed ' + escapeHtml(reportCoverage.task_scheduler_daemon_failed_count ?? 0) + '</div><div class="muted">jobs ' + escapeHtml(reportCoverage.task_queue_job_count ?? 0) + ' - failed ' + escapeHtml(reportCoverage.task_queue_failed_count ?? 0) + ' - stale failed ' + escapeHtml(reportCoverage.task_scheduler_stale_failed_job_count ?? 0) + ' - auto enqueue ' + escapeHtml(reportCoverage.task_scheduler_latest_auto_enqueued_job_count ?? 0) + '</div><div class="muted">leases ' + escapeHtml(reportCoverage.task_lease_count ?? 0) + ' - active ' + escapeHtml(reportCoverage.task_lease_active_count ?? 0) + ' - conflicts ' + escapeHtml(reportCoverage.task_lease_conflict_count ?? 0) + ' - expired ' + escapeHtml(reportCoverage.task_lease_expired_count ?? 0) + ' - skipped duplicates ' + escapeHtml(reportCoverage.task_duplicate_skip_count ?? 0) + '</div><div class="stage-list">' + (taskFindingItems || taskRuntimeItems || '<div class="empty">No Task Scheduler governance findings</div>') + '</div></article>';
   const formalizedGovernanceCard = '<article class="item-card"><div class="item-head"><div><div class="item-title">Formalized Evolution Governance</div><div class="muted">rules / policies / templates applied from Evolution</div></div><span class="badge published">' + escapeHtml(coverage.formalized_evolution_governance_count ?? 0) + '</span></div><div class="muted">rules ' + escapeHtml(coverage.formalized_evolution_rule_count ?? 0) + ' - policies ' + escapeHtml(coverage.formalized_evolution_policy_count ?? 0) + ' - templates ' + escapeHtml(coverage.formalized_evolution_template_count ?? 0) + ' - policy rules ' + escapeHtml(coverage.formalized_evolution_policy_rule_count ?? 0) + ' - malformed ' + escapeHtml(coverage.formalized_evolution_malformed_count ?? 0) + '</div><div class="stage-list">' + (formalizedGovernanceItems || '<div class="empty">No formalized Evolution governance</div>') + '</div></article>';
   target.innerHTML =
     reportCard +
     cloudConfigCard +
     lifecycleRecoveryCard +
+    taskSchedulerCard +
     formalizedGovernanceCard +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Receipt Online Verification</div><div class="muted">' + escapeHtml(receiptVerifications.event_log?.path ?? '') + '</div></div><span class="badge ' + className(receiptVerifications.event_log?.status) + '">' + escapeHtml(receiptVerifications.event_log?.status ?? 'unknown') + '</span></div><div class="muted">verifications ' + escapeHtml(receiptVerifications.verification_count ?? 0) + ' · verified ' + escapeHtml(receiptVerifications.verified_count ?? 0) + ' · failed ' + escapeHtml(receiptVerifications.failed_count ?? 0) + ' · inclusion ' + escapeHtml(receiptVerifications.inclusion_verified_count ?? 0) + '/' + escapeHtml(receiptVerifications.inclusion_failed_count ?? 0) + '</div><div class="stage-list">' + (receiptVerificationItems || '<div class="empty">暂无 Receipt online verification</div>') + '</div><form id="receipt-online-verification-form" class="form-grid compact"><label>Anchor Kind<input name="anchor_kind" value="registry_audit_log" autocomplete="off"></label><label>Anchor ID<input name="anchor_id" value="latest" autocomplete="off"></label><label class="full">Provider URL<input name="provider_url" autocomplete="off" required></label><button class="secondary-button" type="submit">在线重验 Receipt</button><p id="receipt-online-verification-status" class="muted full" role="status"></p></form></article>' +
     '<article class="item-card"><div class="item-head"><div><div class="item-title">Registry Ledger</div><div class="muted">' + escapeHtml(ledger.path ?? '') + '</div></div><span class="badge ' + className(ledger.status) + '">' + escapeHtml(ledger.status ?? 'unknown') + '</span></div><div class="muted">事件 ' + escapeHtml(coverage.registry_event_count ?? 0) + ' · 已锚定 ' + escapeHtml(coverage.anchored_event_count ?? 0) + ' · 锚点 ' + escapeHtml(coverage.anchor_count ?? 0) + '</div><div class="muted">' + anchorLine + '</div>' + latestAnchorReceiptLine + '</article>' +
@@ -3417,7 +3439,7 @@ function renderContextDetail(detail) {
   target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">' + escapeHtml(detail.context_id) + '</div><div class="muted">' + escapeHtml(detail.run_id) + ' · ' + escapeHtml(item.source ?? 'unknown') + ' · ' + escapeHtml(item.path ?? item.source_path ?? 'no path') + '</div></div><span class="badge ' + className(item.status) + '">' + escapeHtml(item.status ?? 'unknown') + '</span></div><div class="muted">hash ' + escapeHtml(shortHash(item.context_hash)) + ' · stage ' + escapeHtml((item.stage_refs ?? []).join(', ') || 'all') + '</div><div class="muted">summary ' + escapeHtml(item.summary ?? '') + '</div><div class="muted">drift ' + escapeHtml(item.drift?.status ?? 'none') + ' · governance ' + escapeHtml(item.governance?.decision ?? 'none') + '</div><h3>生命周期事件</h3>' + (events || '<div class="empty">暂无生命周期事件</div>') + '<h3>关联 Evidence</h3>' + (evidence || '<div class="empty">暂无关联 Evidence</div>') + '<h3>关联 Trace</h3>' + (traces || '<div class="empty">暂无关联 Trace</div>') + '<h3>关联 Recovery</h3>' + (recoveryPlan + recoveryExecutions || '<div class="empty">暂无关联 Recovery</div>') + '<h3>关联审计</h3>' + (findings || '<div class="empty">暂无关联审计 finding</div>') + '</article>';
 }
 
-function renderRuns(runs, scheduler) {
+function renderRuns(runs, scheduler, taskScheduler) {
   const target = document.getElementById('runs');
   if (runs.length === 0) {
     target.innerHTML = '<div class="empty">暂无 Run</div>';
@@ -3429,12 +3451,21 @@ function renderRuns(runs, scheduler) {
   const daemonLine = scheduler?.daemon
     ? ' · Daemon ' + escapeHtml(scheduler.daemon.status ?? 'unknown') + ' ticks ' + escapeHtml(scheduler.daemon.tick_count ?? 0) + ' interval ' + escapeHtml(scheduler.daemon.interval_ms ?? 'n/a') + ' max runs ' + escapeHtml(scheduler.daemon.max_runs ?? 'n/a')
     : '';
+  const taskSchedulerLine = taskScheduler?.latest
+    ? ' · Task Scheduler ' + escapeHtml(taskScheduler.latest.processed_job_count ?? 0) + ' jobs / auto ' + escapeHtml(taskScheduler.latest.auto_enqueued_job_count ?? 0) + ' / failed stale ' + escapeHtml(taskScheduler.latest.failed_stale_job_count ?? 0)
+    : '';
+  const taskDaemonLine = taskScheduler?.daemon
+    ? ' · Task Daemon ' + escapeHtml(taskScheduler.daemon.status ?? 'unknown') + ' ticks ' + escapeHtml(taskScheduler.daemon.tick_count ?? 0)
+    : '';
   target.innerHTML = runs.map((run) => {
     const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : '未知 Package';
     const autoDriver = run.auto_driver
       ? ' · Auto Queue ' + escapeHtml(run.auto_driver.pending_queue_count ?? 0) + '/' + escapeHtml(run.auto_driver.queue_count ?? 0)
       : '';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + schedulerLine + daemonLine + '</span></div>';
+    const taskRuntime = run.task_runtime
+      ? ' · Task Queue ' + escapeHtml(run.task_runtime.pending_count ?? 0) + '/' + escapeHtml(run.task_runtime.queue_count ?? 0) + ' · Task Lease ' + escapeHtml(run.task_runtime.active_lease_count ?? 0) + '/' + escapeHtml(run.task_runtime.lease_count ?? 0) + ' · conflicts ' + escapeHtml(run.task_runtime.lease_conflict_count ?? 0) + ' · expired ' + escapeHtml(run.task_runtime.expired_lease_count ?? 0) + ' · skipped ' + escapeHtml(run.task_runtime.duplicate_skip_count ?? 0)
+      : '';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span></div>';
   }).join('');
 }
 

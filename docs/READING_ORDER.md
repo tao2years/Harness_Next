@@ -3,6 +3,7 @@
 ## 当前推荐入口
 
 - `docs/PROGRESS.md`
+- `docs/trace/2026-06-15-workbench-task-scheduler-governance.md`
 - `docs/trace/2026-06-15-task-scheduler-governance-audit.md`
 - `docs/trace/2026-06-15-task-scheduler-same-tick-drain.md`
 - `docs/trace/2026-06-15-auto-driver-daemon-cloud-config.md`

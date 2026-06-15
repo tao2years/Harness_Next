@@ -104,25 +104,48 @@ async function readGovernanceAudit(harnessRoot, instances = [], runs = [], evide
       run_scopes: runScopes,
       policy_violations: policyViolations,
       latest_report: latestReport,
-      coverage: summarizeGovernanceCoverage({
-        registryEvents,
-        anchors,
-        reportAnchors,
-        anchorProviders,
-        providerJwksPinPolicies,
-        providerKeyRefreshes,
-        providerKeyRefreshRecoveries,
-        providerKeyStatuses,
-        providerX509Verifications,
-        anchorReceiptVerifications,
-        formalizedEvolutionGovernance,
-        policySnapshots,
-        instanceScopes,
-        runScopes,
-        policyViolations
-      })
+      coverage: {
+        ...summarizeGovernanceCoverage({
+          registryEvents,
+          anchors,
+          reportAnchors,
+          anchorProviders,
+          providerJwksPinPolicies,
+          providerKeyRefreshes,
+          providerKeyRefreshRecoveries,
+          providerKeyStatuses,
+          providerX509Verifications,
+          anchorReceiptVerifications,
+          formalizedEvolutionGovernance,
+          policySnapshots,
+          instanceScopes,
+          runScopes,
+          policyViolations
+        }),
+        ...pickTaskRuntimeCoverage(latestReport?.coverage ?? {})
+      }
     }
   };
+}
+
+function pickTaskRuntimeCoverage(coverage) {
+  const keys = [
+    'task_scheduler_tick_count',
+    'task_scheduler_event_count',
+    'task_scheduler_latest_failed_stale_job_count',
+    'task_scheduler_latest_auto_enqueued_job_count',
+    'task_scheduler_daemon_status',
+    'task_scheduler_daemon_failed_count',
+    'task_queue_job_count',
+    'task_queue_failed_count',
+    'task_scheduler_stale_failed_job_count',
+    'task_lease_count',
+    'task_lease_active_count',
+    'task_lease_expired_count',
+    'task_lease_conflict_count',
+    'task_duplicate_skip_count'
+  ];
+  return Object.fromEntries(keys.map((key) => [key, coverage[key]]).filter(([, value]) => value !== undefined));
 }
 
 export async function buildEvidenceDetail({ root, runId, evidenceId }) {
@@ -1510,6 +1533,23 @@ async function readLatestGovernanceAuditReport(harnessRoot) {
           }))
         }
       : null,
+    task_scheduler: reportBody?.task_scheduler
+      ? {
+          latest: reportBody.task_scheduler.latest ?? null,
+          daemon: reportBody.task_scheduler.daemon ?? null,
+          daemon_lock: reportBody.task_scheduler.daemon_lock ?? null,
+          tick_count: reportBody.task_scheduler.tick_count ?? 0,
+          failed_stale_job_count: reportBody.task_scheduler.failed_stale_job_count ?? 0,
+          auto_enqueued_job_count: reportBody.task_scheduler.auto_enqueued_job_count ?? 0,
+          event_log: reportBody.task_scheduler.event_log ?? null
+        }
+      : null,
+    task_runtime_runs: (reportBody?.runs ?? []).map((run) => ({
+      run_id: run.run_id,
+      status: run.status,
+      current_stage: run.current_stage ?? null,
+      task_runtime: run.task_runtime ?? null
+    })),
     coverage: latest.coverage ?? {},
     latest_anchor: latest.latest_anchor ? summarizeGovernanceReportAnchor(latest.latest_anchor) : null
   };
@@ -2001,6 +2041,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const hookGateway = await readRunHookGateway(join(harnessRoot, 'runs', runId));
     const runDir = join(harnessRoot, 'runs', runId);
     const autoDriver = await readRunAutoDriver(runDir);
+    const taskRuntime = await readRunTaskRuntime(runDir);
     const approvals = await readRunApprovals(runDir, state, autoDriver);
     runs.push({
       run_id: runId,
@@ -2023,6 +2064,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       adapter_bindings: instance?.adapter_bindings ?? [],
       hook_gateway: hookGateway,
       auto_driver: autoDriver,
+      task_runtime: taskRuntime,
       approvals,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
@@ -2137,6 +2179,73 @@ async function readRunAutoDriver(runDir) {
       pause: record.pause ?? null,
       started_at: record.started_at ?? null,
       completed_at: record.completed_at ?? null
+    }))
+  };
+}
+
+async function readRunTaskRuntime(runDir) {
+  const taskDir = join(runDir, 'executions', 'tasks');
+  const queue = (await readJsonFiles(join(taskDir, 'queue')))
+    .filter((job) => job.job_id)
+    .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')))
+    .slice(-12);
+  const leases = (await readJsonFiles(join(taskDir, 'leases')))
+    .filter((lease) => lease.lease_id && lease.lease_id !== 'latest')
+    .sort((a, b) => String(a.acquired_at ?? '').localeCompare(String(b.acquired_at ?? '')))
+    .slice(-12);
+  const events = await readRunEvents(runDir);
+  const eventTypes = countEventTypes(events);
+  const failedStaleJobs = queue.filter((job) =>
+    job.status === 'failed'
+    && (job.last_error === 'stale_worker_heartbeat'
+      || job.error === 'stale_worker_heartbeat'
+      || job.error === 'stale_worker_heartbeat_retry_exhausted')
+  );
+  const blockedLeaseJobs = queue.filter((job) => job.status === 'blocked' && job.reason === 'task_active_lease_exists');
+  const skippedCompletedJobs = queue.filter((job) => job.status === 'skipped' && job.reason === 'task_already_completed');
+  const expiredLeases = leases.filter((lease) => lease.status === 'expired');
+  return {
+    queue_count: queue.length,
+    pending_count: queue.filter((job) => job.status === 'pending').length,
+    running_count: queue.filter((job) => job.status === 'running').length,
+    completed_count: queue.filter((job) => job.status === 'completed').length,
+    failed_count: queue.filter((job) => job.status === 'failed').length,
+    blocked_count: queue.filter((job) => job.status === 'blocked').length,
+    skipped_count: queue.filter((job) => job.status === 'skipped').length,
+    stale_failed_count: failedStaleJobs.length,
+    lease_count: leases.length,
+    active_lease_count: leases.filter((lease) => lease.status === 'active').length,
+    released_lease_count: leases.filter((lease) => lease.status === 'released').length,
+    expired_lease_count: Math.max(expiredLeases.length, eventTypes['task.lease_expired'] ?? 0),
+    lease_conflict_count: Math.max(blockedLeaseJobs.length, eventTypes['task.worker.blocked'] ?? 0),
+    duplicate_skip_count: Math.max(skippedCompletedJobs.length, eventTypes['task.worker.skipped'] ?? 0),
+    worker_failed_count: eventTypes['task.worker.failed'] ?? 0,
+    queue: queue.map((job) => ({
+      job_id: job.job_id,
+      stage_id: job.stage_id ?? null,
+      task_id: job.task_id ?? null,
+      status: job.status,
+      actor: job.actor ?? null,
+      worker: job.worker ?? null,
+      reason: job.reason ?? job.error ?? job.last_error ?? null,
+      conflicting_lease_id: job.conflicting_lease_id ?? null,
+      conflicting_worker: job.conflicting_worker ?? null,
+      attempt_count: job.attempt_count ?? null,
+      heartbeat_at: job.heartbeat_at ?? null,
+      queued_at: job.queued_at ?? null,
+      updated_at: job.updated_at ?? null
+    })),
+    leases: leases.map((lease) => ({
+      lease_id: lease.lease_id,
+      job_id: lease.job_id ?? null,
+      stage_id: lease.stage_id ?? null,
+      task_id: lease.task_id ?? null,
+      status: lease.status,
+      acquired_by: lease.acquired_by ?? null,
+      acquired_at: lease.acquired_at ?? null,
+      expires_at: lease.expires_at ?? null,
+      released_at: lease.released_at ?? null,
+      expired_at: lease.expired_at ?? null
     }))
   };
 }
@@ -3133,6 +3242,15 @@ async function readRunEvents(runDir) {
     }
     throw error;
   }
+}
+
+function countEventTypes(events) {
+  const counts = {};
+  for (const event of events ?? []) {
+    const type = event.type ?? 'unknown';
+    counts[type] = (counts[type] ?? 0) + 1;
+  }
+  return counts;
 }
 
 function summarizeEvidenceRecord(record) {
