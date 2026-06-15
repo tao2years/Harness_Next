@@ -3770,10 +3770,10 @@ function loadTraceGraphNodeDetail(item) {
 function renderTraceGraphNodeDetail(node) {
   const target = document.getElementById('trace-graph-node-detail');
   const routed = node.type === 'evidence'
-    ? '已联动 Evidence 详情'
+    ? '已跳转到 Evidence 详情面板'
     : (node.type === 'trace' || node.type === 'trace_record'
-      ? '已联动 Trace 详情'
-      : (node.type === 'event' ? '已联动 Event 详情' : '节点摘要'));
+      ? '已跳转到 Trace 详情面板'
+      : (node.type === 'event' ? '已跳转到 Event 详情面板' : '节点摘要'));
   const recovery = node.type === 'recovery_action'
     ? '<div class="muted">Recovery：' + escapeHtml(node.recoveryId) + ' · Execution：' + escapeHtml(node.executionId) + ' · Action：' + escapeHtml(node.action) + ' · ' + escapeHtml(node.status) + '</div>'
     : '';
@@ -3847,6 +3847,7 @@ async function loadEventDetail(runId, eventHash) {
     return;
   }
   renderEventDetail(detail);
+  target.scrollIntoView({ block: 'start' });
 }
 
 function renderEventDetail(detail) {
@@ -3874,6 +3875,7 @@ async function loadEvidenceDetail(runId, evidenceId) {
     return;
   }
   renderEvidenceDetail(detail);
+  target.scrollIntoView({ block: 'start' });
 }
 
 function renderEvidenceDetail(detail) {
@@ -3910,6 +3912,7 @@ async function loadTraceDetail(runId, traceId) {
     return;
   }
   renderTraceDetail(detail);
+  target.scrollIntoView({ block: 'start' });
 }
 
 function renderTraceDetail(detail) {

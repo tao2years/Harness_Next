@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮继续补 Workbench Cloud Sync 详情面板；提交后以最新远端分支为准。
+当前工作区状态：本轮继续补 Trace Graph 到 Evidence / Trace / Event 详情跳转；提交后以最新远端分支为准。
 
 ## 总体判断
 
@@ -50,7 +50,7 @@
 | Task Queue / Worker / Lease | 已提交 | 85% | lease guard、heartbeat、stale retry、duplicate skip 测试 | 多 worker 压测、持久化锁强度、租约清理策略 | 6-12 小时 |
 | Task Scheduler / Daemon | 已提交 | 80% | same tick drain、parallel ready budget、daemon config 测试 | per-stage / per-capability budget、优先级、资源池 | 8-16 小时 |
 | Governance Audit | 已提交 | 75% | cloud config、provider trust、task scheduler、lifecycle recovery audit 测试 | 审计报告 UX、风险分级策略、云端归档 | 8-16 小时 |
-| Workbench 总览 | 已提交 | 86% | packages、runs、context、trace、audit、scheduler 等页面；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单；Run 行展示最新 Cloud Sync 回执状态并可展开详情；页面可触发 Cloud Sync 和 Cloud Config Pull，并展示最新 Cloud Config Pull 回执 | trace/evidence/event 精确跳转、补证据后重校验演示、真实演示报告 | 3-6 小时 |
+| Workbench 总览 | 已提交 | 88% | packages、runs、context、trace、audit、scheduler 等页面；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单；Run 行展示最新 Cloud Sync 回执状态并可展开详情；页面可触发 Cloud Sync 和 Cloud Config Pull，并展示最新 Cloud Config Pull 回执；Trace Graph 节点可跳转 Evidence / Trace / Event 详情面板 | 补证据后重校验演示、真实演示报告 | 2-5 小时 |
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
 | Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
