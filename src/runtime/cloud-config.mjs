@@ -112,6 +112,25 @@ export async function saveCloudConfigDraft({ root, configType, config, actor = '
   };
 }
 
+export async function loadCloudConfig({ root, configType }) {
+  assertCloudConfigType(configType);
+  const schema = await readCloudConfigSchema(configType);
+  const draft = await readJsonFile(cloudConfigDraftPath(root, configType), null);
+  const config = draft?.config ?? defaultCloudConfig(configType, { root });
+  const validation = validateCloudConfig(configType, config, schema);
+  if (!validation.ok) {
+    throw new Error(`Cloud config validation failed: ${validation.failures.join('; ')}`);
+  }
+  return {
+    config_type: configType,
+    config_hash: draft?.config_hash ?? sha256Hex(config),
+    draft_path: draft ? cloudConfigDraftPath(root, configType) : null,
+    source: draft ? 'draft' : 'default',
+    config,
+    validation
+  };
+}
+
 export async function readCloudConfigSchema(configType) {
   assertCloudConfigType(configType);
   const schemaPath = join(SCHEMA_ROOT, CLOUD_CONFIG_TYPES[configType].schema_file);

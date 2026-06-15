@@ -192,6 +192,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /云端配置契约/);
     assert.match(app, /id="cloud-config-form"/);
     assert.match(app, /id="cloud-configs"/);
+    assert.match(app, /使用 HarnessSpec 草稿发布/);
+    assert.match(app, /使用 HarnessSpec 草稿启动/);
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="template-publish-form"/);
@@ -210,6 +212,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/cloud-config\/save/);
     assert.match(appScript, /renderCloudConfigs/);
     assert.match(appScript, /populateCloudConfigEditor/);
+    assert.match(appScript, /spec_source/);
     assert.match(appScript, /api\/templates\/instantiate/);
     assert.match(appScript, /api\/templates\/publish/);
     assert.match(appScript, /api\/templates\/promote/);
@@ -454,6 +457,50 @@ test('workbench lifecycle orchestrator starts package instance and run facts', a
     assert.equal(detail.evidence[0].subject, 'npm test');
     assert.equal(detail.run_events.some((event) => event.type === 'evidence.created'), true);
     assert.equal(detail.evolution.candidates.length >= 1, true);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench lifecycle orchestrator can start from the saved cloud HarnessSpec draft', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-lifecycle-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const center = await (await fetch(`http://127.0.0.1:${port}/api/cloud-config`)).json();
+    const baseSpec = center.entries.find((entry) => entry.config_type === 'harness_spec').config;
+    await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'harness_spec',
+        actor: 'workbench-test',
+        config: {
+          ...baseSpec,
+          package_id: 'cloud-lifecycle-flow',
+          version: '1.0.0'
+        }
+      })
+    });
+    const lifecycleResponse = await fetch(`http://127.0.0.1:${port}/api/lifecycle/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        lifecycle_id: 'lc-cloud-config',
+        run_id: 'run-cloud-config',
+        request: '从云端 HarnessSpec 草稿启动',
+        spec_source: 'cloud_config'
+      })
+    });
+    const lifecycle = await lifecycleResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(lifecycleResponse.status, 201);
+    assert.equal(lifecycle.package.package_id, 'cloud-lifecycle-flow');
+    assert.equal(lifecycle.run.run_id, 'run-cloud-config');
+    assert.equal(snapshot.lifecycles[0].lifecycle_id, 'lc-cloud-config');
+    assert.equal(snapshot.runs[0].stage_graph.entry_stage, 'design');
   } finally {
     await close(server);
   }
@@ -2143,6 +2190,52 @@ test('workbench server compiles and publishes a package spec through the runtime
     assert.equal(snapshot.packages.length, 1);
     assert.equal(snapshot.packages[0].package_id, 'workbench-publish');
     assert.equal(snapshot.packages[0].latest, '1.0.0');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server publishes a package from the saved cloud HarnessSpec draft', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-spec-publish-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const center = await (await fetch(`http://127.0.0.1:${port}/api/cloud-config`)).json();
+    const baseSpec = center.entries.find((entry) => entry.config_type === 'harness_spec').config;
+    const saveResponse = await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'harness_spec',
+        actor: 'workbench-test',
+        config: {
+          ...baseSpec,
+          package_id: 'cloud-config-publish',
+          version: '1.0.0'
+        }
+      })
+    });
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'latest',
+        source: 'cloud-config-test',
+        spec_source: 'cloud_config'
+      })
+    });
+    const saved = await saveResponse.json();
+    const published = await publishResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(saveResponse.status, 201);
+    assert.equal(saved.status, 'saved');
+    assert.equal(publishResponse.status, 201);
+    assert.equal(published.status, 'published');
+    assert.equal(published.package_id, 'cloud-config-publish');
+    assert.equal(snapshot.packages[0].package_id, 'cloud-config-publish');
+    assert.equal(snapshot.cloud_configs.event_log.event_count, 1);
   } finally {
     await close(server);
   }

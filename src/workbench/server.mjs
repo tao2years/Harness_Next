@@ -3,7 +3,7 @@ import { access, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
-import { buildCloudConfigCenter, saveCloudConfigDraft } from '../runtime/cloud-config.mjs';
+import { buildCloudConfigCenter, loadCloudConfig, saveCloudConfigDraft } from '../runtime/cloud-config.mjs';
 import {
   buildContextDetail,
   buildEventDetail,
@@ -132,7 +132,7 @@ export function createWorkbenchServer({ root }) {
         const body = await readRequestJson(request);
         const spec = body.package_lock_path
           ? null
-          : parseOptionalJsonField(body.spec, body.spec_json, null) ?? parsePackageSpec(body);
+          : await resolveHarnessSpecInput({ root, body });
         sendJson(response, 201, await startLifecycleRun({
           root,
           spec,
@@ -165,9 +165,10 @@ export function createWorkbenchServer({ root }) {
           return;
         }
         const body = await readRequestJson(request);
+        const spec = await resolveHarnessSpecInput({ root, body });
         const compiled = await compilePackage({
           root,
-          spec: parsePackageSpec(body)
+          spec
         });
         const published = await publishPackage({
           root,
@@ -187,6 +188,7 @@ export function createWorkbenchServer({ root }) {
           return;
         }
         const body = await readRequestJson(request);
+        const spec = await resolveHarnessSpecInput({ root, body });
         sendJson(response, 201, await createTemplate({
           root,
           templateId: body.template_id,
@@ -197,7 +199,7 @@ export function createWorkbenchServer({ root }) {
           templateVersion: body.template_version ?? '1.0.0',
           parameterSchema: parseOptionalJsonField(body.parameter_schema, body.parameter_schema_json, null),
           parameterDefaults: parseOptionalJsonField(body.parameter_defaults, body.parameter_defaults_json, {}),
-          spec: parsePackageSpec(body),
+          spec,
           actor: body.actor ?? 'workbench'
         }));
         return;
@@ -1141,7 +1143,8 @@ tests|command_result|npm test</textarea></label>
     }
   ]
 }</textarea></label>
-          <button class="primary-button" type="submit">发布</button>
+          <button class="primary-button" name="action" value="publish-json" type="submit">发布</button>
+          <button class="secondary-button" name="action" value="publish-cloud-config" type="submit">使用 HarnessSpec 草稿发布</button>
           <p id="publish-status" class="muted full" role="status"></p>
         </form>
       </div>
@@ -1280,7 +1283,8 @@ tests|command_result|npm test</textarea></label>
     }
   ]
 }</textarea></label>
-          <button class="primary-button" type="submit">启动 Lifecycle</button>
+          <button class="primary-button" name="action" value="start-json" type="submit">启动 Lifecycle</button>
+          <button class="secondary-button" name="action" value="start-cloud-config" type="submit">使用 HarnessSpec 草稿启动</button>
           <p id="lifecycle-start-status" class="muted full" role="status"></p>
         </form>
         <div id="lifecycles" class="stack"></div>
@@ -3942,15 +3946,17 @@ document.getElementById('lifecycle-start-form').addEventListener('submit', async
   event.preventDefault();
   const status = document.getElementById('lifecycle-start-status');
   const data = new FormData(event.currentTarget);
+  const useCloudConfig = event.submitter?.value === 'start-cloud-config';
   const payload = {
     lifecycle_id: data.get('lifecycle_id') || null,
     run_id: data.get('run_id') || null,
     channel: data.get('channel') || 'latest',
     actor: data.get('actor') || 'workbench',
     request: data.get('request') || 'Workbench lifecycle run',
-    spec_json: data.get('spec_json') || ''
+    spec_source: useCloudConfig ? 'cloud_config' : undefined,
+    spec_json: useCloudConfig ? undefined : data.get('spec_json') || ''
   };
-  status.textContent = 'Lifecycle 启动中';
+  status.textContent = useCloudConfig ? '使用 HarnessSpec 草稿启动 Lifecycle' : 'Lifecycle 启动中';
   const response = await fetch('/api/lifecycle/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -4052,19 +4058,23 @@ document.getElementById('publish-form').addEventListener('submit', async (event)
   event.preventDefault();
   const status = document.getElementById('publish-status');
   const data = new FormData(event.currentTarget);
+  const useCloudConfig = event.submitter?.value === 'publish-cloud-config';
   let spec;
-  try {
-    spec = JSON.parse(data.get('spec_json'));
-  } catch (error) {
-    status.textContent = 'JSON 无效：' + error.message;
-    return;
+  if (!useCloudConfig) {
+    try {
+      spec = JSON.parse(data.get('spec_json'));
+    } catch (error) {
+      status.textContent = 'JSON 无效：' + error.message;
+      return;
+    }
   }
   const payload = {
     channel: data.get('channel') || 'latest',
     source: data.get('source') || 'workbench',
+    spec_source: useCloudConfig ? 'cloud_config' : undefined,
     spec
   };
-  status.textContent = '发布中';
+  status.textContent = useCloudConfig ? '使用 HarnessSpec 草稿发布中' : '发布中';
   const response = await fetch('/api/packages/publish', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -4697,6 +4707,13 @@ function sendJs(response, body) {
 function sendJson(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(`${JSON.stringify(body, null, 2)}\n`);
+}
+
+async function resolveHarnessSpecInput({ root, body }) {
+  if (body.spec_source === 'cloud_config' || body.use_cloud_config === true) {
+    return (await loadCloudConfig({ root, configType: 'harness_spec' })).config;
+  }
+  return parseOptionalJsonField(body.spec, body.spec_json, null) ?? parsePackageSpec(body);
 }
 
 function parsePackageSpec(body) {

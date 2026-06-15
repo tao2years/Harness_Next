@@ -1,5 +1,38 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端 HarnessSpec 草稿进入 Runtime 主链路
+
+更新时间：2026-06-15
+
+配置中心保存的 `HarnessSpec` 草稿已经可以进入 Runtime 主链路：
+
+```text
+docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md
+```
+
+已接入：
+
+- `POST /api/packages/publish`
+- `POST /api/lifecycle/start`
+- `POST /api/templates/create`
+
+调用方式：
+
+```json
+{
+  "spec_source": "cloud_config"
+}
+```
+
+当前最高优先级：
+
+1. 用配置中心 InstanceConfig 驱动 Instance Wizard。
+2. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新记忆：Workbench 云端配置契约中心
 
 更新时间：2026-06-15
@@ -40,7 +73,7 @@ POST /api/cloud-config/save
 
 当前最高优先级：
 
-1. 用配置中心 HarnessSpec 驱动 compile / publish。
+1. 配置中心 HarnessSpec 已在后续增量接入 compile / publish / lifecycle。
 2. 用配置中心 InstanceConfig 驱动 Instance Wizard。
 3. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 4. Stage executor resume / recover。

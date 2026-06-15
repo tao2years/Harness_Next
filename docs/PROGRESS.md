@@ -1,5 +1,49 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：云端 HarnessSpec 草稿进入 Runtime 主链路
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Workbench 配置中心保存的 `HarnessSpec` 草稿接入 compile / publish / lifecycle，配置草稿现在可以直接进入 `HarnessSpec -> Package -> Instance -> Runtime -> Run` 主链路。
+
+已完成：
+
+- `src/runtime/cloud-config.mjs` 新增 `loadCloudConfig()`。
+- `POST /api/packages/publish` 支持 `spec_source: "cloud_config"`。
+- `POST /api/lifecycle/start` 支持 `spec_source: "cloud_config"`。
+- `POST /api/templates/create` 支持 `spec_source: "cloud_config"`。
+- “发布 Package”表单新增“使用 HarnessSpec 草稿发布”。
+- “Lifecycle Orchestrator”表单新增“使用 HarnessSpec 草稿启动”。
+- 新增 Workbench 测试覆盖 cloud `HarnessSpec` 发布 Package。
+- 新增 Workbench 测试覆盖 cloud `HarnessSpec` 启动 Lifecycle 并生成 Run facts。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/cloud-config.mjs
+node --check src/workbench/server.mjs
+node --check test/cloud-config.test.mjs
+node --check test/workbench.test.mjs
+node --test test/cloud-config.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "cloud HarnessSpec|cloud config|app shell|compiles and publishes"
+```
+
+下一步优先级：
+
+1. 用配置中心 InstanceConfig 驱动 Instance Wizard。
+2. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：Workbench 云端配置契约中心
 
 更新时间：2026-06-15
@@ -39,7 +83,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench server serves
 
 下一步优先级：
 
-1. 用配置中心 HarnessSpec 驱动 compile / publish。
+1. 配置中心 HarnessSpec 已在后续增量接入 compile / publish / lifecycle。
 2. 用配置中心 InstanceConfig 驱动 Instance Wizard。
 3. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 4. Stage executor resume / recover。

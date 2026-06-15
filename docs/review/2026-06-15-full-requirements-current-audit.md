@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：云端 HarnessSpec 草稿进入 Runtime 主链路
+
+配置中心保存的 `HarnessSpec` 草稿已经可以进入 Package 发布与 Lifecycle 启动：
+
+```text
+docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md
+```
+
+已完成：
+
+- `POST /api/packages/publish` 支持 `spec_source: "cloud_config"`。
+- `POST /api/lifecycle/start` 支持 `spec_source: "cloud_config"`。
+- `POST /api/templates/create` 支持 `spec_source: "cloud_config"`。
+- Workbench 发布表单可使用 HarnessSpec 草稿发布 Package。
+- Workbench Lifecycle 表单可使用 HarnessSpec 草稿启动。
+- 测试覆盖 cloud `HarnessSpec` 到 Package 和 Lifecycle / Run facts。
+
+因此，云端配置缺口已从“配置可编辑但未进入 Runtime 主链路”缩小为：
+
+- 用配置中心 InstanceConfig 驱动 Instance Wizard。
+- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 将 schema validation finding 纳入发布前治理审查。
+
 ## 最新审计增量：Workbench 云端配置契约中心
 
 云端用户配置契约已经接入 Workbench：
@@ -22,7 +45,7 @@ docs/trace/2026-06-15-workbench-cloud-config-center.md
 
 因此，云端配置缺口已从“字段边界和 schema 已有但 Workbench 不可编辑”缩小为：
 
-- 用配置中心 HarnessSpec 驱动 compile / publish。
+- 配置中心 HarnessSpec 已在后续增量接入 compile / publish / lifecycle。
 - 用配置中心 InstanceConfig 驱动 Instance Wizard。
 - 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 - 将 schema validation finding 纳入发布前治理审查。

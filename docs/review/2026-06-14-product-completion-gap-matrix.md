@@ -1,5 +1,28 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：云端 HarnessSpec 草稿进入 Runtime 主链路
+
+更新时间：2026-06-15
+
+本轮关闭配置中心 `HarnessSpec` 只能保存、不能进入 Runtime 主链路的问题：保存的 cloud `HarnessSpec` 草稿现在可以直接发布 Package，也可以直接启动 Lifecycle 并生成 Instance / Run facts。
+
+已完成：
+
+- `src/runtime/cloud-config.mjs` 新增 `loadCloudConfig()`。
+- `POST /api/packages/publish` 支持 `spec_source: "cloud_config"`。
+- `POST /api/lifecycle/start` 支持 `spec_source: "cloud_config"`。
+- `POST /api/templates/create` 支持 `spec_source: "cloud_config"`。
+- Workbench “发布 Package”表单可使用 HarnessSpec 草稿。
+- Workbench “Lifecycle Orchestrator”表单可使用 HarnessSpec 草稿。
+- Workbench 测试覆盖 cloud `HarnessSpec` 发布 Package。
+- Workbench 测试覆盖 cloud `HarnessSpec` 启动 Lifecycle 并生成 Run facts。
+
+剩余缺口更新：
+
+- 用配置中心 InstanceConfig 驱动 Instance Wizard。
+- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 发布前治理审查仍需纳入 schema validation finding。
+
 ## 最新更新：Workbench 云端配置契约中心
 
 更新时间：2026-06-15
@@ -19,7 +42,7 @@
 
 剩余缺口更新：
 
-- 用配置中心 HarnessSpec 驱动 compile / publish。
+- 配置中心 HarnessSpec 已在后续增量接入 compile / publish / lifecycle。
 - 用配置中心 InstanceConfig 驱动 Instance Wizard。
 - 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 - 发布前治理审查仍需纳入 schema validation finding。

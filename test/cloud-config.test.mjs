@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import {
   buildCloudConfigCenter,
   defaultCloudConfig,
+  loadCloudConfig,
   readCloudConfigSchema,
   saveCloudConfigDraft,
   validateCloudConfig
@@ -43,6 +44,7 @@ test('cloud config draft save validates schema and writes an event-ledger-backed
     actor: 'cloud-user'
   });
   const center = await buildCloudConfigCenter({ root });
+  const loaded = await loadCloudConfig({ root, configType: 'run_request' });
   const savedEntry = center.entries.find((entry) => entry.config_type === 'run_request');
   const draft = JSON.parse(await readFile(saved.draft_path, 'utf8'));
 
@@ -50,6 +52,8 @@ test('cloud config draft save validates schema and writes an event-ledger-backed
   assert.equal(saved.validation.ok, true);
   assert.equal(center.event_log.status, 'valid');
   assert.equal(center.event_log.event_count, 1);
+  assert.equal(loaded.source, 'draft');
+  assert.equal(loaded.config_hash, saved.config_hash);
   assert.equal(savedEntry.draft_actor, 'cloud-user');
   assert.equal(savedEntry.config.request, '通过云端配置契约启动一次 Harness Run');
   assert.equal(draft.config_hash, saved.config_hash);
