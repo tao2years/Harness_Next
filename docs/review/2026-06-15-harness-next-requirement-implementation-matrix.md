@@ -50,9 +50,9 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 | R17 | Governance Audit 汇总治理事实 | 部分完成 | cloud config、provider trust、task scheduler、lifecycle recovery audit tests | 审计报告 UX、归档、风险等级策略未完整 | 一键生成审计报告并可追溯到所有证据 | 8-16 小时 |
 | R18 | Workbench 展示运行态与治理态 | 部分完成 | Run、Lifecycle、Task Runtime、Task DAG、Audit、Trace Graph UI tests | 操作闭环不足，信息架构需收敛 | 从一个失败 run 点击到证据、trace、event、恢复动作 | 12-24 小时 |
 | R19 | codeagentcli plugin 可装配运行 | 部分完成偏高 | `codeagentcli plugin validate .`，plugin tests，MOCO 中已执行真实 `codeagentcli --plugin-dir` dogfood | 长任务、失败恢复和验收报告不足 | 在 MOCO 中用 plugin 跑包含 recovery / trace / report 的完整 Harness 任务 | 4-8 小时 |
-| R20 | 云端对接配置、鉴权、同步、审计回传 | 未完成 | 本地 Cloud Config schema 和 Workbench 草稿 | 云端 API contract、鉴权、冲突处理、同步状态、回传机制 | 模拟云端 API 下发配置，本地执行后回传状态 | 24-40 小时 |
-| R21 | 真实项目 dogfood 验收 | 部分完成 | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`、`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`、`scripts/dogfood-codeagentcli-execute.mjs`、真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过并生成报告、recovery demo 和 ccrt REST trace pull | 已证明 codeagentcli.execute 外部项目主链，并补 recovery demo 与 trace pull；仍缺 Workbench 操作闭环、云端回传和严格 correlation 对齐 | MOCO run 产生 Package、Run、Evidence、Trace、Recovery、Report | 4-8 小时 |
-| R22 | 成品级验收包 | 部分完成 | `scripts/dogfood-codeagentcli-execute.mjs` 支持 `--write-report`、`--include-recovery-demo`、`--execute-recovery-demo`；定向验证通过 | 固定样例项目、多场景汇总、真实 trace、云端回传演示仍缺 | 一条命令生成完整验收包 | 8-16 小时 |
+| R20 | 云端对接配置、鉴权、同步、审计回传 | 未完成 | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约 | 真实云端 API、鉴权、冲突处理、同步状态、服务端审计回传仍未完成 | 模拟云端 API 下发配置，本地执行后回传状态 | 24-40 小时 |
+| R21 | 真实项目 dogfood 验收 | 部分完成 | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`、`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`、`scripts/dogfood-codeagentcli-execute.mjs`、真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过并生成报告、recovery demo、ccrt REST trace pull 和 cloud sync JSON 契约 | 已证明 codeagentcli.execute 外部项目主链，并补 recovery demo、trace pull、云端摘要；仍缺 Workbench 操作闭环和严格 correlation 对齐 | MOCO run 产生 Package、Run、Evidence、Trace、Recovery、Report | 3-6 小时 |
+| R22 | 成品级验收包 | 部分完成 | `scripts/dogfood-codeagentcli-execute.mjs` 支持 Markdown 报告、cloud sync JSON、recovery demo；定向验证通过 | 固定样例项目、多场景汇总、Workbench 操作闭环演示仍缺 | 一条命令生成完整验收包 | 6-12 小时 |
 
 ## 已完成能力清单
 
@@ -75,7 +75,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 ## 核心未完成能力清单
 
 - 云端真实对接：配置下发、鉴权、同步、冲突处理、审计回传。
-- 真实项目 dogfood 的成品级验收包：在已完成 codeagentcli.execute 主链、报告生成、recovery demo 和真实 trace pull 基础上补 Workbench 操作闭环和云端回传。
+- 真实项目 dogfood 的成品级验收包：在已完成 codeagentcli.execute 主链、报告生成、recovery demo、真实 trace pull 和 cloud sync JSON 基础上补 Workbench 操作闭环。
 - ccrt / LLM Router 与 codeagentcli 的真实长任务同 correlation 精确归档。
 - Workbench 操作闭环：失败后补证据、恢复、重试、跳转 trace / evidence / event。
 - 成品级验收包：固定验收脚本、样例项目、验收报告、失败恢复演示。
@@ -103,7 +103,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - 使用 `scripts/dogfood-codeagentcli-execute.mjs` 和真实 `codeagentcli --plugin-dir ...` 复跑主链。
 - 设置 `CCRT_TARGET=codeagentcli`，把真实 query trace 导入 Run。
 - 增加失败恢复场景，产出 dogfood 验收报告。
-- 继续把同 correlation trace 归档、Workbench 操作闭环和云端回传字段纳入报告。
+- 继续把同 correlation trace 归档和 Workbench 操作闭环纳入报告。
 
 预计：10-20 小时。
 

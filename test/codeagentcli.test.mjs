@@ -998,6 +998,9 @@ test('parseDogfoodArgs dispatches codeagentcli execute smoke options', () => {
     '--write-report',
     '--report-path',
     'report.md',
+    '--write-cloud-sync',
+    '--cloud-sync-path',
+    'cloud-sync.json',
     '--include-recovery-demo',
     '--execute-recovery-demo'
   ]);
@@ -1011,6 +1014,8 @@ test('parseDogfoodArgs dispatches codeagentcli execute smoke options', () => {
   assert.equal(parsed.writeInputs, true);
   assert.equal(parsed.writeReport, true);
   assert.equal(parsed.reportPath, 'report.md');
+  assert.equal(parsed.writeCloudSync, true);
+  assert.equal(parsed.cloudSyncPath, 'cloud-sync.json');
   assert.equal(parsed.includeRecoveryDemo, true);
   assert.equal(parsed.executeRecoveryDemo, true);
 });
@@ -1045,6 +1050,7 @@ test('runCodeAgentCliExecuteDogfood records validated adapter evidence with isol
     captureHooks: false,
     writeInputs: true,
     writeReport: true,
+    writeCloudSync: true,
     includeRecoveryDemo: true,
     executeRecoveryDemo: true
   });
@@ -1062,6 +1068,11 @@ test('runCodeAgentCliExecuteDogfood records validated adapter evidence with isol
   assert.equal(result.recovery_demo.next_actions.includes('collect_required_evidence'), true);
   assert.equal(result.recovery_demo.execution_status, 'blocked');
   assert.match(await readFile(result.report_path, 'utf8'), /CodeAgentCLI Dogfood 验收报告/);
+  const cloudSync = JSON.parse(await readFile(result.cloud_sync_path, 'utf8'));
+  assert.equal(cloudSync.kind, 'harness_next.dogfood_cloud_sync');
+  assert.equal(cloudSync.run.run_id, 'run-dogfood-smoke');
+  assert.equal(cloudSync.validation.status, 'pass');
+  assert.equal(cloudSync.recovery.failure_code, 'missing_required_evidence');
   assert.equal(existsSync(join(root, '.harness', 'dogfood', 'codeagentcli-execute', 'spec.json')), true);
 });
 

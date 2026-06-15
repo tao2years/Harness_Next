@@ -420,6 +420,64 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 
 云端应保存可编辑草稿和索引；Runtime 应保存运行事实。云端同步时不能覆盖 Runtime 的事实链，只能追加索引、镜像和审计记录。
 
+`POST /projects/{project_id}/harness/runs/{run_id}/sync` 的首版 Runtime 回传摘要可以使用 dogfood cloud sync JSON 形状：
+
+```json
+{
+  "schema_version": 1,
+  "kind": "harness_next.dogfood_cloud_sync",
+  "run": {
+    "run_id": "run-codeagentcli-acceptance-pack-20260615",
+    "status": "validated",
+    "current_stage": "runtime-host",
+    "event_count": 8,
+    "last_event_hash": "...",
+    "projection_hash": "..."
+  },
+  "package": {
+    "package_id": "codeagentcli-execute-dogfood",
+    "package_hash": "..."
+  },
+  "instance": {
+    "instance_id": "inst-ee4d142e2721"
+  },
+  "validation": {
+    "status": "pass",
+    "failures": []
+  },
+  "evidence": {
+    "adapter_evidence_id": "ev-83893cadd4a7ce17",
+    "normalized_kind": "codeagentcli_execute",
+    "summary": "codeagentcli success",
+    "exit_code": 0,
+    "duration_ms": 22733,
+    "trace_correlation_id": "corr-f159dba420f18b38",
+    "prompt_hash": "..."
+  },
+  "trace": {
+    "bundle_count": 1,
+    "record_count": 2,
+    "correlation_count": 0,
+    "bundles": []
+  },
+  "recovery": {
+    "run_id": "run-codeagentcli-acceptance-pack-20260615-recovery-demo",
+    "validation_status": "fail",
+    "failure_code": "missing_required_evidence",
+    "recovery_id": "recovery-run-codeagentcli-acceptance-pack-20260615-recovery-demo",
+    "next_actions": ["collect_required_evidence", "replay_checkpoint_state", "rerun_validation"],
+    "execution_status": "blocked"
+  },
+  "sync": {
+    "endpoint_hint": "POST /projects/{project_id}/harness/runs/{run_id}/sync",
+    "mode": "append_only_mirror",
+    "raw_payload_stored": false
+  }
+}
+```
+
+该摘要只用于云端索引、列表、审计和数据湖镜像。Runtime 的权威事实仍是本地 event / evidence / trace / report 文件链；云端不能用 sync payload 反向覆盖本地事实。
+
 ## 15. Schema 校验关系
 
 云端保存草稿前应先按对象类型校验：

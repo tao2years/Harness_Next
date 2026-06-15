@@ -107,6 +107,8 @@ MOCO dogfood 的 `codeagentcli.execute` 主链已经完成并复跑通过。后�
 ```powershell
 --write-report
 --report-path <path>
+--write-cloud-sync
+--cloud-sync-path <path>
 --include-recovery-demo
 --execute-recovery-demo
 ```
@@ -143,6 +145,22 @@ Recovery demo：
 | next_actions | `collect_required_evidence, replay_checkpoint_state, rerun_validation` |
 | execution_status | `blocked` |
 | recovery_plan_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\runs\run-codeagentcli-acceptance-pack-20260615-recovery-demo\recovery\plan.json` |
+
+Cloud sync JSON：
+
+| 字段 | 说明 |
+| --- | --- |
+| `kind` | 固定为 `harness_next.dogfood_cloud_sync` |
+| `run` | Run 状态、stage、event_count、event hash、projection hash |
+| `package` | package_id、package_hash |
+| `instance` | instance_id |
+| `validation` | validation status 与 failures |
+| `evidence` | adapter evidence、exit_code、duration、prompt_hash、trace_correlation_id |
+| `trace` | trace bundle 数、record 数、source kind、source hash、correlation count |
+| `recovery` | recovery demo 的 plan 与 execution 摘要 |
+| `sync` | 云端建议入口 `POST /projects/{project_id}/harness/runs/{run_id}/sync`，模式为 append-only mirror |
+
+该 JSON 是云端回传/数据湖镜像的首版成品验收摘要契约，不替代 Runtime 本地事实链；云端只能追加镜像、索引和审计记录。
 
 本次增量验证：
 

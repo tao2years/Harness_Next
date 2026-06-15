@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -34,6 +34,8 @@ export function parseDogfoodArgs(argv) {
     writeInputs: false,
     writeReport: false,
     reportPath: null,
+    writeCloudSync: false,
+    cloudSyncPath: null,
     includeRecoveryDemo: false,
     executeRecoveryDemo: false
   };
@@ -60,6 +62,8 @@ export function parseDogfoodArgs(argv) {
     else if (token === '--write-inputs') args.writeInputs = true;
     else if (token === '--write-report') args.writeReport = true;
     else if (token === '--report-path') args.reportPath = next();
+    else if (token === '--write-cloud-sync') args.writeCloudSync = true;
+    else if (token === '--cloud-sync-path') args.cloudSyncPath = next();
     else if (token === '--include-recovery-demo') args.includeRecoveryDemo = true;
     else if (token === '--execute-recovery-demo') {
       args.includeRecoveryDemo = true;
@@ -171,6 +175,9 @@ export async function runCodeAgentCliExecuteDogfood(options) {
   if (options.writeReport || options.reportPath) {
     result.report_path = await writeAcceptanceReport({ root, result, options });
   }
+  if (options.writeCloudSync || options.cloudSyncPath) {
+    result.cloud_sync_path = await writeCloudSyncSummary({ root, result, options });
+  }
   if (result.status !== 'pass') {
     process.exitCode = 1;
   }
@@ -270,6 +277,117 @@ async function writeAcceptanceReport({ root, result, options }) {
   return reportPath;
 }
 
+async function writeCloudSyncSummary({ root, result, options }) {
+  const cloudSyncPath = resolve(options.cloudSyncPath ?? join(root, '.harness', 'dogfood', 'codeagentcli-execute', `${result.run_id}-cloud-sync.json`));
+  await mkdir(dirname(cloudSyncPath), { recursive: true });
+  const payload = await buildCloudSyncSummary({ root, result, options, cloudSyncPath });
+  await writeFile(cloudSyncPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  return cloudSyncPath;
+}
+
+async function buildCloudSyncSummary({ root, result, options, cloudSyncPath }) {
+  const runDir = join(root, '.harness', 'runs', result.run_id);
+  const traceBundles = await readJsonFiles(join(runDir, 'traces'));
+  const eventCount = result.state?.event_count ?? 0;
+  const traceCorrelationId = result.normalized_result?.refs?.find((ref) => ref.kind === 'trace_correlation_id')?.value ?? null;
+  const promptHash = result.normalized_result?.refs?.find((ref) => ref.kind === 'prompt_hash')?.value ?? null;
+  return {
+    schema_version: 1,
+    kind: 'harness_next.dogfood_cloud_sync',
+    generated_at: new Date().toISOString(),
+    source: {
+      root: result.root,
+      plugin_dir: result.plugin_dir,
+      command: options.command,
+      output_format: options.outputFormat
+    },
+    run: {
+      run_id: result.run_id,
+      status: result.state?.status ?? null,
+      current_stage: result.state?.current_stage ?? null,
+      event_count: eventCount,
+      last_event_hash: result.state?.last_event_hash ?? null,
+      projection_hash: result.state?.projection_hash ?? null
+    },
+    package: {
+      package_id: result.package_id,
+      package_hash: result.package_hash
+    },
+    instance: {
+      instance_id: result.instance_id
+    },
+    validation: {
+      status: result.validation_status,
+      failures: result.validation_failures ?? []
+    },
+    evidence: {
+      adapter_evidence_id: result.adapter_evidence_id,
+      normalized_kind: result.normalized_result?.kind ?? null,
+      summary: result.normalized_result?.summary ?? null,
+      exit_code: result.normalized_result?.metrics?.exit_code ?? null,
+      duration_ms: result.normalized_result?.metrics?.duration_ms ?? null,
+      trace_correlation_id: traceCorrelationId,
+      prompt_hash: promptHash
+    },
+    trace: summarizeTraceBundles(traceBundles),
+    recovery: result.recovery_demo ? {
+      run_id: result.recovery_demo.run_id,
+      validation_status: result.recovery_demo.validation_status,
+      failure_code: result.recovery_demo.failure_code,
+      recovery_id: result.recovery_demo.recovery_id,
+      required_approval: result.recovery_demo.required_approval,
+      next_actions: result.recovery_demo.next_actions,
+      execution_status: result.recovery_demo.execution_status,
+      execution_id: result.recovery_demo.execution_id
+    } : null,
+    artifacts: {
+      markdown_report_path: result.report_path ?? null,
+      cloud_sync_path: cloudSyncPath
+    },
+    sync: {
+      endpoint_hint: 'POST /projects/{project_id}/harness/runs/{run_id}/sync',
+      mode: 'append_only_mirror',
+      raw_payload_stored: false
+    }
+  };
+}
+
+async function readJsonFiles(dir) {
+  try {
+    const files = await readdir(dir);
+    const records = [];
+    for (const file of files.filter((item) => item.endsWith('.json'))) {
+      records.push(JSON.parse(await readFile(join(dir, file), 'utf8')));
+    }
+    return records;
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+function summarizeTraceBundles(traceBundles) {
+  const bundles = traceBundles.map((bundle) => ({
+    trace_id: bundle.trace_id ?? null,
+    provider: bundle.provider ?? null,
+    label: bundle.label ?? null,
+    source_kind: bundle.source?.kind ?? null,
+    source_hash: bundle.source_hash ?? bundle.source?.content_hash ?? null,
+    record_count: Array.isArray(bundle.records) ? bundle.records.length : 0,
+    correlation_count: Array.isArray(bundle.records)
+      ? bundle.records.filter((record) => record.correlation?.correlation_id).length
+      : 0
+  }));
+  return {
+    bundle_count: bundles.length,
+    record_count: bundles.reduce((total, bundle) => total + bundle.record_count, 0),
+    correlation_count: bundles.reduce((total, bundle) => total + bundle.correlation_count, 0),
+    bundles
+  };
+}
+
 function buildAcceptanceReportMarkdown({ result, options }) {
   const traceCorrelationId = result.normalized_result?.refs?.find((ref) => ref.kind === 'trace_correlation_id')?.value ?? '';
   const promptHash = result.normalized_result?.refs?.find((ref) => ref.kind === 'prompt_hash')?.value ?? '';
@@ -363,6 +481,8 @@ function helpText() {
     '  --write-inputs            Persist generated dogfood spec/input under .harness/dogfood/.',
     '  --write-report            Persist a Markdown acceptance report under .harness/dogfood/.',
     '  --report-path <path>       Markdown acceptance report path.',
+    '  --write-cloud-sync        Persist a cloud sync JSON summary under .harness/dogfood/.',
+    '  --cloud-sync-path <path>   Cloud sync JSON summary path.',
     '  --include-recovery-demo    Add a missing-evidence recovery plan demo run.',
     '  --execute-recovery-demo    Execute the recovery demo plan after creating it.'
   ].join('\n');
