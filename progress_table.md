@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮继续补 Workbench Cloud Sync 回执可视化；提交后以最新远端分支为准。
+当前工作区状态：本轮继续补 Workbench Cloud Sync 操作入口；提交后以最新远端分支为准。
 
 ## 总体判断
 
@@ -48,13 +48,13 @@
 | Task Queue / Worker / Lease | 已提交 | 85% | lease guard、heartbeat、stale retry、duplicate skip 测试 | 多 worker 压测、持久化锁强度、租约清理策略 | 6-12 小时 |
 | Task Scheduler / Daemon | 已提交 | 80% | same tick drain、parallel ready budget、daemon config 测试 | per-stage / per-capability budget、优先级、资源池 | 8-16 小时 |
 | Governance Audit | 已提交 | 75% | cloud config、provider trust、task scheduler、lifecycle recovery audit 测试 | 审计报告 UX、风险分级策略、云端归档 | 8-16 小时 |
-| Workbench 总览 | 已提交 | 78% | packages、runs、context、trace、audit、scheduler 等页面；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单；Run 行展示最新 Cloud Sync 回执状态 | trace/evidence/event 精确跳转、补证据后重校验演示、真实演示报告 | 5-10 小时 |
+| Workbench 总览 | 已提交 | 80% | packages、runs、context、trace、audit、scheduler 等页面；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单；Run 行展示最新 Cloud Sync 回执状态；页面可触发 Cloud Sync | trace/evidence/event 精确跳转、补证据后重校验演示、真实演示报告 | 4-8 小时 |
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
 | Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
 | MOCO / 外部项目 dogfood | 部分完成 | 84% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成 | 成品级全链路验收仍缺严格 correlation 对齐和 Workbench 真实演示报告 | 3-6 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 65% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation；已从真实 ccrt REST provider 拉取 session trace 到 MOCO run | 用 `CCRT_TARGET=codeagentcli` 新发起长任务并按同一 correlation 精确归档 | 4-8 小时 |
-| 云端对接 | 未完成 | 54% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 receiver、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护已成形；Workbench 可展示 Run 最新 Cloud Sync 回执 | 真实云端 API 服务端、鉴权、配置版本/发布策略、审计回传闭环仍未完成 | 12-22 小时 |
+| 云端对接 | 未完成 | 58% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 receiver、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护已成形；Workbench 可展示并触发 Run Cloud Sync | 真实云端 API 服务端、鉴权、配置版本/发布策略、审计回传闭环仍未完成 | 10-20 小时 |
 | 成品级验收包 | 部分完成 | 45% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；MOCO 已生成成品验收摘要；Workbench blocked run 已具备补证据预填入口 | 仍缺统一多场景汇总命令、Workbench 操作闭环演示、严格 trace correlation 对齐 | 6-12 小时 |
 
 ## 已推送 checkpoint

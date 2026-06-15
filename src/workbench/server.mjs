@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../core/fs.mjs';
 import { sha256Hex } from '../core/hash.mjs';
 import { buildCloudConfigCenter, loadCloudConfig, saveCloudConfigDraft } from '../runtime/cloud-config.mjs';
+import { runCloudSyncRun } from '../../scripts/cloud-sync-run.mjs';
 import {
   buildContextDetail,
   buildEventDetail,
@@ -128,6 +129,23 @@ export function createWorkbenchServer({ root }) {
           configType,
           config,
           actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/cloud-sync/run') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 201, await runCloudSyncRun({
+          root,
+          runId: body.run_id || 'latest',
+          projectId: body.project_id || 'local',
+          endpoint: body.endpoint,
+          token: body.token || undefined,
+          dryRun: body.dry_run !== false,
+          payloadPath: body.payload_path || undefined
         }));
         return;
       }
@@ -1308,6 +1326,19 @@ tests|command_result|npm test</textarea></label>
           <button class="secondary-button" name="action" value="recover" type="submit">生成恢复计划</button>
           <button class="secondary-button" name="action" value="recover-execute" type="submit">执行恢复</button>
           <p id="run-action-status" class="muted full" role="status"></p>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>Cloud Sync</h2></div>
+        <form id="cloud-sync-form" class="form-grid">
+          <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
+          <label>Project ID<input name="project_id" value="local" autocomplete="off" required></label>
+          <label class="full">Endpoint<input name="endpoint" value="http://127.0.0.1:8787/projects/{project_id}/harness/runs/{run_id}/sync" autocomplete="off"></label>
+          <label class="full">Bearer Token<input name="token" value="" autocomplete="off"></label>
+          <label class="full">Payload Path<input name="payload_path" value="" autocomplete="off"></label>
+          <label class="full checkbox-row"><input name="dry_run" type="checkbox" checked> Dry Run</label>
+          <button class="primary-button" type="submit">同步 Run</button>
+          <p id="cloud-sync-status" class="muted full" role="status"></p>
         </form>
       </div>
       <div class="panel">
@@ -4673,6 +4704,32 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
     return;
   }
   status.textContent = action + ' ' + (result.status || result.plan?.status || result.run_id || 'ok');
+  await load();
+});
+document.getElementById('cloud-sync-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.getElementById('cloud-sync-status');
+  const data = new FormData(event.currentTarget);
+  const payload = {
+    run_id: data.get('run_id') || 'latest',
+    project_id: data.get('project_id') || 'local',
+    endpoint: data.get('endpoint') || undefined,
+    token: data.get('token') || undefined,
+    payload_path: data.get('payload_path') || undefined,
+    dry_run: data.get('dry_run') === 'on'
+  };
+  status.textContent = 'Cloud Sync 执行中';
+  const response = await fetch('/api/cloud-sync/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent = result.error || 'Cloud Sync 失败';
+    return;
+  }
+  status.textContent = 'Cloud Sync ' + result.status + ' · ' + result.receipt_path;
   await load();
 });
 document.getElementById('audit-report-form').addEventListener('submit', async (event) => {
