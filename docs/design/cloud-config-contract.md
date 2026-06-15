@@ -538,6 +538,18 @@ npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id
 npm run cloud-sync:mock -- --root D:\path\to\project --port 8787
 ```
 
+如需本地验证鉴权链路：
+
+```powershell
+npm run cloud-sync:mock -- --root D:\path\to\project --port 8787 --token dev-token
+```
+
+客户端需传入同一 token：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --project-id demo --endpoint "http://127.0.0.1:8787/projects/{project_id}/harness/configs" --token dev-token
+```
+
 Cloud Config Pull endpoint：
 
 ```text

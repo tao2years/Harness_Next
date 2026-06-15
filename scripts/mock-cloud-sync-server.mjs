@@ -16,6 +16,7 @@ function parseArgs(argv) {
     if (token === '--root') args.root = next();
     else if (token === '--host') args.host = next();
     else if (token === '--port') args.port = Number(next());
+    else if (token === '--token') args.token = next();
     else if (token === '--help' || token === '-h') args.help = true;
     else throw new Error(`Unknown argument: ${token}`);
   }
@@ -29,10 +30,15 @@ export async function startMockCloudSyncServer(options = {}) {
   const root = options.root ?? process.cwd();
   const host = options.host ?? '127.0.0.1';
   const port = Number(options.port ?? 8787);
+  const token = options.token ?? null;
   const storeRoot = join(root, '.harness', 'cloud-sync', 'mock');
   await ensureDir(storeRoot);
   const server = createServer(async (request, response) => {
     try {
+      if (!isAuthorized(request, token)) {
+        sendJson(response, 401, { error: 'unauthorized' });
+        return;
+      }
       const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
       const configMatch = pathname.match(/^\/projects\/([^/]+)\/harness\/configs$/);
       if (configMatch) {
@@ -86,6 +92,13 @@ export async function startMockCloudSyncServer(options = {}) {
     config_endpoint: `http://${host}:${port}/projects/{project_id}/harness/configs`,
     store_root: storeRoot
   };
+}
+
+function isAuthorized(request, token) {
+  if (!token) {
+    return true;
+  }
+  return request.headers.authorization === `Bearer ${token}`;
 }
 
 async function readMockConfigBundle({ root, projectId }) {
@@ -147,6 +160,9 @@ async function listJsonFiles(dir) {
 function usage() {
   return [
     'Usage: node scripts/mock-cloud-sync-server.mjs --root <project> --host 127.0.0.1 --port 8787',
+    '',
+    'Options:',
+    '  --token <token>   Require Authorization: Bearer <token>.',
     '',
     'Endpoint:',
     '  GET  /projects/{project_id}/harness/configs',

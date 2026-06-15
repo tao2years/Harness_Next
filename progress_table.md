@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮继续补 Workbench 补证据后自动校验；提交后以最新远端分支为准。
+当前工作区状态：本轮继续补 mock cloud bearer token 鉴权；提交后以最新远端分支为准。
 
 ## 总体判断
 
@@ -57,7 +57,7 @@
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
 | MOCO / 外部项目 dogfood | 部分完成 | 84% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成 | 成品级全链路验收仍缺严格 correlation 对齐和 Workbench 真实演示报告 | 3-6 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 65% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation；已从真实 ccrt REST provider 拉取 session trace 到 MOCO run | 用 `CCRT_TARGET=codeagentcli` 新发起长任务并按同一 correlation 精确归档 | 4-8 小时 |
-| 云端对接 | 未完成 | 70% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 config/sync receiver、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护已成形；Workbench 可触发 Cloud Config Pull / Run Cloud Sync 并展示两类回执状态 | 真实云端 API 服务端、鉴权、配置版本/发布策略、审计回传闭环仍未完成 | 6-14 小时 |
+| 云端对接 | 未完成 | 74% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 config/sync receiver、mock bearer token 鉴权、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护已成形；Workbench 可触发 Cloud Config Pull / Run Cloud Sync 并展示两类回执状态 | 真实云端 API 服务端、组织级鉴权、配置版本/发布策略、审计回传闭环仍未完成 | 6-12 小时 |
 | 成品级验收包 | 部分完成 | 62% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；`npm run acceptance:plan` 可生成中文验收计划；`npm run acceptance:report` 可汇总现有验收产物；MOCO 已生成成品验收摘要；Workbench blocked run 已具备补证据预填入口 | 仍缺实际统一验收执行、Workbench 操作闭环演示、严格 trace correlation 对齐 | 4-8 小时 |
 
 ## 已推送 checkpoint

@@ -114,6 +114,14 @@ Workbench 操作入口：
 npm run cloud-sync:mock -- --root D:\path\to\project --port 8787
 ```
 
+可选鉴权：
+
+```powershell
+npm run cloud-sync:mock -- --root D:\path\to\project --port 8787 --token dev-token
+```
+
+设置 token 后，mock 会要求 `Authorization: Bearer dev-token`。
+
 接收 endpoint：
 
 ```text
@@ -137,7 +145,7 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 ## 当前边界
 
 - 未实现真实云端服务端；当前只有本地 mock receiver。
-- 未实现租户鉴权策略，只支持 `--token` 作为 Bearer token。
+- 本地 mock 已支持 bearer token 校验；真实租户鉴权策略仍未实现。
 - 未实现草稿发布、远端 registry 同步；配置拉取已有 hash 冲突保护。
 - 本轮按当前节奏未跑测试或 dogfood，留到大阶段统一验证。
 
