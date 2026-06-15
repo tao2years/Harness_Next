@@ -76,6 +76,12 @@ npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to
 
 拉取客户端复用 `readCloudConfigSchema()`、`validateCloudConfig()` 和 `saveCloudConfigDraft()`，所以配置会进入 `.harness/cloud-config/` 并留下 `cloud_config.draft.saved` 事件。dry-run 模式只校验和写 pull receipt，不保存草稿。
 
+冲突保护：
+
+- 云端配置项可携带 `base_config_hash` 或 `expected_config_hash`。
+- 本地当前 hash 不匹配时，客户端写入 `conflict` 结果并跳过保存。
+- `--force` 可以显式覆盖冲突。
+
 ## 回执
 
 每次执行会写入：
@@ -117,7 +123,7 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 
 - 未实现真实云端服务端；当前只有本地 mock receiver。
 - 未实现租户鉴权策略，只支持 `--token` 作为 Bearer token。
-- 未实现版本冲突、草稿发布、远端 registry 同步。
+- 未实现草稿发布、远端 registry 同步；配置拉取已有 hash 冲突保护。
 - 本轮按当前节奏未跑测试或 dogfood，留到大阶段统一验证。
 
 ## 下一步

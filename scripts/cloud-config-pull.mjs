@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 import { join } from 'node:path';
 import { ensureDir, readJsonFile, writeJsonFile } from '../src/core/fs.mjs';
-import { CLOUD_CONFIG_TYPES, saveCloudConfigDraft, validateCloudConfig, readCloudConfigSchema } from '../src/runtime/cloud-config.mjs';
+import {
+  CLOUD_CONFIG_TYPES,
+  loadCloudConfig,
+  readCloudConfigSchema,
+  saveCloudConfigDraft,
+  validateCloudConfig
+} from '../src/runtime/cloud-config.mjs';
 
 function parseArgs(argv) {
   const args = {
@@ -21,6 +27,7 @@ function parseArgs(argv) {
     else if (token === '--config-type') args.configTypes = parseCsv(next());
     else if (token === '--actor') args.actor = next();
     else if (token === '--dry-run') args.dryRun = true;
+    else if (token === '--force') args.force = true;
     else if (token === '--receipt-path') args.receiptPath = next();
     else if (token === '--help' || token === '-h') args.help = true;
     else throw new Error(`Unknown argument: ${token}`);
@@ -42,10 +49,23 @@ export async function runCloudConfigPull(options) {
   for (const item of configs) {
     const schema = await readCloudConfigSchema(item.config_type);
     const validation = validateCloudConfig(item.config_type, item.config, schema);
-    if (!validation.ok || options.dryRun) {
+    if (!validation.ok) {
       results.push({
         config_type: item.config_type,
-        status: validation.ok ? 'validated' : 'invalid',
+        status: 'invalid',
+        validation
+      });
+      continue;
+    }
+    const conflict = await detectConfigConflict({ root, item, force: options.force === true });
+    if (conflict) {
+      results.push(conflict);
+      continue;
+    }
+    if (options.dryRun) {
+      results.push({
+        config_type: item.config_type,
+        status: 'validated',
         validation
       });
       continue;
@@ -81,11 +101,31 @@ export async function runCloudConfigPull(options) {
     results
   });
   return {
-    status: results.every((result) => result.validation?.ok) ? (options.dryRun ? 'validated' : 'saved') : 'invalid',
+    status: results.every((result) => result.validation?.ok && result.status !== 'conflict') ? (options.dryRun ? 'validated' : 'saved') : 'blocked',
     config_count: results.length,
     saved_count: results.filter((result) => result.status === 'saved').length,
+    conflict_count: results.filter((result) => result.status === 'conflict').length,
     invalid_count: results.filter((result) => result.status === 'invalid').length,
     receipt_path: receiptPath
+  };
+}
+
+async function detectConfigConflict({ root, item, force }) {
+  const expectedHash = item.base_config_hash ?? item.expected_config_hash ?? null;
+  if (!expectedHash || force) {
+    return null;
+  }
+  const current = await loadCloudConfig({ root, configType: item.config_type });
+  if (current.config_hash === expectedHash) {
+    return null;
+  }
+  return {
+    config_type: item.config_type,
+    status: 'conflict',
+    expected_config_hash: expectedHash,
+    current_config_hash: current.config_hash,
+    current_source: current.source,
+    validation: { ok: true, failures: [] }
   };
 }
 
@@ -111,17 +151,26 @@ function normalizeConfigBundle(payload, requestedTypes = null) {
   const allowed = new Set(requestedTypes?.length ? requestedTypes : Object.keys(CLOUD_CONFIG_TYPES));
   const items = [];
   if (payload?.config_type && payload?.config) {
-    items.push({ config_type: payload.config_type, config: payload.config });
+    items.push({
+      config_type: payload.config_type,
+      config: payload.config,
+      base_config_hash: payload.base_config_hash ?? payload.expected_config_hash ?? null
+    });
   }
   for (const item of payload?.configs ?? payload?.entries ?? []) {
     items.push({
       config_type: item.config_type ?? item.type,
-      config: item.config ?? item.value
+      config: item.config ?? item.value,
+      base_config_hash: item.base_config_hash ?? item.expected_config_hash ?? null
     });
   }
   for (const configType of Object.keys(CLOUD_CONFIG_TYPES)) {
     if (payload?.[configType]) {
-      items.push({ config_type: configType, config: payload[configType] });
+      items.push({
+        config_type: configType,
+        config: payload[configType],
+        base_config_hash: payload.base_config_hashes?.[configType] ?? payload.expected_config_hashes?.[configType] ?? null
+      });
     }
   }
   const normalized = items
@@ -158,6 +207,7 @@ function usage() {
     '  --config-type <csv>        Limit to project_profile,harness_spec,instance_config,run_request.',
     '  --token <token>            Bearer token for cloud API.',
     '  --dry-run                  Validate configs and write a receipt without saving drafts.',
+    '  --force                    Save drafts even when base_config_hash does not match current local config.',
     '  --receipt-path <path>      Override receipt output path.',
     '',
     'Accepted payload shapes:',

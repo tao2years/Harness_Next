@@ -50,7 +50,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 | R17 | Governance Audit 汇总治理事实 | 部分完成 | cloud config、provider trust、task scheduler、lifecycle recovery audit tests | 审计报告 UX、归档、风险等级策略未完整 | 一键生成审计报告并可追溯到所有证据 | 8-16 小时 |
 | R18 | Workbench 展示运行态与治理态 | 部分完成 | Run、Lifecycle、Task Runtime、Task DAG、Audit、Trace Graph UI tests；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单 | trace/evidence/event 精确跳转、补证据后重校验演示和真实演示报告仍不足 | 从一个失败 run 点击到证据、trace、event、恢复动作 | 6-12 小时 |
 | R19 | codeagentcli plugin 可装配运行 | 部分完成偏高 | `codeagentcli plugin validate .`，plugin tests，MOCO 中已执行真实 `codeagentcli --plugin-dir` dogfood | 长任务、失败恢复和验收报告不足 | 在 MOCO 中用 plugin 跑包含 recovery / trace / report 的完整 Harness 任务 | 4-8 小时 |
-| R20 | 云端对接配置、鉴权、同步、审计回传 | 未完成 | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` Runtime -> Cloud 回传客户端、`npm run cloud-sync:mock` 本地接收端、`npm run cloud-config:pull` Cloud -> Runtime 配置拉取客户端 | 真实云端 API 服务端、鉴权、冲突处理、配置版本/发布策略、同步状态仍未完成 | 模拟云端 API 下发配置，本地执行后回传状态 | 14-28 小时 |
+| R20 | 云端对接配置、鉴权、同步、审计回传 | 未完成 | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` Runtime -> Cloud 回传客户端、`npm run cloud-sync:mock` 本地接收端、`npm run cloud-config:pull` Cloud -> Runtime 配置拉取客户端和 hash 冲突保护 | 真实云端 API 服务端、鉴权、配置版本/发布策略、同步状态仍未完成 | 模拟云端 API 下发配置，本地执行后回传状态 | 12-24 小时 |
 | R21 | 真实项目 dogfood 验收 | 部分完成 | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`、`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`、`scripts/dogfood-codeagentcli-execute.mjs`、真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过并生成报告、recovery demo、ccrt REST trace pull、cloud sync JSON 契约和 Workbench Run action strip / evidence prefill | 已证明 codeagentcli.execute 外部项目主链，并补 recovery demo、trace pull、云端摘要和 Workbench 失败处理入口；仍缺严格 correlation 对齐和 Workbench 真实演示报告 | MOCO run 产生 Package、Run、Evidence、Trace、Recovery、Report | 3-6 小时 |
 | R22 | 成品级验收包 | 部分完成 | `scripts/dogfood-codeagentcli-execute.mjs` 支持 Markdown 报告、cloud sync JSON、recovery demo；Workbench blocked run 已具备行内恢复和补证据预填入口；定向验证通过 | 固定样例项目、多场景汇总、Workbench 操作闭环演示仍缺 | 一条命令生成完整验收包 | 6-12 小时 |
 
@@ -74,7 +74,7 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 
 ## 核心未完成能力清单
 
-- 云端真实对接：Runtime -> Cloud run sync 客户端、本地 mock receiver、Cloud -> Runtime 配置拉取客户端已补；鉴权、冲突处理、配置版本发布、真实服务端审计回传仍未完成。
+- 云端真实对接：Runtime -> Cloud run sync 客户端、本地 mock receiver、Cloud -> Runtime 配置拉取客户端和 hash 冲突保护已补；鉴权、配置版本发布、真实服务端审计回传仍未完成。
 - 真实项目 dogfood 的成品级验收包：在已完成 codeagentcli.execute 主链、报告生成、recovery demo、真实 trace pull 和 cloud sync JSON 基础上补 Workbench 操作闭环。
 - ccrt / LLM Router 与 codeagentcli 的真实长任务同 correlation 精确归档。
 - Workbench 操作闭环：Run 行内恢复入口和缺失 evidence 预填已补；补证据后重校验、跳转 trace / evidence / event 仍需继续。

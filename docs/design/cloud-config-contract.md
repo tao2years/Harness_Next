@@ -454,6 +454,12 @@ npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to
 
 客户端会逐项使用 `schemas/cloud-config/*.schema.json` 校验，并通过 `saveCloudConfigDraft()` 写入 `.harness/cloud-config/`，因此会留下 `cloud_config.draft.saved` 事件。拉取回执写入 `.harness/cloud-config/pulls/`。
 
+云端可以在每个配置项上带 `base_config_hash` 或 `expected_config_hash`。如果本地当前 hash 不匹配，客户端会写入 `conflict` 回执并跳过保存。需要强制覆盖时显式传入：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to\cloud-config-bundle.json --force
+```
+
 `POST /projects/{project_id}/harness/runs/{run_id}/sync` 的首版 Runtime 回传摘要可以使用 dogfood cloud sync JSON 形状：
 
 ```json
