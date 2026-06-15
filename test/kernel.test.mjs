@@ -1949,6 +1949,141 @@ test('executeCurrentStage executes explicit task DAG projections and task checkp
   assert.equal(checkpoints.some((checkpoint) => checkpoint.reason === 'after_task_complete'), true);
 });
 
+test('executeCurrentStage blocks task pre-constraints and resumes after constraints pass', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-constraint-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-constraint-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['constraint-gate'],
+          tasks: [
+            {
+              task_id: 'verify-design',
+              constraints: [{ expression: 'file_exists', path: 'design.md' }],
+              capabilities: ['ci.run_check']
+            }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'constraint-gate',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci.run_check' }]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({ root, packageLockPath: compiled.packageLockPath, request: 'constraint validation' });
+  await startRun({ root, runId: 'run-task-constraint', request: 'constraint validation', packageLockPath: compiled.packageLockPath, instanceLockPath: instance.instanceLockPath });
+
+  const firstExecution = await executeCurrentStage({
+    root,
+    runId: 'run-task-constraint',
+    inputs: {
+      'ci.run_check': { check: 'constraint', command: process.execPath, args: ['-e', 'console.log("constraint-ok")'] }
+    }
+  });
+  const blockedNextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-task-constraint', 'next-action.json'), 'utf8'));
+  assert.equal(firstExecution.status, 'blocked');
+  assert.equal(firstExecution.tasks[0].status, 'blocked');
+  assert.equal(firstExecution.tasks[0].constraints[0].reason, 'file_missing');
+  assert.equal(blockedNextAction.next_action.type, 'blocked_task');
+
+  await writeFile(join(root, 'design.md'), '# Design\n', 'utf8');
+  const resumedExecution = await resumeCurrentStageExecution({
+    root,
+    runId: 'run-task-constraint',
+    executionId: firstExecution.execution_id,
+    inputs: {
+      'ci.run_check': { check: 'constraint', command: process.execPath, args: ['-e', 'console.log("constraint-ok")'] }
+    }
+  });
+  assert.equal(resumedExecution.status, 'completed');
+  assert.equal(resumedExecution.tasks[0].status, 'completed');
+  assert.equal(resumedExecution.validation.status, 'pass');
+});
+
+test('executeCurrentStage pauses need_confirm tasks and resumes after confirmation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-confirm-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-confirm-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['confirm-gate'],
+          tasks: [
+            {
+              task_id: 'confirm-output',
+              need_confirm: true,
+              capabilities: ['ci.run_check']
+            }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'confirm-gate',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci.run_check' }]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({ root, packageLockPath: compiled.packageLockPath, request: 'confirmation validation' });
+  await startRun({ root, runId: 'run-task-confirm', request: 'confirmation validation', packageLockPath: compiled.packageLockPath, instanceLockPath: instance.instanceLockPath });
+
+  const firstExecution = await executeCurrentStage({
+    root,
+    runId: 'run-task-confirm',
+    inputs: {
+      'ci.run_check': { check: 'confirm', command: process.execPath, args: ['-e', 'console.log("confirm-ok")'] }
+    }
+  });
+  const pausedNextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-task-confirm', 'next-action.json'), 'utf8'));
+  assert.equal(firstExecution.status, 'approval_required');
+  assert.equal(firstExecution.tasks[0].status, 'needs_confirmation');
+  assert.equal(pausedNextAction.next_action.type, 'confirmation');
+
+  const resumedExecution = await resumeCurrentStageExecution({
+    root,
+    runId: 'run-task-confirm',
+    executionId: firstExecution.execution_id,
+    inputs: {
+      confirmations: {
+        'confirm-output': { decision: 'approved' }
+      }
+    }
+  });
+  assert.equal(resumedExecution.status, 'completed');
+  assert.equal(resumedExecution.tasks[0].status, 'completed');
+  assert.equal(resumedExecution.capabilities[0].status, 'reused');
+  assert.equal(resumedExecution.validation.status, 'pass');
+});
+
 test('executeCurrentStage uses RunRequest inputs and auto advance defaults', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-run-request-'));
   const compiled = await compilePackage({

@@ -1,5 +1,42 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task 约束求值与确认暂停
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮继续推进执行引擎成品链路：Task DAG 不再只是投影文件，Runtime 已经能在 task 执行前求值 constraints，并在 `need_confirm` task 完成能力执行后暂停，输出 confirmation next-action，再通过 resume 复用已有 evidence 继续 validation / advance。
+
+已完成：
+
+- `runtime_plan.stages[].tasks[].constraints` 保留完整约束对象。
+- `task-graph.json` 输出 task constraints 与 `need_confirm`。
+- Runtime 在 `task.ready` 前执行 `constraint.evaluated`。
+- 约束失败时写入 `task.blocked`，刷新 `next-action.json` 为 `blocked_task`。
+- 支持内置表达式：`file_exists`、`artifact_exists`、`evidence_exists`、`proposal_exists`、`design_approved`、`all_artifacts_exist`、`always`。
+- `need_confirm` task 首次执行后进入 `needs_confirmation`。
+- `next-action.json` 输出 `confirmation`。
+- `resume-stage` 可通过 `inputs.confirmations.{task_id}.decision = approved` 继续执行。
+- resume 时复用已产生的 capability evidence，不重复执行 adapter。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-task-constraints-confirmation-runtime.md
+```
+
+已通过验证：
+
+```text
+node --test test\kernel.test.mjs --test-name-pattern "task pre-constraints|need_confirm|explicit task DAG|executeCurrentStage runs|resumeCurrentStageExecution"
+```
+
+下一步优先级：
+
+1. 后置约束 / acceptance evaluator：把 task output 和 evidence gate 做成独立验收层。
+2. Task Scheduler worker：并发、retry、lease、stale detection 下沉到 task 层。
+3. Workbench confirmation UI：直接消费 `next-action.json` 的 confirmation 信号。
+
 ## 最新增量：Task DAG Runtime 投影与任务生命周期
 
 更新时间：2026-06-15

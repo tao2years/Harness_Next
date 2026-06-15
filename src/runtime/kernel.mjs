@@ -4616,6 +4616,56 @@ export async function executeCurrentStage({
         });
         break;
       }
+      const constraintEvaluation = await evaluateTaskConstraints({
+        root,
+        runDir,
+        task,
+        stageId: currentStage
+      });
+      for (const constraint of constraintEvaluation.results) {
+        await appendRuntimeLifecycleEvent({
+          runDir,
+          eventsPath,
+          runId: resolvedRunId,
+          type: 'constraint.evaluated',
+          stageId: currentStage,
+          taskId: task.task_id,
+          actor,
+          result: {
+            status: constraint.status,
+            expression: constraint.expression,
+            timing: 'before_task',
+            reason: constraint.reason ?? null
+          }
+        });
+      }
+      if (constraintEvaluation.status !== 'pass') {
+        taskResults.push({
+          task_id: task.task_id,
+          title: task.title,
+          status: 'blocked',
+          reason: 'constraint_not_satisfied',
+          previous_tasks: task.previous_tasks,
+          constraints: constraintEvaluation.results,
+          capabilities: []
+        });
+        executionStatus = 'blocked';
+        await appendRuntimeLifecycleEvent({
+          runDir,
+          eventsPath,
+          runId: resolvedRunId,
+          type: 'task.blocked',
+          stageId: currentStage,
+          taskId: task.task_id,
+          actor,
+          result: {
+            status: 'blocked',
+            reason: 'constraint_not_satisfied',
+            failed_constraints: constraintEvaluation.results.filter((constraint) => constraint.status !== 'pass')
+          }
+        });
+        break;
+      }
       await appendRuntimeLifecycleEvent({
         runDir,
         eventsPath,
@@ -4657,6 +4707,8 @@ export async function executeCurrentStage({
           previous_status: previousCapability.status,
           resumed_from_execution_id: resumeContext.record.execution_id
         });
+        taskCapabilityResults.push(capabilityResults.at(-1));
+        capabilityIndex += 1;
         continue;
       }
       const beforeCapabilityHook = await recordRuntimeHookGatewayEvent({
@@ -4758,11 +4810,29 @@ export async function executeCurrentStage({
       }
       capabilityIndex += 1;
       }
+      if (taskStatus === 'completed' && task.need_confirm && !taskConfirmationApproved(normalizedInputs, task.task_id)) {
+        taskStatus = 'needs_confirmation';
+        executionStatus = 'approval_required';
+        await appendRuntimeLifecycleEvent({
+          runDir,
+          eventsPath,
+          runId: resolvedRunId,
+          type: 'task.needs_confirmation',
+          stageId: currentStage,
+          taskId: task.task_id,
+          actor,
+          result: {
+            status: 'needs_confirmation',
+            reason: 'need_confirm',
+            capability_count: taskCapabilityResults.length
+          }
+        });
+      }
       const taskCompletedEvent = await appendRuntimeLifecycleEvent({
         runDir,
         eventsPath,
         runId: resolvedRunId,
-        type: taskStatus === 'completed' ? 'task.completed' : 'task.failed',
+        type: taskStatus === 'completed' ? 'task.completed' : taskStatus === 'needs_confirmation' ? 'task.needs_confirmation.waiting' : 'task.failed',
         stageId: currentStage,
         taskId: task.task_id,
         actor,
@@ -4777,12 +4847,13 @@ export async function executeCurrentStage({
         runId: resolvedRunId,
         packageLock,
         event: taskCompletedEvent,
-        reason: taskStatus === 'completed' ? 'after_task_complete' : 'on_error'
+        reason: taskStatus === 'completed' ? 'after_task_complete' : taskStatus === 'needs_confirmation' ? 'need_confirmation' : 'on_error'
       });
       taskResults.push({
         task_id: task.task_id,
         title: task.title,
         previous_tasks: task.previous_tasks,
+        need_confirm: task.need_confirm,
         status: taskStatus,
         capabilities: taskCapabilityResults
       });
@@ -8966,6 +9037,8 @@ function taskPlanForStage(packageLock, currentStage) {
       title: String(task.title ?? task.task_id ?? `${currentStage} task ${index + 1}`),
       previous_tasks: Array.isArray(task.previous_tasks) ? task.previous_tasks.map(String) : [],
       capability_refs: Array.isArray(task.capability_refs) ? task.capability_refs.map(String) : [],
+      constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
+      need_confirm: Boolean(task.need_confirm ?? false),
       required: task.required !== false
     }));
   }
@@ -8974,12 +9047,140 @@ function taskPlanForStage(packageLock, currentStage) {
     title: String(capability),
     previous_tasks: index === 0 ? [] : [`${currentStage}-capability-${index}`],
     capability_refs: [String(capability)],
+    constraints: [],
+    need_confirm: false,
     required: true
   }));
 }
 
 function firstTaskForStage(packageLock, currentStage) {
   return taskPlanForStage(packageLock, currentStage)[0] ?? null;
+}
+
+async function evaluateTaskConstraints({ root, runDir, task, stageId }) {
+  const constraints = Array.isArray(task.constraints) ? task.constraints : [];
+  const results = [];
+  for (const constraint of constraints) {
+    const normalized = normalizeTaskConstraint(constraint);
+    const result = await evaluateTaskConstraint({ root, runDir, stageId, constraint: normalized });
+    results.push(result);
+  }
+  return {
+    status: results.every((result) => result.status === 'pass' || result.required === false) ? 'pass' : 'fail',
+    results
+  };
+}
+
+function normalizeTaskConstraint(constraint) {
+  if (typeof constraint === 'string') {
+    return { expression: constraint, required: true };
+  }
+  if (!constraint || typeof constraint !== 'object' || Array.isArray(constraint)) {
+    return { expression: 'invalid_constraint', required: true };
+  }
+  return {
+    ...structuredClone(constraint),
+    expression: String(constraint.expression ?? constraint.constraint_id ?? 'unknown'),
+    required: constraint.required !== false
+  };
+}
+
+async function evaluateTaskConstraint({ root, runDir, stageId, constraint }) {
+  const expression = constraint.expression;
+  try {
+    if (expression === 'always' || expression === 'true') {
+      return { ...constraint, status: 'pass' };
+    }
+    if (expression === 'file_exists') {
+      return constraintResult(constraint, await safeRootFileExists(root, constraint.path), 'file_missing');
+    }
+    if (expression === 'artifact_exists') {
+      return constraintResult(
+        constraint,
+        await safeRunRelativeFileExists(runDir, join('artifacts', String(constraint.path ?? ''))),
+        'artifact_missing'
+      );
+    }
+    if (expression === 'evidence_exists') {
+      const evidence = await readEvidenceRecords(runDir);
+      const matched = evidence.some((record) =>
+        (!constraint.kind || record.kind === constraint.kind) &&
+        (!constraint.subject || record.subject === constraint.subject) &&
+        (!constraint.validation_status || record.validation_status === constraint.validation_status)
+      );
+      return constraintResult(constraint, matched, 'evidence_missing');
+    }
+    if (expression === 'proposal_exists') {
+      return constraintResult(constraint, await changeArtifactExists(root, 'proposal.md'), 'proposal_missing');
+    }
+    if (expression === 'design_approved') {
+      const evidence = await readEvidenceRecords(runDir);
+      const matched = evidence.some((record) =>
+        ['approval_decision', 'human_decision', 'adapter_result'].includes(record.kind) &&
+        ['design_approved', 'design approval', 'design-approved'].includes(record.subject) &&
+        record.validation_status !== 'invalid'
+      );
+      return constraintResult(constraint, matched, 'design_not_approved');
+    }
+    if (expression === 'all_artifacts_exist') {
+      const artifactDir = join(runDir, 'artifacts');
+      const files = await listFileNames(artifactDir);
+      return constraintResult(constraint, files.length > 0, 'artifacts_missing');
+    }
+    return { ...constraint, stage_id: stageId, status: constraint.required === false ? 'pass' : 'fail', reason: 'unsupported_constraint' };
+  } catch (error) {
+    return { ...constraint, stage_id: stageId, status: constraint.required === false ? 'pass' : 'fail', reason: error.message };
+  }
+}
+
+function constraintResult(constraint, passed, reason) {
+  return {
+    ...constraint,
+    status: passed || constraint.required === false ? 'pass' : 'fail',
+    reason: passed ? null : reason
+  };
+}
+
+async function safeRootFileExists(root, path) {
+  if (typeof path !== 'string' || path.trim() === '') {
+    return false;
+  }
+  const absoluteRoot = resolve(root);
+  const target = resolve(absoluteRoot, path);
+  const pathFromRoot = relative(absoluteRoot, target);
+  if (pathFromRoot.startsWith('..') || isAbsolute(pathFromRoot)) {
+    return false;
+  }
+  return fileExists(target);
+}
+
+async function safeRunRelativeFileExists(runDir, path) {
+  const target = resolve(runDir, path);
+  const pathFromRun = relative(runDir, target);
+  if (pathFromRun.startsWith('..') || isAbsolute(pathFromRun)) {
+    return false;
+  }
+  return fileExists(target);
+}
+
+async function changeArtifactExists(root, fileName) {
+  const changesDir = join(harnessPath(root), 'changes');
+  let changes = [];
+  try {
+    changes = (await readdir(changesDir, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  for (const change of changes) {
+    if (await fileExists(join(changesDir, change, fileName))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function writeTaskGraphProjection({ runDir, packageLock }) {
@@ -8995,6 +9196,8 @@ async function writeTaskGraphProjection({ runDir, packageLock }) {
         title: task.title,
         previous_tasks: task.previous_tasks,
         capability_refs: task.capability_refs,
+        constraints: task.constraints,
+        need_confirm: task.need_confirm,
         required: task.required
       }))
     }))
@@ -9017,6 +9220,15 @@ async function writeNextActionProjection({ runDir, runId, status, stageId, actio
 
 function nextActionForStageExecution({ packageLock, stageId, executionStatus, taskResults, validation, advance }) {
   const failedTask = taskResults.find((task) => task.status !== 'completed');
+  if (failedTask?.status === 'needs_confirmation') {
+    return {
+      type: 'confirmation',
+      stage_id: stageId,
+      task_id: failedTask.task_id,
+      description: 'Task requires confirmation before validation and stage advance.',
+      allowed_actions: ['resume-stage', 'status', 'recover']
+    };
+  }
   if (executionStatus === 'approval_required') {
     return {
       type: 'approval',
@@ -9062,6 +9274,18 @@ function nextActionForStageExecution({ packageLock, stageId, executionStatus, ta
     stage_id: stageId,
     allowed_actions: ['run validate', 'run advance', 'execute-stage', 'status']
   };
+}
+
+function taskConfirmationApproved(inputs, taskId) {
+  const confirmations = inputs?.confirmations;
+  const direct = confirmations?.[taskId] ?? inputs?.[`confirm:${taskId}`] ?? inputs?.[`confirmation:${taskId}`];
+  if (direct === true || direct === 'approved' || direct === 'yes') {
+    return true;
+  }
+  if (direct && typeof direct === 'object') {
+    return ['approved', 'yes', 'pass'].includes(String(direct.decision ?? direct.status ?? '').toLowerCase());
+  }
+  return false;
 }
 
 async function appendRuntimeLifecycleEvent({ runDir, eventsPath, runId, type, stageId, taskId = null, actor, result }) {

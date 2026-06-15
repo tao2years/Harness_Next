@@ -2,6 +2,30 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task 约束求值与确认暂停
+
+Task Runtime 已经具备前置约束求值和确认暂停能力：
+
+```text
+docs/trace/2026-06-15-task-constraints-confirmation-runtime.md
+```
+
+已关闭的缺口：
+
+- Task constraints 不再只是设计字段，已经进入 runtime plan 和 run task graph。
+- Runtime 会在 `task.ready` 前写入 `constraint.evaluated`。
+- 约束失败会写入 `task.blocked` 并刷新 `next-action.json`。
+- `need_confirm` task 会暂停在 confirmation next-action。
+- `resume-stage` 可以通过结构化 confirmation 输入继续推进。
+- 确认恢复会复用已产生的 capability evidence，避免重复执行 adapter。
+
+仍未完成的执行引擎成品缺口：
+
+- 后置约束 / acceptance evaluator 尚未独立成层。
+- 约束表达式语言仍是内置集合，不是完整 DSL。
+- Task Scheduler worker / retry / lease 尚未下沉到 task 层。
+- Workbench confirmation UI 尚未直接消费 `next-action.json`。
+
 ## 最新审计增量：Task DAG Runtime 投影与任务生命周期
 
 Task DAG 已从设计概念进入 PackageLock 和 Run 事实链：
@@ -22,8 +46,8 @@ docs/trace/2026-06-15-task-dag-runtime-projection.md
 
 仍未完成的执行引擎成品缺口：
 
-- Task constraint evaluator 还未完整执行。
-- Task `need_confirm` 还未作为一等状态机分支。
+- Task constraint evaluator 已支持前置内置表达式，后置 acceptance evaluator 尚未独立成层。
+- Task `need_confirm` 已进入 confirmation 暂停 / resume 链路，Workbench UI 仍需进一步消费该信号。
 - Task Scheduler 还未下沉并发、retry、lease。
 - `runtime.log` 还没有 offset 同步器和脱敏规则全集。
 

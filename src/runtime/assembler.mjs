@@ -344,15 +344,16 @@ function compileRuntimePlan(spec) {
     gate_refs: stage.gates,
     capability_refs: stage.capabilities,
     task_refs: stage.tasks.map((task) => task.task_id),
-    tasks: stage.tasks.map((task) => ({
-      task_id: task.task_id,
-      title: task.title,
-      previous_tasks: task.previous_tasks,
-      capability_refs: task.capabilities,
-      constraint_refs: task.constraints.map((constraint) => constraint.expression ?? constraint.constraint_id ?? String(constraint)),
-      need_confirm: task.need_confirm,
-      required: task.required
-    }))
+      tasks: stage.tasks.map((task) => ({
+        task_id: task.task_id,
+        title: task.title,
+        previous_tasks: task.previous_tasks,
+        capability_refs: task.capabilities,
+        constraints: task.constraints,
+        constraint_refs: task.constraints.map((constraint) => constraint.expression ?? constraint.constraint_id ?? String(constraint)),
+        need_confirm: task.need_confirm,
+        required: task.required
+      }))
   }));
   return {
     entry_stage: spec.entry_stage,
