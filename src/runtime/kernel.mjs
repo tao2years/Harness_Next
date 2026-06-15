@@ -6202,7 +6202,8 @@ export async function runTaskScheduler({
         root,
         runId,
         runDir,
-        actor
+        actor,
+        maxTasks: remainingJobBudget
       });
       autoEnqueues.push(autoEnqueue);
       autoEnqueuedJobCount += autoEnqueue.enqueued_count;
@@ -7221,10 +7222,15 @@ async function readTaskQueueJobs(runDir) {
     .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')));
 }
 
-async function enqueueNextTaskFromProjection({ root, runId, runDir, actor }) {
+async function enqueueNextTaskFromProjection({ root, runId, runDir, actor, maxTasks = 1 }) {
   const projection = await readJsonFile(join(runDir, 'next-action.json'), null);
   const nextAction = projection?.next_action;
-  if (nextAction?.type !== 'execute_task' || !nextAction.task_id) {
+  const requestedTaskIds = Array.isArray(nextAction?.task_ids)
+    ? nextAction.task_ids.map((taskId) => String(taskId ?? '').trim()).filter(Boolean)
+    : nextAction?.task_id
+      ? [String(nextAction.task_id)]
+      : [];
+  if (nextAction?.type !== 'execute_task' || requestedTaskIds.length === 0) {
     return { enqueued_count: 0, reason: 'no_execute_task_next_action' };
   }
   const stageId = nextAction.stage_id ?? projection.stage_id ?? null;
@@ -7232,33 +7238,62 @@ async function enqueueNextTaskFromProjection({ root, runId, runDir, actor }) {
     return { enqueued_count: 0, reason: 'missing_stage_id' };
   }
   const existingJobs = await readTaskQueueJobs(runDir);
-  const duplicate = existingJobs.find((job) =>
-    job.stage_id === stageId
-    && job.task_id === nextAction.task_id
-    && ['pending', 'running'].includes(job.status)
-  );
-  if (duplicate) {
+  const taskLimit = Number.isInteger(maxTasks) && maxTasks > 0 ? maxTasks : 1;
+  const taskIds = [...new Set(requestedTaskIds)].slice(0, taskLimit);
+  const skippedByBudget = [...new Set(requestedTaskIds)].slice(taskLimit);
+  const enqueuedJobs = [];
+  const duplicates = [];
+  for (const taskId of taskIds) {
+    const duplicate = existingJobs.find((job) =>
+      job.stage_id === stageId
+      && job.task_id === taskId
+      && ['pending', 'running'].includes(job.status)
+    );
+    if (duplicate) {
+      duplicates.push({
+        job_id: duplicate.job_id,
+        stage_id: stageId,
+        task_id: taskId,
+        status: duplicate.status
+      });
+      continue;
+    }
+    const job = await enqueueTaskExecution({
+      root,
+      runId,
+      stageId,
+      taskId,
+      actor: `${actor}:auto-enqueue`
+    });
+    existingJobs.push(job);
+    enqueuedJobs.push({
+      job_id: job.job_id,
+      stage_id: stageId,
+      task_id: taskId
+    });
+  }
+  if (enqueuedJobs.length === 0 && duplicates.length > 0) {
     return {
       enqueued_count: 0,
       reason: 'task_already_queued',
-      job_id: duplicate.job_id,
+      job_id: duplicates[0].job_id,
       stage_id: stageId,
-      task_id: nextAction.task_id
+      task_id: duplicates[0].task_id,
+      requested_task_ids: requestedTaskIds,
+      duplicate_jobs: duplicates,
+      skipped_task_ids_by_budget: skippedByBudget
     };
   }
-  const job = await enqueueTaskExecution({
-    root,
-    runId,
-    stageId,
-    taskId: nextAction.task_id,
-    actor: `${actor}:auto-enqueue`
-  });
   return {
-    enqueued_count: 1,
+    enqueued_count: enqueuedJobs.length,
     reason: 'next_action_execute_task',
-    job_id: job.job_id,
+    job_id: enqueuedJobs[0]?.job_id ?? null,
     stage_id: stageId,
-    task_id: nextAction.task_id
+    task_id: enqueuedJobs[0]?.task_id ?? null,
+    requested_task_ids: requestedTaskIds,
+    enqueued_jobs: enqueuedJobs,
+    duplicate_jobs: duplicates,
+    skipped_task_ids_by_budget: skippedByBudget
   };
 }
 
@@ -10540,13 +10575,15 @@ function nextActionForStageExecution({ packageLock, stageId, executionStatus, ta
   }
   if (executionStatus === 'task_completed') {
     const completedTaskIds = new Set(taskResults.filter((task) => task.status === 'completed').map((task) => task.task_id));
-    const nextTask = pendingStageTasks.find((task) =>
+    const readyTasks = pendingStageTasks.filter((task) =>
       task.previous_tasks.every((previousTaskId) => completedTaskIds.has(previousTaskId))
-    ) ?? pendingStageTasks[0] ?? null;
+    );
+    const nextTasks = readyTasks.length > 0 ? readyTasks : pendingStageTasks.slice(0, 1);
     return {
       type: 'execute_task',
       stage_id: stageId,
-      task_id: nextTask?.task_id ?? null,
+      task_id: nextTasks[0]?.task_id ?? null,
+      task_ids: nextTasks.map((task) => task.task_id),
       allowed_actions: ['run queue-task', 'run task-worker', 'execute-stage', 'status']
     };
   }

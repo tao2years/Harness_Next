@@ -2,6 +2,27 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task Scheduler Parallel Ready Budget
+
+Task Scheduler 已经支持同一 DAG 层多个 ready task 的预算化续队：
+
+```text
+docs/trace/2026-06-15-task-scheduler-parallel-ready-budget.md
+```
+
+已关闭的缺口：
+
+- `next_action.task_ids` 已表达当前全部 ready task。
+- 自动续队已支持批量读取 ready task 列表。
+- 自动续队结果已记录 requested、enqueued、duplicate 与 budget skipped task。
+- 分叉 DAG 已能在预算允许时于单 tick 内完成 `prepare -> lint/unit -> package`。
+
+仍未完成的执行引擎成品缺口：
+
+- Task graph / DAG readiness 在 Workbench 中尚未可视化。
+- Task Runtime UI 尚未展示 constraint / acceptance 失败细节。
+- per-stage / per-capability 细粒度并发预算尚未实现。
+
 ## 最新审计增量：Workbench Task Runtime Detail
 
 Task Runtime 已经从 Run 列表总览和 Governance Audit 面板继续下钻到 Lifecycle Detail：

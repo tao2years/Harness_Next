@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Task Scheduler Parallel Ready Budget
+
+更新时间：2026-06-15
+
+Task Scheduler 已经支持同一 DAG 层多个 ready task 的预算化续队。
+
+追踪文档：
+
+```text
+docs/trace/2026-06-15-task-scheduler-parallel-ready-budget.md
+```
+
+当前事实：
+
+- `next_action.task_id` 保持兼容，仍指向第一个 ready task。
+- `next_action.task_ids` 表示当前全部 ready task。
+- `enqueueNextTaskFromProjection()` 可以批量续队 ready task。
+- Scheduler 根据 `maxJobsPerRun` 的剩余预算决定本 tick 可继续消费多少 task。
+- 分叉 DAG `prepare -> lint/unit -> package` 已有回归测试覆盖。
+
+当前仍待深化：
+
+- Workbench 展示 Task graph / DAG readiness。
+- Task Runtime UI 展示 constraint / acceptance 失败细节。
+- per-stage / per-capability 的细粒度并发预算。
+
 ## 最新记忆：Workbench Task Runtime Detail
 
 更新时间：2026-06-15

@@ -3387,6 +3387,114 @@ test('runTaskScheduler consumes auto-enqueued next tasks within the same tick bu
   assert.equal((await statusRun({ root, runId: 'run-task-scheduler-auto-enqueue' })).status, 'completed');
 });
 
+test('runTaskScheduler auto-enqueues parallel ready tasks within the same tick budget', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-scheduler-parallel-ready-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-scheduler-parallel-ready-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['parallel-ready-gate'],
+          tasks: [
+            { task_id: 'prepare', capabilities: ['ci.prepare'] },
+            { task_id: 'lint', previous_tasks: ['prepare'], capabilities: ['ci.lint'] },
+            { task_id: 'unit', previous_tasks: ['prepare'], capabilities: ['ci.unit'] },
+            { task_id: 'package', previous_tasks: ['lint', 'unit'], capabilities: ['ci.package'] }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'parallel-ready-gate',
+          required_evidence: [
+            { kind: 'adapter_result', subject: 'ci.prepare' },
+            { kind: 'adapter_result', subject: 'ci.lint' },
+            { kind: 'adapter_result', subject: 'ci.unit' },
+            { kind: 'adapter_result', subject: 'ci.package' }
+          ]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.prepare', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.lint', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.unit', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.package', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.prepare', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.lint', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.unit', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.package', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'task scheduler parallel ready validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-task-scheduler-parallel-ready',
+    request: 'task scheduler parallel ready validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task scheduler parallel ready validation',
+      inputs: {
+        'ci.prepare': { check: 'prepare', command: process.execPath, args: ['-e', 'console.log("prepare")'] },
+        'ci.lint': { check: 'lint', command: process.execPath, args: ['-e', 'console.log("lint")'] },
+        'ci.unit': { check: 'unit', command: process.execPath, args: ['-e', 'console.log("unit")'] },
+        'ci.package': { check: 'package', command: process.execPath, args: ['-e', 'console.log("package")'] }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  await enqueueTaskExecution({
+    root,
+    runId: 'run-task-scheduler-parallel-ready',
+    taskId: 'prepare',
+    actor: 'task-scheduler-test'
+  });
+
+  const tick = await runTaskScheduler({
+    root,
+    actor: 'task-scheduler-test',
+    maxRuns: 1,
+    maxJobsPerRun: 4
+  });
+  const nextAction = JSON.parse(await readFile(
+    join(root, '.harness', 'runs', 'run-task-scheduler-parallel-ready', 'next-action.json'),
+    'utf8'
+  ));
+  const queueFiles = await readdir(
+    join(root, '.harness', 'runs', 'run-task-scheduler-parallel-ready', 'executions', 'tasks', 'queue')
+  );
+
+  assert.equal(tick.processed_job_count, 4);
+  assert.equal(tick.auto_enqueued_job_count, 3);
+  assert.deepEqual(tick.results[0].auto_enqueues.map((item) => item.enqueued_count), [2, 1]);
+  assert.deepEqual(
+    tick.results[0].auto_enqueues[0].enqueued_jobs.map((job) => job.task_id).sort(),
+    ['lint', 'unit']
+  );
+  assert.equal(tick.results[0].auto_enqueues[1].task_id, 'package');
+  assert.equal(tick.results[0].worker.processed_count, 4);
+  assert.equal(nextAction.next_action.type, 'complete');
+  assert.equal(queueFiles.length, 4);
+  assert.equal((await statusRun({ root, runId: 'run-task-scheduler-parallel-ready' })).status, 'completed');
+});
+
 test('runTaskSchedulerDaemon owns a deployment lock and records bounded ticks', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-daemon-'));
   const compiled = await compilePackage({

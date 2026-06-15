@@ -1,5 +1,32 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scheduler Parallel Ready Budget
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Scheduler 从单个 `next_action.task_id` 推进为支持同一 DAG 层多个 ready task 的预算化续队。对于 `prepare -> lint/unit -> package` 这类分叉 DAG，Runtime 现在可以在一个 scheduler tick 内按 `maxJobsPerRun` 预算续队并消费多个 ready task。
+
+已完成：
+
+- `next_action.task_id` 保持兼容。
+- `next_action.task_ids` 新增为 ready task 列表。
+- `enqueueNextTaskFromProjection()` 支持批量读取 `task_ids` 并续队。
+- 自动续队结果新增 `requested_task_ids`、`enqueued_jobs`、`duplicate_jobs`、`skipped_task_ids_by_budget`。
+- 新增分叉 DAG 回归测试，验证 `prepare -> lint/unit -> package` 可在 `maxJobsPerRun = 4` 的单 tick 内完成。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-task-scheduler-parallel-ready-budget.md
+```
+
+下一步优先级：
+
+1. Task graph / DAG readiness 的 Workbench 可视化下钻。
+2. Task Runtime UI 展示 constraint / acceptance 失败细节。
+3. 更细粒度的 per-stage / per-capability 并发预算。
+
 ## 最新增量：Workbench Task Runtime Detail
 
 更新时间：2026-06-15
