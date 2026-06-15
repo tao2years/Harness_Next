@@ -1403,6 +1403,7 @@ tests|command_result|npm test</textarea></label>
           <label>退出码<input name="exit_code" value="0" inputmode="numeric" required></label>
           <label class="full">Stdout<input name="stdout" value="" autocomplete="off"></label>
           <label class="full">Stderr<input name="stderr" value="" autocomplete="off"></label>
+          <label class="full checkbox-row"><input name="validate_after_submit" type="checkbox"> 提交后校验</label>
           <button class="primary-button" type="submit">提交</button>
           <p id="evidence-status" class="muted full" role="status"></p>
         </form>
@@ -1413,6 +1414,7 @@ tests|command_result|npm test</textarea></label>
           <label>Run ID<input name="run_id" value="latest" autocomplete="off" required></label>
           <label>主题<input name="subject" value="design.md" autocomplete="off" required></label>
           <label class="full">产物路径<input name="artifact_path" value="design.md" autocomplete="off" required></label>
+          <label class="full checkbox-row"><input name="validate_after_submit" type="checkbox"> 提交后校验</label>
           <button class="primary-button" type="submit">提交文件</button>
           <p id="file-evidence-status" class="muted full" role="status"></p>
         </form>
@@ -1484,6 +1486,7 @@ tests|command_result|npm test</textarea></label>
           <label class="full checkbox-row"><input name="execute_adapter" type="checkbox"> 执行 Adapter</label>
           <label class="full">Input JSON<textarea name="input_json" rows="3" spellcheck="false">{}</textarea></label>
           <label class="full">Output JSON<textarea name="output_json" rows="3" spellcheck="false">{}</textarea></label>
+          <label class="full checkbox-row"><input name="validate_after_submit" type="checkbox"> 提交后校验</label>
           <button class="primary-button" type="submit">调用 Adapter</button>
           <p id="adapter-invoke-status" class="muted full" role="status"></p>
         </form>
@@ -5023,6 +5026,9 @@ document.getElementById('evidence-form').addEventListener('submit', async (event
     return;
   }
   status.textContent = '已提交 ' + result.record.evidence_id;
+  if (data.get('validate_after_submit') === 'on') {
+    await validateAfterSubmit(payload.run_id, status);
+  }
   await load();
 });
 document.getElementById('file-evidence-form').addEventListener('submit', async (event) => {
@@ -5046,6 +5052,9 @@ document.getElementById('file-evidence-form').addEventListener('submit', async (
     return;
   }
   status.textContent = '已提交 ' + result.record.evidence_id;
+  if (data.get('validate_after_submit') === 'on') {
+    await validateAfterSubmit(payload.run_id, status);
+  }
   await load();
 });
 document.getElementById('adapter-invoke-form').addEventListener('submit', async (event) => {
@@ -5085,8 +5094,26 @@ document.getElementById('adapter-invoke-form').addEventListener('submit', async 
     return;
   }
   status.textContent = '已记录 ' + result.record.evidence_id;
+  if (data.get('validate_after_submit') === 'on') {
+    await validateAfterSubmit(payload.run_id, status);
+  }
   await load();
 });
+
+async function validateAfterSubmit(runId, status) {
+  status.textContent += ' · 校验中';
+  const response = await fetch('/api/runs/validate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ run_id: runId })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    status.textContent += ' · 校验失败：' + (result.error || 'unknown');
+    return;
+  }
+  status.textContent += ' · 校验 ' + (result.status || 'ok');
+}
 document.getElementById('context-action-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = document.getElementById('context-action-status');
