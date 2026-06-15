@@ -1,5 +1,42 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端 InstanceConfig 草稿进入 Instance Wizard
+
+更新时间：2026-06-15
+
+配置中心保存的 `InstanceConfig` 草稿已经可以进入实例化链路：
+
+```text
+docs/trace/2026-06-15-cloud-instance-config-to-instance.md
+```
+
+已接入：
+
+- `POST /api/instances/wizard`
+- `POST /api/packages/install`
+
+调用方式：
+
+```json
+{
+  "instance_config_source": "cloud_config"
+}
+```
+
+注意字段映射：
+
+- 云端契约字段：`repo_set[].path`
+- Runtime 内部字段：`repo_set[].root`
+
+当前最高优先级：
+
+1. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新记忆：云端 HarnessSpec 草稿进入 Runtime 主链路
 
 更新时间：2026-06-15
@@ -26,7 +63,7 @@ docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md
 
 当前最高优先级：
 
-1. 用配置中心 InstanceConfig 驱动 Instance Wizard。
+1. 配置中心 InstanceConfig 已在后续增量接入 Instance Wizard。
 2. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。

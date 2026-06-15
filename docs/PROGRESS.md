@@ -1,5 +1,43 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：云端 InstanceConfig 草稿进入 Instance Wizard
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Workbench 配置中心保存的 `InstanceConfig` 草稿接入实例化链路，云端实例边界现在可以直接生成 InstanceLock。
+
+已完成：
+
+- `POST /api/instances/wizard` 支持 `instance_config_source: "cloud_config"`。
+- `POST /api/packages/install` 支持 `instance_config_source: "cloud_config"`。
+- API 边界将云端 `repo_set[].path` 映射为 Runtime 内部 `repo_set[].root`。
+- “Instance Wizard”表单新增“使用 InstanceConfig 草稿生成”。
+- 新增 Workbench 测试覆盖 cloud `InstanceConfig` 生成 InstanceLock。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-instance-config-to-instance.md
+```
+
+已通过验证：
+
+```text
+node --check src/workbench/server.mjs
+node --check test/workbench.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "cloud InstanceConfig|app shell"
+```
+
+下一步优先级：
+
+1. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+2. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+3. 将 schema validation finding 纳入发布前治理审查。
+4. Stage executor resume / recover。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：云端 HarnessSpec 草稿进入 Runtime 主链路
 
 更新时间：2026-06-15
@@ -37,7 +75,7 @@ node --test test/workbench.test.mjs --test-name-pattern "cloud HarnessSpec|cloud
 
 下一步优先级：
 
-1. 用配置中心 InstanceConfig 驱动 Instance Wizard。
+1. 配置中心 InstanceConfig 已在后续增量接入 Instance Wizard。
 2. 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 3. 将 schema validation finding 纳入发布前治理审查。
 4. Stage executor resume / recover。

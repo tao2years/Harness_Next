@@ -6,6 +6,8 @@
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
 2. `docs/design/cloud-config-contract.md`
    云端用户配置契约，定义 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest 与锁定产物边界。
+2. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`
+   云端 InstanceConfig 草稿进入 Instance Wizard、生成 InstanceLock 和字段映射的实现记录。
 2. `docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md`
    云端 HarnessSpec 草稿直接进入 Package 发布与 Lifecycle 启动主链路的实现和验证记录。
 2. `docs/trace/2026-06-15-workbench-cloud-config-center.md`

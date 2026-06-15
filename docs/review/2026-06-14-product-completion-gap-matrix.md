@@ -1,5 +1,25 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
+
+更新时间：2026-06-15
+
+本轮关闭配置中心 `InstanceConfig` 不能生成 InstanceLock 的问题：保存的 cloud `InstanceConfig` 草稿现在可以进入 Instance Wizard，也可以作为 Package install 的实例化边界。
+
+已完成：
+
+- `POST /api/instances/wizard` 支持 `instance_config_source: "cloud_config"`。
+- `POST /api/packages/install` 支持 `instance_config_source: "cloud_config"`。
+- API 边界将 `repo_set[].path` 映射为 Runtime 内部 `repo_set[].root`。
+- Workbench Instance Wizard 表单可使用 InstanceConfig 草稿。
+- Workbench 测试覆盖 cloud `InstanceConfig` 生成 InstanceLock。
+
+剩余缺口更新：
+
+- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+- 发布前治理审查仍需纳入 schema validation finding。
+
 ## 最新更新：云端 HarnessSpec 草稿进入 Runtime 主链路
 
 更新时间：2026-06-15
@@ -19,7 +39,7 @@
 
 剩余缺口更新：
 
-- 用配置中心 InstanceConfig 驱动 Instance Wizard。
+- 配置中心 InstanceConfig 已在后续增量接入 Instance Wizard。
 - 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 - 发布前治理审查仍需纳入 schema validation finding。
 

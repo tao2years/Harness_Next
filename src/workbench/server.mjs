@@ -349,7 +349,7 @@ export function createWorkbenchServer({ root }) {
           scope: body.scope ?? null,
           runtimeSchemaVersion: body.runtime_schema_version ?? 1,
           request: body.request ?? 'Workbench package install',
-          instanceConfig: parseInstanceWizardConfig(body)
+          instanceConfig: await resolveInstanceConfigInput({ root, body })
         });
         sendJson(response, 201, install);
         return;
@@ -368,7 +368,7 @@ export function createWorkbenchServer({ root }) {
           environment: body.environment ?? 'local',
           actor: body.actor ?? 'workbench',
           approver: body.approver ?? 'human',
-          instanceConfig: parseInstanceWizardConfig(body)
+          instanceConfig: await resolveInstanceConfigInput({ root, body })
         }));
         return;
       }
@@ -1177,7 +1177,8 @@ tests|command_result|npm test</textarea></label>
           <label>Secret Required<input name="secret_required" value="false" autocomplete="off"></label>
           <label>Delivery Mode<input name="delivery_mode" value="manual" autocomplete="off"></label>
           <label>Auto Advance<input name="auto_advance" value="false" autocomplete="off"></label>
-          <button class="primary-button" type="submit">生成 Instance</button>
+          <button class="primary-button" name="action" value="instance-form" type="submit">生成 Instance</button>
+          <button class="secondary-button" name="action" value="instance-cloud-config" type="submit">使用 InstanceConfig 草稿生成</button>
           <p id="instance-wizard-status" class="muted full" role="status"></p>
         </form>
       </div>
@@ -4117,6 +4118,7 @@ document.getElementById('instance-wizard-form').addEventListener('submit', async
   event.preventDefault();
   const status = document.getElementById('instance-wizard-status');
   const data = new FormData(event.currentTarget);
+  const useCloudConfig = event.submitter?.value === 'instance-cloud-config';
   const payload = {
     change_id: data.get('change_id') || undefined,
     package_lock_path: data.get('package_lock_path') || undefined,
@@ -4124,7 +4126,8 @@ document.getElementById('instance-wizard-form').addEventListener('submit', async
     environment: data.get('environment') || 'local',
     actor: data.get('actor') || 'workbench',
     approver: data.get('approver') || 'human',
-    instance_config: {
+    instance_config_source: useCloudConfig ? 'cloud_config' : undefined,
+    instance_config: useCloudConfig ? undefined : {
       repo_set: parseRepoSetRows(data.get('repo_set')),
       target_paths: parseCsv(data.get('target_paths')),
       permissions: parsePermissionRows(data.get('permissions')),
@@ -4140,7 +4143,7 @@ document.getElementById('instance-wizard-form').addEventListener('submit', async
       }
     }
   };
-  status.textContent = '生成 Instance 中';
+  status.textContent = useCloudConfig ? '使用 InstanceConfig 草稿生成 Instance' : '生成 Instance 中';
   const response = await fetch('/api/instances/wizard', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -4714,6 +4717,23 @@ async function resolveHarnessSpecInput({ root, body }) {
     return (await loadCloudConfig({ root, configType: 'harness_spec' })).config;
   }
   return parseOptionalJsonField(body.spec, body.spec_json, null) ?? parsePackageSpec(body);
+}
+
+async function resolveInstanceConfigInput({ root, body }) {
+  if (body.instance_config_source === 'cloud_config' || body.use_cloud_instance_config === true) {
+    return adaptCloudInstanceConfig((await loadCloudConfig({ root, configType: 'instance_config' })).config);
+  }
+  return parseInstanceWizardConfig(body);
+}
+
+function adaptCloudInstanceConfig(config) {
+  return {
+    ...config,
+    repo_set: (config.repo_set ?? []).map((repo) => ({
+      ...repo,
+      root: repo.root ?? repo.path ?? '.'
+    }))
+  };
 }
 
 function parsePackageSpec(body) {

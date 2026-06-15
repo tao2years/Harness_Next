@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：云端 InstanceConfig 草稿进入 Instance Wizard
+
+配置中心保存的 `InstanceConfig` 草稿已经可以进入实例化链路：
+
+```text
+docs/trace/2026-06-15-cloud-instance-config-to-instance.md
+```
+
+已完成：
+
+- `POST /api/instances/wizard` 支持 `instance_config_source: "cloud_config"`。
+- `POST /api/packages/install` 支持 `instance_config_source: "cloud_config"`。
+- API 边界将 `repo_set[].path` 映射为 Runtime 内部 `repo_set[].root`。
+- Workbench Instance Wizard 可使用 InstanceConfig 草稿生成 Instance。
+- 测试覆盖 cloud `InstanceConfig` 到 InstanceLock。
+
+因此，云端配置缺口已从“HarnessSpec 可进入主链路但 InstanceConfig 仍未实例化”缩小为：
+
+- 用配置中心 RunRequest 驱动 lifecycle / run 启动。
+- 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
+- 将 schema validation finding 纳入发布前治理审查。
+
 ## 最新审计增量：云端 HarnessSpec 草稿进入 Runtime 主链路
 
 配置中心保存的 `HarnessSpec` 草稿已经可以进入 Package 发布与 Lifecycle 启动：
@@ -21,7 +43,7 @@ docs/trace/2026-06-15-cloud-harness-spec-to-runtime.md
 
 因此，云端配置缺口已从“配置可编辑但未进入 Runtime 主链路”缩小为：
 
-- 用配置中心 InstanceConfig 驱动 Instance Wizard。
+- 配置中心 InstanceConfig 已在后续增量接入 Instance Wizard。
 - 用配置中心 RunRequest 驱动 lifecycle / run 启动。
 - 将 schema validation finding 纳入发布前治理审查。
 

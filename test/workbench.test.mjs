@@ -194,6 +194,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /id="cloud-configs"/);
     assert.match(app, /使用 HarnessSpec 草稿发布/);
     assert.match(app, /使用 HarnessSpec 草稿启动/);
+    assert.match(app, /使用 InstanceConfig 草稿生成/);
     assert.match(app, /id="template-create-form"/);
     assert.match(app, /id="template-instantiate-form"/);
     assert.match(app, /id="template-publish-form"/);
@@ -2236,6 +2237,97 @@ test('workbench server publishes a package from the saved cloud HarnessSpec draf
     assert.equal(published.package_id, 'cloud-config-publish');
     assert.equal(snapshot.packages[0].package_id, 'cloud-config-publish');
     assert.equal(snapshot.cloud_configs.event_log.event_count, 1);
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench instance wizard can use the saved cloud InstanceConfig draft', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-instance-'));
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const publishResponse = await fetch(`http://127.0.0.1:${port}/api/packages/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'latest',
+        spec: {
+          package_id: 'cloud-instance-flow',
+          version: '1.0.0',
+          entry_stage: 'implementation',
+          stages: [
+            {
+              stage_id: 'implementation',
+              title: 'Implementation',
+              gates: ['tests'],
+              capabilities: ['codeagentcli.execute']
+            }
+          ],
+          gates: [
+            { gate_id: 'tests', required_evidence: [{ kind: 'command_result', subject: 'npm test' }] }
+          ],
+          capability_bindings: [
+            {
+              capability_id: 'codeagentcli.execute',
+              adapter_id: 'codeagentcli',
+              operation: 'execute',
+              enforceability: 'observed'
+            }
+          ],
+          policy: {
+            rules: [
+              {
+                capability: 'codeagentcli.execute',
+                resource_scope: 'repo',
+                effect: 'allow_observed',
+                enforceability: 'observed'
+              }
+            ]
+          }
+        }
+      })
+    });
+    const published = await publishResponse.json();
+    const center = await (await fetch(`http://127.0.0.1:${port}/api/cloud-config`)).json();
+    const baseInstance = center.entries.find((entry) => entry.config_type === 'instance_config').config;
+    const saveResponse = await fetch(`http://127.0.0.1:${port}/api/cloud-config/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        config_type: 'instance_config',
+        actor: 'workbench-test',
+        config: {
+          ...baseInstance,
+          repo_set: [{ repo_id: 'primary', path: '.' }],
+          target_paths: ['src'],
+          delivery_settings: { mode: 'supervised', auto_advance: true }
+        }
+      })
+    });
+    const wizardResponse = await fetch(`http://127.0.0.1:${port}/api/instances/wizard`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        package_lock_path: published.package_lock_path,
+        request: '使用云端 InstanceConfig 草稿实例化',
+        instance_config_source: 'cloud_config'
+      })
+    });
+    const saved = await saveResponse.json();
+    const wizard = await wizardResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(publishResponse.status, 201);
+    assert.equal(saveResponse.status, 201);
+    assert.equal(saved.status, 'saved');
+    assert.equal(wizardResponse.status, 201);
+    assert.equal(wizard.status, 'instance_wizard_completed');
+    assert.equal(snapshot.instances[0].instance_id, wizard.instanceId);
+    assert.deepEqual(snapshot.instances[0].target_paths, ['src']);
+    assert.equal(snapshot.instances[0].delivery_settings.mode, 'supervised');
+    assert.equal(snapshot.instances[0].delivery_settings.auto_advance, true);
   } finally {
     await close(server);
   }
