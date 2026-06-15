@@ -2050,6 +2050,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const taskGraph = await summarizeTaskGraph(packageLock, runDir, state?.current_stage ?? null, taskRuntime);
     const approvals = await readRunApprovals(runDir, state, autoDriver);
     const validation = await readRunValidationReport(runDir);
+    const cloudSync = await readRunCloudSync(runDir);
     runs.push({
       run_id: runId,
       request: run?.request ?? null,
@@ -2074,6 +2075,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       task_runtime: taskRuntime,
       task_graph: taskGraph,
       validation,
+      cloud_sync: cloudSync,
       approvals,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
@@ -2101,6 +2103,22 @@ async function readRunValidationReport(runDir) {
     missing_required_evidence: failures.filter((failure) =>
       failure.reason === 'missing_required_evidence' && failure.required
     )
+  };
+}
+
+async function readRunCloudSync(runDir) {
+  const receipts = await readJsonFiles(join(runDir, 'cloud-sync'));
+  const records = receipts.map((receipt) => ({
+    synced_at: receipt.synced_at ?? null,
+    status: receipt.receipt?.status ?? null,
+    endpoint: receipt.receipt?.endpoint ?? null,
+    response_status: receipt.receipt?.response_status ?? null,
+    kind: receipt.kind ?? null
+  }));
+  return {
+    count: records.length,
+    latest: records.at(-1) ?? null,
+    records
   };
 }
 

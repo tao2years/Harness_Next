@@ -3509,10 +3509,13 @@ function renderRuns(runs, scheduler, taskScheduler) {
     const taskRuntime = run.task_runtime
       ? ' · Task Queue ' + escapeHtml(run.task_runtime.pending_count ?? 0) + '/' + escapeHtml(run.task_runtime.queue_count ?? 0) + ' · Task Lease ' + escapeHtml(run.task_runtime.active_lease_count ?? 0) + '/' + escapeHtml(run.task_runtime.lease_count ?? 0) + ' · conflicts ' + escapeHtml(run.task_runtime.lease_conflict_count ?? 0) + ' · expired ' + escapeHtml(run.task_runtime.expired_lease_count ?? 0) + ' · skipped ' + escapeHtml(run.task_runtime.duplicate_skip_count ?? 0)
       : '';
+    const cloudSync = run.cloud_sync?.latest
+      ? ' · Cloud Sync ' + escapeHtml(run.cloud_sync.latest.status ?? 'unknown') + '/' + escapeHtml(run.cloud_sync.latest.response_status ?? 'local')
+      : '';
     const blockedReason = run.blocked_reason ? '<span class="muted">阻塞：' + escapeHtml(run.blocked_reason) + '</span>' : '';
     const actionStrip = '<span class="run-actions-inline"><button class="secondary-button compact-button" type="button" data-run-action="validate" data-run-id="' + escapeHtml(run.run_id) + '">校验</button><button class="secondary-button compact-button" type="button" data-run-action="recover" data-run-id="' + escapeHtml(run.run_id) + '">恢复计划</button><button class="secondary-button compact-button" type="button" data-run-action="recover-execute" data-run-id="' + escapeHtml(run.run_id) + '">执行恢复</button></span>';
     const missingEvidence = renderRunMissingEvidence(run);
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span>' + blockedReason + actionStrip + missingEvidence + '</div>';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + taskRuntime + cloudSync + schedulerLine + daemonLine + taskSchedulerLine + taskDaemonLine + '</span>' + blockedReason + actionStrip + missingEvidence + '</div>';
   }).join('');
 }
 
