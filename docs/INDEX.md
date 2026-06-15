@@ -38,6 +38,8 @@
    Stage Executor Resume、stage execution 最新指针、blocked validation 恢复、CLI / Workbench resume 入口和验证记录。
 2. `docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md`
    Hook Gateway Approval Wait / Resume、Runtime 内部 require_approval 信号、adapter approval request 和 stage resume 闭环。
+2. `docs/trace/2026-06-15-auto-driver-lease-resume.md`
+   Auto Driver Lease / Resume、自动驱动租约、暂停、恢复、CLI / Workbench 入口和 snapshot 可观察性。
 2. `docs/review/2026-06-15-full-requirements-current-audit.md`
    完整需求当前审计、已完成能力、剩余核心缺口和最高优先级。
 2. `docs/trace/2026-06-15-lifecycle-detail.md`

@@ -88,7 +88,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
-- Auto Driver 长任务后台队列、租约和暂停恢复。
+- Auto Driver 后台队列 worker、lease 续约和抢占保护。
 
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -1422,6 +1422,28 @@ docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
 - Host hook deny 行为保持原状。
 
 剩余缺口更新：
-- Auto Driver approval wait 后的 lease 与自动 resume 仍需深化。
+- Auto Driver approval wait 后的 lease 与自动 resume 已在后续增量落地。
 - Lifecycle phase 级 approval wait / resume 汇总仍需深化。
+- Workbench approval signal 与审批表单自动联动仍需深化。
+
+# 最新更新：Auto Driver Lease / Resume
+
+本轮关闭 Auto Driver 只能同步推进、缺少暂停恢复事实的缺口：自动驱动现在具备 lease、pause 和 resume 记录，遇到审批等待时可以暂停，审批后可以恢复并释放 lease。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-lease-resume.md
+```
+
+已关闭：
+- Auto Driver lease 文件与 latest pointer。
+- `run.auto_driver.lease_acquired` / `paused` / `resumed` / `lease_released` 事件。
+- Runtime `resumeRunAutoDriver()`。
+- CLI `run auto-driver` / `run resume-auto-driver`。
+- Workbench `POST /api/runs/resume-auto-driver` 和 `Resume Auto Driver`。
+- Workbench snapshot 中的 `auto_driver.latest_lease`。
+
+剩余缺口更新：
+- 后台队列 worker、外部进程级 lease 续约和抢占保护仍需深化。
+- Lifecycle phase 级 Auto Driver pause / resume 汇总仍需深化。
 - Workbench approval signal 与审批表单自动联动仍需深化。

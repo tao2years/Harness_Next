@@ -4452,7 +4452,8 @@ export async function executeRunAutoDriver({
   root,
   runId = 'latest',
   actor = 'runtime',
-  maxStages = null
+  maxStages = null,
+  leaseTtlMs = 300000
 }) {
   const resolvedRunId = await resolveRunId(root, runId);
   const runDir = runPath(root, resolvedRunId);
@@ -4484,6 +4485,19 @@ export async function executeRunAutoDriver({
     };
   }
 
+  const lease = await writeAutoDriverLease({
+    runDir,
+    lease: createAutoDriverLease({
+      driverId,
+      runId: resolvedRunId,
+      actor,
+      stageLimit,
+      runRequestHash: runRequestFacts?.run_request_hash ?? null,
+      leaseTtlMs,
+      acquiredAt: startedAt
+    })
+  });
+
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'run.auto_driver.started',
@@ -4492,33 +4506,228 @@ export async function executeRunAutoDriver({
       status: 'running',
       driver_id: driverId,
       run_request_hash: runRequestFacts?.run_request_hash ?? null,
+      stage_limit: stageLimit,
+      lease_id: lease.lease_id,
+      lease_expires_at: lease.expires_at
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.lease_acquired',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'active',
+      driver_id: driverId,
+      lease_id: lease.lease_id,
+      lease_expires_at: lease.expires_at,
       stage_limit: stageLimit
     }
   });
 
+  const { executions, finalState } = await driveRunStages({
+    root,
+    runId: resolvedRunId,
+    actor,
+    stageLimit
+  });
+
+  const completedAt = new Date().toISOString();
+  const pause = pauseReasonForAutoDriver({ state: finalState, executions, stageLimit });
+  const driverStatus = pause ? 'paused' : finalState.status;
+  const record = {
+    schema_version: 1,
+    driver_id: driverId,
+    run_id: resolvedRunId,
+    status: driverStatus,
+    current_stage: finalState.current_stage ?? null,
+    run_request_hash: runRequestFacts?.run_request_hash ?? null,
+    execution_mode: executionMode,
+    auto_advance: autoAdvance,
+    lease_id: lease.lease_id,
+    stage_limit: stageLimit,
+    started_at: startedAt,
+    completed_at: completedAt,
+    pause,
+    executions
+  };
+  const recordPath = join(runDir, 'executions', 'auto', `${driverId}.json`);
+  await writeJsonFile(recordPath, record);
+  if (pause) {
+    await pauseAutoDriverLease({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      actor,
+      lease,
+      record,
+      recordPath,
+      pause
+    });
+  } else {
+    await releaseAutoDriverLease({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      actor,
+      lease,
+      record,
+      recordPath
+    });
+  }
+  await writeState(runDir);
+  return { ...record, record_path: recordPath };
+}
+
+export async function resumeRunAutoDriver({
+  root,
+  runId = 'latest',
+  actor = 'runtime',
+  maxStages = null,
+  leaseTtlMs = 300000
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const runRequestFacts = await readJsonFile(join(runDir, 'run.request.json'), null);
+  const executionMode = runRequestFacts?.execution?.mode ?? 'manual';
+  const autoAdvance = runRequestFacts?.execution?.auto_advance === true;
+  if (executionMode !== 'automatic' || !autoAdvance) {
+    return {
+      schema_version: 1,
+      run_id: resolvedRunId,
+      status: 'skipped',
+      reason: 'run_request_not_automatic',
+      execution_mode: executionMode,
+      auto_advance: autoAdvance,
+      executions: []
+    };
+  }
+  const previousLease = await readLatestAutoDriverLease(runDir);
+  if (!previousLease || previousLease.status !== 'paused') {
+    throw new Error('Auto Driver does not have a paused lease to resume');
+  }
+  const resumedAt = new Date().toISOString();
+  const stageLimit = Number.isInteger(maxStages) && maxStages > 0
+    ? maxStages
+    : Math.max(1, previousLease.remaining_stage_limit ?? (packageLock.runtime_plan?.stages ?? []).length + 1);
+  const lease = await writeAutoDriverLease({
+    runDir,
+    lease: {
+      ...previousLease,
+      status: 'active',
+      resumed_by: actor,
+      resumed_at: resumedAt,
+      updated_at: resumedAt,
+      expires_at: new Date(Date.now() + leaseTtlMs).toISOString(),
+      stage_limit: stageLimit
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'run.auto_driver.resumed',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'active',
+      driver_id: lease.driver_id,
+      lease_id: lease.lease_id,
+      resumed_from_status: previousLease.pause?.reason ?? previousLease.status,
+      current_stage: previousLease.pause?.current_stage ?? null,
+      stage_limit: stageLimit
+    }
+  });
+
+  const { executions, finalState } = await driveRunStages({
+    root,
+    runId: resolvedRunId,
+    actor,
+    stageLimit,
+    resumeFirst: true
+  });
+  const completedAt = new Date().toISOString();
+  const pause = pauseReasonForAutoDriver({ state: finalState, executions, stageLimit });
+  const driverStatus = pause ? 'paused' : finalState.status;
+  const record = {
+    schema_version: 1,
+    driver_id: lease.driver_id,
+    run_id: resolvedRunId,
+    status: driverStatus,
+    current_stage: finalState.current_stage ?? null,
+    run_request_hash: runRequestFacts?.run_request_hash ?? null,
+    execution_mode: executionMode,
+    auto_advance: autoAdvance,
+    lease_id: lease.lease_id,
+    stage_limit: stageLimit,
+    resumed_from_driver_id: previousLease.driver_id,
+    started_at: resumedAt,
+    completed_at: completedAt,
+    pause,
+    executions
+  };
+  const recordPath = join(runDir, 'executions', 'auto', `${lease.driver_id}-resume-${sha256Hex({
+    run_id: resolvedRunId,
+    resumed_at: resumedAt
+  }).slice(0, 12)}.json`);
+  await writeJsonFile(recordPath, record);
+  if (pause) {
+    await pauseAutoDriverLease({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      actor,
+      lease,
+      record,
+      recordPath,
+      pause
+    });
+  } else {
+    await releaseAutoDriverLease({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      actor,
+      lease,
+      record,
+      recordPath
+    });
+  }
+  await writeState(runDir);
+  return { ...record, record_path: recordPath };
+}
+
+async function driveRunStages({
+  root,
+  runId,
+  actor,
+  stageLimit,
+  resumeFirst = false
+}) {
   const executions = [];
-  let finalState = await statusRun({ root, runId: resolvedRunId });
-  for (let attempt = 0; attempt < stageLimit; attempt += 1) {
+  let finalState = await statusRun({ root, runId });
+  if (resumeFirst && finalState.current_stage && finalState.status !== 'completed' && executions.length < stageLimit) {
+    const stageBefore = finalState.current_stage;
+    const execution = await resumeCurrentStageExecution({
+      root,
+      runId,
+      actor,
+      autoAdvance: null
+    });
+    finalState = await statusRun({ root, runId });
+    executions.push(summarizeAutoDriverStageExecution(execution, stageBefore, finalState, { resumed: true }));
+  }
+  while (executions.length < stageLimit) {
     if (!finalState.current_stage || ['completed', 'blocked', 'approval_required'].includes(finalState.status)) {
       break;
     }
     const stageBefore = finalState.current_stage;
     const execution = await executeCurrentStage({
       root,
-      runId: resolvedRunId,
+      runId,
       actor,
       autoAdvance: null
     });
-    finalState = await statusRun({ root, runId: resolvedRunId });
-    executions.push({
-      execution_id: execution.execution_id,
-      stage_id: execution.stage_id,
-      status: execution.status,
-      validation_status: execution.validation?.status ?? null,
-      advance_status: execution.advance?.status ?? null,
-      from_stage: stageBefore,
-      to_stage: finalState.current_stage ?? null
-    });
+    finalState = await statusRun({ root, runId });
+    executions.push(summarizeAutoDriverStageExecution(execution, stageBefore, finalState));
     if (['completed', 'blocked', 'approval_required', 'validated'].includes(finalState.status)) {
       break;
     }
@@ -4526,38 +4735,180 @@ export async function executeRunAutoDriver({
       break;
     }
   }
+  return { executions, finalState };
+}
 
-  const completedAt = new Date().toISOString();
-  const record = {
-    schema_version: 1,
-    driver_id: driverId,
-    run_id: resolvedRunId,
-    status: finalState.status,
-    current_stage: finalState.current_stage ?? null,
-    run_request_hash: runRequestFacts?.run_request_hash ?? null,
-    execution_mode: executionMode,
-    auto_advance: autoAdvance,
-    stage_limit: stageLimit,
-    started_at: startedAt,
-    completed_at: completedAt,
-    executions
+function summarizeAutoDriverStageExecution(execution, stageBefore, finalState, { resumed = false } = {}) {
+  return {
+    execution_id: execution.execution_id,
+    stage_id: execution.stage_id,
+    status: execution.status,
+    validation_status: execution.validation?.status ?? null,
+    advance_status: execution.advance?.status ?? null,
+    from_stage: stageBefore,
+    to_stage: finalState.current_stage ?? null,
+    resumed,
+    approval_id: execution.capabilities?.find((capability) => capability.approval_id)?.approval_id ?? null
   };
-  const recordPath = join(runDir, 'executions', 'auto', `${driverId}.json`);
-  await writeJsonFile(recordPath, record);
+}
+
+function createAutoDriverLease({
+  driverId,
+  runId,
+  actor,
+  stageLimit,
+  runRequestHash,
+  leaseTtlMs,
+  acquiredAt
+}) {
+  return {
+    schema_version: 1,
+    lease_id: `adl-${sha256Hex({ driver_id: driverId, run_id: runId }).slice(0, 16)}`,
+    driver_id: driverId,
+    run_id: runId,
+    status: 'active',
+    acquired_by: actor,
+    acquired_at: acquiredAt,
+    updated_at: acquiredAt,
+    expires_at: new Date(Date.now() + leaseTtlMs).toISOString(),
+    stage_limit: stageLimit,
+    remaining_stage_limit: stageLimit,
+    run_request_hash: runRequestHash
+  };
+}
+
+async function readLatestAutoDriverLease(runDir) {
+  return readJsonFile(join(runDir, 'executions', 'auto', 'leases', 'latest.json'), null);
+}
+
+async function writeAutoDriverLease({ runDir, lease }) {
+  const leasesDir = join(runDir, 'executions', 'auto', 'leases');
+  await ensureDir(leasesDir);
+  await writeJsonFile(join(leasesDir, `${safeIdSegment(lease.lease_id, 'auto driver lease id')}.json`), lease);
+  await writeJsonFile(join(leasesDir, 'latest.json'), lease);
+  return lease;
+}
+
+async function pauseAutoDriverLease({
+  runDir,
+  eventsPath,
+  runId,
+  actor,
+  lease,
+  record,
+  recordPath,
+  pause
+}) {
+  const pausedAt = new Date().toISOString();
+  await writeAutoDriverLease({
+    runDir,
+    lease: {
+      ...lease,
+      status: 'paused',
+      updated_at: pausedAt,
+      paused_at: pausedAt,
+      pause,
+      remaining_stage_limit: Math.max(1, (lease.stage_limit ?? 1) - (record.executions?.length ?? 0)),
+      latest_record_path: recordPath
+    }
+  });
   await appendEvent(eventsPath, {
-    run_id: resolvedRunId,
+    run_id: runId,
+    type: 'run.auto_driver.paused',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'paused',
+      driver_id: record.driver_id,
+      lease_id: lease.lease_id,
+      reason: pause.reason,
+      current_stage: record.current_stage,
+      stage_execution_id: pause.stage_execution_id ?? null,
+      record_path: recordPath
+    }
+  });
+}
+
+async function releaseAutoDriverLease({
+  runDir,
+  eventsPath,
+  runId,
+  actor,
+  lease,
+  record,
+  recordPath
+}) {
+  const releasedAt = new Date().toISOString();
+  await writeAutoDriverLease({
+    runDir,
+    lease: {
+      ...lease,
+      status: 'released',
+      updated_at: releasedAt,
+      released_at: releasedAt,
+      remaining_stage_limit: 0,
+      latest_record_path: recordPath
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: runId,
+    type: 'run.auto_driver.lease_released',
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'released',
+      driver_id: record.driver_id,
+      lease_id: lease.lease_id,
+      record_path: recordPath
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: runId,
     type: 'run.auto_driver.completed',
     actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
     result: {
       status: record.status,
-      driver_id: driverId,
-      execution_count: executions.length,
+      driver_id: record.driver_id,
+      lease_id: lease.lease_id,
+      execution_count: record.executions.length,
       current_stage: record.current_stage,
       record_path: recordPath
     }
   });
-  await writeState(runDir);
-  return { ...record, record_path: recordPath };
+}
+
+function pauseReasonForAutoDriver({ state, executions, stageLimit }) {
+  const latestExecution = executions.at(-1) ?? null;
+  if (state.status === 'completed') {
+    return null;
+  }
+  if (latestExecution?.status === 'approval_required' || state.blocked_reason === 'approval_required') {
+    return {
+      reason: 'approval_required',
+      current_stage: state.current_stage ?? latestExecution?.stage_id ?? null,
+      stage_execution_id: latestExecution?.execution_id ?? null,
+      stage_execution_status: latestExecution?.status ?? null,
+      approval_id: latestExecution?.approval_id ?? null,
+      blocked_reason: state.blocked_reason ?? null
+    };
+  }
+  if (latestExecution?.status === 'blocked' || state.status === 'blocked') {
+    return {
+      reason: state.blocked_reason ?? 'stage_blocked',
+      current_stage: state.current_stage ?? latestExecution?.stage_id ?? null,
+      stage_execution_id: latestExecution?.execution_id ?? null,
+      stage_execution_status: latestExecution?.status ?? null,
+      blocked_reason: state.blocked_reason ?? null
+    };
+  }
+  if (executions.length >= stageLimit && state.status !== 'completed') {
+    return {
+      reason: 'stage_limit_reached',
+      current_stage: state.current_stage ?? latestExecution?.stage_id ?? null,
+      stage_execution_id: latestExecution?.execution_id ?? null,
+      stage_execution_status: latestExecution?.status ?? null,
+      blocked_reason: state.blocked_reason ?? null
+    };
+  }
+  return null;
 }
 
 async function recordRuntimeHookGatewayEvent({

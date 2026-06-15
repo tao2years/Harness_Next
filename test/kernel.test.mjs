@@ -26,6 +26,7 @@ import {
   executeCurrentStage,
   resumeCurrentStageExecution,
   executeRunAutoDriver,
+  resumeRunAutoDriver,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
@@ -1748,6 +1749,122 @@ test('executeRunAutoDriver runs automatic RunRequest stages until completion', a
   assert.equal(existsSync(driver.record_path), true);
   assert.equal(state.status, 'completed');
   assert.equal(events.some((event) => event.type === 'run.auto_driver.started'), true);
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.completed'), true);
+});
+
+test('resumeRunAutoDriver resumes a paused approval-required auto driver lease', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-resume-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'auto-driver-resume-flow',
+      version: '1.0.0',
+      entry_stage: 'implementation',
+      stages: [
+        {
+          stage_id: 'implementation',
+          title: 'Implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'require_approval',
+            enforceability: 'enforced',
+            reason: 'auto driver needs approval'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'auto driver resume validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-auto-driver-resume',
+    request: 'auto driver resume validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'auto driver resume validation',
+      spec_ref: { package_id: 'auto-driver-resume-flow', version: '1.0.0' },
+      instance_ref: instance.instanceId,
+      inputs: {
+        'ci.run_check': {
+          check: 'unit',
+          command: process.execPath,
+          args: ['-e', 'console.log("auto-driver-resume-ok")']
+        }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const pausedDriver = await executeRunAutoDriver({ root, runId: 'run-auto-driver-resume' });
+  const pausedLease = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-auto-driver-resume', 'executions', 'auto', 'leases', 'latest.json'), 'utf8')
+  );
+  assert.equal(pausedDriver.status, 'paused');
+  assert.equal(pausedDriver.pause.reason, 'approval_required');
+  assert.equal(pausedDriver.pause.approval_id.startsWith('ap-'), true);
+  assert.equal(pausedLease.status, 'paused');
+  assert.equal(pausedLease.pause.stage_execution_id, pausedDriver.pause.stage_execution_id);
+
+  await recordApprovalDecision({
+    root,
+    runId: 'run-auto-driver-resume',
+    approvalId: pausedDriver.pause.approval_id,
+    decision: 'approve',
+    approver: 'auto-driver-owner',
+    reason: 'auto driver lease approved'
+  });
+  const resumedDriver = await resumeRunAutoDriver({ root, runId: 'run-auto-driver-resume' });
+  const state = await statusRun({ root, runId: 'run-auto-driver-resume' });
+  const releasedLease = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-auto-driver-resume', 'executions', 'auto', 'leases', 'latest.json'), 'utf8')
+  );
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-auto-driver-resume', 'events.jsonl'));
+
+  assert.equal(resumedDriver.status, 'completed');
+  assert.equal(resumedDriver.executions[0].resumed, true);
+  assert.equal(resumedDriver.executions[0].status, 'completed');
+  assert.equal(releasedLease.status, 'released');
+  assert.equal(state.status, 'completed');
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.lease_acquired'), true);
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.paused'), true);
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.resumed'), true);
+  assert.equal(events.some((event) => event.type === 'run.auto_driver.lease_released'), true);
   assert.equal(events.some((event) => event.type === 'run.auto_driver.completed'), true);
 });
 

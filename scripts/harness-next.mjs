@@ -42,6 +42,8 @@ import {
   executeRecovery,
   executeCurrentStage,
   resumeCurrentStageExecution,
+  executeRunAutoDriver,
+  resumeRunAutoDriver,
   distillContext,
   governPromotedContext,
   unloadContext,
@@ -65,7 +67,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -701,6 +703,22 @@ export async function runCli(argv = process.argv.slice(2)) {
       inputs: args.inputJson ? JSON.parse(args.inputJson) : {},
       autoAdvance: args.autoAdvance ?? true,
       actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'auto-driver') {
+    return executeRunAutoDriver({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      actor: args.actor ?? 'cli',
+      maxStages: args.limit ?? null
+    });
+  }
+  if (command === 'resume-auto-driver') {
+    return resumeRunAutoDriver({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      actor: args.actor ?? 'cli',
+      maxStages: args.limit ?? null
     });
   }
   if (command === 'context' && args.subcommand === 'distill') {

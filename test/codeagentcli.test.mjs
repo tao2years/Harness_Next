@@ -171,6 +171,41 @@ test('parseCliArgs dispatches supported harness commands', () => {
     inputJson: '{"default":{"command":"node"}}',
     actor: 'codeagentcli'
   });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'auto-driver',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--limit',
+    '2',
+    '--actor',
+    'codeagentcli'
+  ]), {
+    command: 'auto-driver',
+    subcommand: 'auto-driver',
+    root: 'D:/repo',
+    runId: 'run-1',
+    limit: 2,
+    actor: 'codeagentcli'
+  });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'resume-auto-driver',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--actor',
+    'codeagentcli'
+  ]), {
+    command: 'resume-auto-driver',
+    subcommand: 'resume-auto-driver',
+    root: 'D:/repo',
+    runId: 'run-1',
+    actor: 'codeagentcli'
+  });
   assert.deepEqual(parseCliArgs(['compile', '--root', 'D:/repo']), {
     command: 'compile',
     root: 'D:/repo'

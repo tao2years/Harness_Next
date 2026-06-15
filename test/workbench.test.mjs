@@ -246,7 +246,9 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /Run 操作/);
     assert.match(app, /name="run_id"/);
     assert.match(app, /Resume Stage/);
+    assert.match(app, /Resume Auto Driver/);
     assert.match(appScript, /api\/runs\/resume-stage/);
+    assert.match(appScript, /api\/runs\/resume-auto-driver/);
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
@@ -2756,6 +2758,8 @@ test('workbench run start auto-drives automatic cloud RunRequest stages', async 
     assert.equal(snapshot.runs[0].run_id, 'run-cloud-auto-driver');
     assert.equal(snapshot.runs[0].status, 'completed');
     assert.equal(snapshot.runs[0].run_request.execution.mode, 'automatic');
+    assert.equal(snapshot.runs[0].auto_driver.latest_lease.status, 'released');
+    assert.equal(snapshot.runs[0].auto_driver.records[0].status, 'completed');
   } finally {
     await close(server);
   }

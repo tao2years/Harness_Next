@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Auto Driver Lease / Resume
+
+更新时间：2026-06-15
+
+Auto Driver 已经具备 lease、pause 和 resume 事实链。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-lease-resume.md
+```
+
+当前事实：
+- Auto Driver 启动时创建 `executions/auto/leases/{lease_id}.json`。
+- `executions/auto/leases/latest.json` 指向当前 lease 状态。
+- 遇到 `approval_required` 或 blocked stage 时，driver record 和 lease 会进入 `paused`。
+- 审批通过后，`resumeRunAutoDriver()` 会读取 paused lease，先 resume 当前 stage execution，再继续自动推进。
+- 完成后 lease 变为 `released`。
+- CLI 已有 `run auto-driver` 和 `run resume-auto-driver`。
+- Workbench 已有 `POST /api/runs/resume-auto-driver` 和 `Resume Auto Driver`。
+- Workbench snapshot 暴露 `auto_driver.latest_lease` 和最近 driver records。
+
+当前仍待深化：
+- 需要真正的后台队列 worker。
+- 需要外部进程级 lease 续约和抢占保护。
+- Lifecycle 需要纳入 Auto Driver lease / pause / resume 状态。
+
 ## 最新记忆：Hook Gateway Approval Wait / Resume
 
 更新时间：2026-06-15
@@ -19,7 +45,7 @@ docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
 - CodeAgentCLI host hook deny 行为保持不变。
 
 当前仍待深化：
-- Auto Driver 需要在 approval wait 后具备 lease 与自动 resume 能力。
+- Auto Driver approval wait 后的 lease 与 resume 已在后续增量落地。
 - Lifecycle 需要汇总 phase 级 approval wait / resume 状态。
 - Workbench 可以把 stage execution 中的 approval signal 自动带入 Approval Decision 表单。
 
@@ -227,7 +253,7 @@ Auto Driver：
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 长任务后台队列、租约和暂停恢复。
+4. Auto Driver 后台队列 worker、lease 续约和抢占保护。
 5. Lifecycle resume / recover。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

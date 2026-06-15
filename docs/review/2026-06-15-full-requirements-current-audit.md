@@ -99,7 +99,7 @@ docs/trace/2026-06-15-cloud-run-request-to-run.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 将 schema validation finding 纳入发布前治理审查。
-- Auto Driver 长任务后台队列、租约和暂停恢复。
+- Auto Driver 后台队列 worker、lease 续约和抢占保护。
 
 ## 最新审计增量：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -404,9 +404,9 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Auto Driver 后台队列、租约和暂停恢复：让自动驱动具备长任务控制能力。
+1. Auto Driver 后台队列 worker、lease 续约和抢占保护：让自动驱动具备外部进程级长任务控制能力。
 2. Lifecycle resume / recover：让生命周期启动链路可按 phase 恢复。
-3. Workbench approval signal 联动：把 stage execution 中的 approval signal 自动带入审批操作。
+3. Workbench approval signal 联动：把 stage execution / Auto Driver 中的 approval signal 自动带入审批操作。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。
 # 最新审计增量：ProjectProfile 默认策略集治理审查
@@ -490,6 +490,30 @@ docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
 
 剩余缺口：
 
-- Auto Driver 需要在 approval wait 后具备 lease 与自动 resume 能力。
+- Auto Driver approval wait 后的 lease 与自动 resume 已在后续增量落地。
 - Lifecycle 需要 phase 级 approval wait / resume 汇总。
 - Workbench 需要把 approval signal 与审批表单进一步联动。
+
+# 最新审计增量：Auto Driver Lease / Resume
+
+Auto Driver 已经从同步自动推进循环推进为具备 lease、pause 和 resume 事实的运行时对象：
+
+```text
+docs/trace/2026-06-15-auto-driver-lease-resume.md
+```
+
+已关闭的缺口：
+
+- Auto Driver 启动时创建 lease 文件。
+- Auto Driver 遇到 `approval_required` 或 blocked stage 时写入 paused lease。
+- Runtime 新增 `resumeRunAutoDriver()`。
+- CLI 新增 `run auto-driver` 和 `run resume-auto-driver`。
+- Workbench 新增 `POST /api/runs/resume-auto-driver` 和 `Resume Auto Driver`。
+- Workbench snapshot 暴露 `auto_driver.latest_lease` 和最近 driver records。
+- 审批通过后，Auto Driver 能先 resume 当前 stage execution，再释放 lease 并完成 run。
+
+剩余缺口：
+
+- 后台队列 worker 尚未落地。
+- 外部进程级 lease 续约和抢占保护尚未落地。
+- Lifecycle 仍需纳入 Auto Driver lease / pause / resume 状态。

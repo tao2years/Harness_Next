@@ -47,6 +47,7 @@ import {
   recordFileArtifactEvidence,
   recoverRun,
   resumeCurrentStageExecution,
+  resumeRunAutoDriver,
   reviewEvolutionCandidate,
   reviewEvolutionDraft,
   startLifecycleRun,
@@ -440,6 +441,19 @@ export function createWorkbenchServer({ root }) {
           executionId: body.execution_id ?? 'latest',
           inputs: body.inputs ?? {},
           autoAdvance: Object.hasOwn(body, 'auto_advance') ? body.auto_advance !== false : null,
+          actor: body.actor ?? 'workbench'
+        }));
+        return;
+      }
+      if (url.pathname === '/api/runs/resume-auto-driver') {
+        if (request.method !== 'POST') {
+          sendJson(response, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readRequestJson(request);
+        sendJson(response, 200, await resumeRunAutoDriver({
+          root,
+          runId: body.run_id ?? 'latest',
           actor: body.actor ?? 'workbench'
         }));
         return;
@@ -1224,6 +1238,7 @@ tests|command_result|npm test</textarea></label>
           <label>Auto Advance<input name="stage_auto_advance" value="true" autocomplete="off"></label>
           <button class="secondary-button" name="action" value="execute-stage" type="submit">Execute Stage</button>
           <button class="secondary-button" name="action" value="resume-stage" type="submit">Resume Stage</button>
+          <button class="secondary-button" name="action" value="resume-auto-driver" type="submit">Resume Auto Driver</button>
           <button class="primary-button" name="action" value="validate" type="submit">校验</button>
           <button class="secondary-button" name="action" value="advance" type="submit">推进</button>
           <button class="secondary-button" name="action" value="recover" type="submit">生成恢复计划</button>
@@ -4269,7 +4284,9 @@ document.getElementById('run-actions-form').addEventListener('submit', async (ev
       ? '/api/runs/execute-stage'
       : action === 'resume-stage'
         ? '/api/runs/resume-stage'
-        : '/api/runs/' + action;
+        : action === 'resume-auto-driver'
+          ? '/api/runs/resume-auto-driver'
+          : '/api/runs/' + action;
   const status = document.getElementById('run-action-status');
   const data = new FormData(event.currentTarget);
   let stageInputs = {};

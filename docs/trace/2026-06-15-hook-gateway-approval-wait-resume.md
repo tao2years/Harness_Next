@@ -55,6 +55,6 @@ node --test test\codeagentcli.test.mjs --test-name-pattern "runHookBridge routes
 
 ## 后续
 
-- Auto Driver 需要在遇到 `approval_required` 时记录可恢复 driver lease，并在审批通过后自动 resume。
+- Auto Driver 遇到 `approval_required` 时记录可恢复 driver lease，并在审批通过后 resume 的链路已在 `docs/trace/2026-06-15-auto-driver-lease-resume.md` 落地。
 - Lifecycle 需要在 phase 级别聚合 approval wait / resume 状态。
 - Workbench 可以进一步把 stage execution 的 `approval_required` hook signal 与 Approval Decision 表单自动联动。

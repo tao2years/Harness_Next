@@ -71,6 +71,6 @@ git diff --check
 
 1. 将默认策略集解析来源展示为更细的来源标签，包括 formalized policy 与 package policy snapshot。
 2. Stage executor resume / recover。
-3. Auto Driver 长任务后台队列、租约和暂停恢复。
+3. Auto Driver 后台队列 worker、lease 续约和抢占保护。
 4. Lifecycle resume / recover。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。

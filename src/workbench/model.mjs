@@ -1794,6 +1794,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const instance = await readJsonFile(join(harnessRoot, 'runs', runId, 'instance.lock.json'), null);
     const packageLock = await readJsonFile(join(harnessRoot, 'runs', runId, 'package.lock.json'), null);
     const hookGateway = await readRunHookGateway(join(harnessRoot, 'runs', runId));
+    const autoDriver = await readRunAutoDriver(join(harnessRoot, 'runs', runId));
     runs.push({
       run_id: runId,
       request: run?.request ?? null,
@@ -1814,10 +1815,43 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       permissions: instance?.permissions ?? [],
       adapter_bindings: instance?.adapter_bindings ?? [],
       hook_gateway: hookGateway,
+      auto_driver: autoDriver,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function readRunAutoDriver(runDir) {
+  const autoDir = join(runDir, 'executions', 'auto');
+  const latestLease = await readJsonFile(join(autoDir, 'leases', 'latest.json'), null);
+  const records = (await readJsonFiles(autoDir))
+    .filter((record) => record.driver_id)
+    .slice(-5);
+  return {
+    latest_lease: latestLease
+      ? {
+          lease_id: latestLease.lease_id,
+          driver_id: latestLease.driver_id,
+          status: latestLease.status,
+          pause: latestLease.pause ?? null,
+          expires_at: latestLease.expires_at ?? null,
+          remaining_stage_limit: latestLease.remaining_stage_limit ?? null,
+          latest_record_path: latestLease.latest_record_path ?? null
+        }
+      : null,
+    record_count: records.length,
+    records: records.map((record) => ({
+      driver_id: record.driver_id,
+      lease_id: record.lease_id ?? null,
+      status: record.status,
+      current_stage: record.current_stage ?? null,
+      execution_count: record.executions?.length ?? 0,
+      pause: record.pause ?? null,
+      started_at: record.started_at ?? null,
+      completed_at: record.completed_at ?? null
+    }))
+  };
 }
 
 function summarizeRunRequestFacts(runRequest) {
