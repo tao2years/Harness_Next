@@ -1380,6 +1380,7 @@ tests|command_result|npm test</textarea></label>
           <button class="primary-button" type="submit">同步 Run</button>
           <p id="cloud-sync-status" class="muted full" role="status"></p>
         </form>
+        <div id="cloud-sync-detail" class="stack"></div>
       </div>
       <div class="panel">
         <div class="panel-title"><h2>审批决策</h2></div>
@@ -2613,6 +2614,15 @@ h2 { font-size: 15px; letter-spacing: 0; }
   padding: 4px 8px;
   font-size: 12px;
 }
+.link-button {
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 0;
+}
 .run-actions-inline {
   display: inline-flex;
   flex-wrap: wrap;
@@ -3584,7 +3594,7 @@ function renderRuns(runs, scheduler, taskScheduler) {
       ? ' · Task Queue ' + escapeHtml(run.task_runtime.pending_count ?? 0) + '/' + escapeHtml(run.task_runtime.queue_count ?? 0) + ' · Task Lease ' + escapeHtml(run.task_runtime.active_lease_count ?? 0) + '/' + escapeHtml(run.task_runtime.lease_count ?? 0) + ' · conflicts ' + escapeHtml(run.task_runtime.lease_conflict_count ?? 0) + ' · expired ' + escapeHtml(run.task_runtime.expired_lease_count ?? 0) + ' · skipped ' + escapeHtml(run.task_runtime.duplicate_skip_count ?? 0)
       : '';
     const cloudSync = run.cloud_sync?.latest
-      ? ' · Cloud Sync ' + escapeHtml(run.cloud_sync.latest.status ?? 'unknown') + '/' + escapeHtml(run.cloud_sync.latest.response_status ?? 'local')
+      ? ' · <button class="link-button" type="button" data-cloud-sync-run-id="' + escapeHtml(run.run_id) + '">Cloud Sync ' + escapeHtml(run.cloud_sync.latest.status ?? 'unknown') + '/' + escapeHtml(run.cloud_sync.latest.response_status ?? 'local') + '</button>'
       : '';
     const blockedReason = run.blocked_reason ? '<span class="muted">阻塞：' + escapeHtml(run.blocked_reason) + '</span>' : '';
     const actionStrip = '<span class="run-actions-inline"><button class="secondary-button compact-button" type="button" data-run-action="validate" data-run-id="' + escapeHtml(run.run_id) + '">校验</button><button class="secondary-button compact-button" type="button" data-run-action="recover" data-run-id="' + escapeHtml(run.run_id) + '">恢复计划</button><button class="secondary-button compact-button" type="button" data-run-action="recover-execute" data-run-id="' + escapeHtml(run.run_id) + '">执行恢复</button></span>';
@@ -3612,6 +3622,24 @@ function renderRunMissingEvidence(run) {
     return '<button class="secondary-button compact-button" type="button" data-prefill-evidence="true" data-run-id="' + escapeHtml(run.run_id) + '" data-evidence-kind="' + escapeHtml(kind) + '" data-evidence-subject="' + escapeHtml(subject) + '" data-evidence-status="' + escapeHtml(status) + '" data-gate-id="' + escapeHtml(gate) + '">' + escapeHtml(label) + '</button>';
   }).join('');
   return '<span class="run-actions-inline">' + buttons + '</span>';
+}
+
+function renderCloudSyncDetail(runId) {
+  const target = document.getElementById('cloud-sync-detail');
+  const run = (state.snapshot?.runs ?? []).find((item) => item.run_id === runId);
+  if (!target || !run) {
+    return;
+  }
+  const records = run.cloud_sync?.records ?? [];
+  if (records.length === 0) {
+    target.innerHTML = '<div class="empty">暂无 Cloud Sync 回执</div>';
+    return;
+  }
+  const rows = records.map((record) => {
+    return '<div class="muted">status ' + escapeHtml(record.status ?? 'unknown') + ' · http ' + escapeHtml(record.response_status ?? 'local') + ' · ' + escapeHtml(record.synced_at ?? '') + ' · ' + escapeHtml(record.endpoint ?? '') + '</div>';
+  }).join('');
+  target.innerHTML = '<article class="item-card"><div class="item-head"><div><div class="item-title">Cloud Sync Detail</div><div class="muted">' + escapeHtml(runId) + '</div></div><span class="badge cloud-sync">' + escapeHtml(records.length) + '</span></div>' + rows + '</article>';
+  target.scrollIntoView({ block: 'start' });
 }
 
 function renderStageGraphs(runs) {
@@ -4224,6 +4252,11 @@ document.getElementById('context-detail').addEventListener('keydown', (event) =>
   }
 });
 document.getElementById('runs').addEventListener('click', async (event) => {
+  const cloudSync = event.target.closest('[data-cloud-sync-run-id]');
+  if (cloudSync) {
+    renderCloudSyncDetail(cloudSync.dataset.cloudSyncRunId);
+    return;
+  }
   const prefill = event.target.closest('[data-prefill-evidence]');
   if (prefill) {
     prefillEvidenceFromRun(prefill);
@@ -4236,6 +4269,11 @@ document.getElementById('runs').addEventListener('click', async (event) => {
 });
 document.getElementById('runs').addEventListener('keydown', async (event) => {
   if (event.key !== 'Enter') {
+    return;
+  }
+  const cloudSync = event.target.closest('[data-cloud-sync-run-id]');
+  if (cloudSync) {
+    renderCloudSyncDetail(cloudSync.dataset.cloudSyncRunId);
     return;
   }
   const prefill = event.target.closest('[data-prefill-evidence]');

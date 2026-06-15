@@ -23,6 +23,7 @@ progress_table.md
 - `readRuns()` 读取 `.harness/runs/{run_id}/cloud-sync/*.json`。
 - Run snapshot 增加 `cloud_sync.count`、`cloud_sync.latest`、`cloud_sync.records`。
 - Run 行展示最新状态：`Cloud Sync {status}/{response_status}`。
+- Run 行的 Cloud Sync 状态可点击，展开该 run 的全部回执详情。
 - Workbench 增加 Cloud Sync 表单。
 - `/api/cloud-sync/run` 调用 `runCloudSyncRun()`，默认 dry-run。
 - 表单提交后刷新 snapshot，让 Run 行能看到最新回执状态。
@@ -30,5 +31,4 @@ progress_table.md
 ## 当前边界
 
 - 只展示最新回执摘要。
-- 尚未做 Cloud Sync 详情面板。
 - 本轮不跑测试或 dogfood，留到大阶段统一验证。
