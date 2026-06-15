@@ -33,9 +33,14 @@ import {
   resumeRunAutoDriver,
   renewRunAutoDriverLease,
   enqueueRunAutoDriver,
+  enqueueTaskExecution,
   runAutoDriverWorker,
+  runTaskWorker,
   recordAutoDriverWorkerHeartbeat,
+  recordTaskWorkerHeartbeat,
+  renewTaskLease,
   runAutoDriverScheduler,
+  runTaskScheduler,
   runAutoDriverSchedulerDaemon,
   recordApprovalDecision,
   recordAdapterInvocation,
@@ -2764,6 +2769,217 @@ test('runAutoDriverWorker processes queued automatic driver jobs', async () => {
   assert.equal(events.some((event) => event.type === 'run.auto_driver.worker_completed'), true);
 });
 
+test('runTaskWorker processes queued task jobs with leases', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-worker-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-worker-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          tasks: [
+            {
+              task_id: 'run-ci',
+              title: '运行 CI',
+              capabilities: ['ci.run_check']
+            }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'task worker validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-task-worker',
+    request: 'task worker validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task worker validation',
+      spec_ref: { package_id: 'task-worker-flow', version: '1.0.0' },
+      instance_ref: instance.instanceId,
+      inputs: {
+        'ci.run_check': {
+          check: 'unit',
+          command: process.execPath,
+          args: ['-e', 'console.log("task-worker-ok")']
+        }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const job = await enqueueTaskExecution({ root, runId: 'run-task-worker', actor: 'scheduler' });
+  const worker = await runTaskWorker({ root, runId: 'run-task-worker', actor: 'task-worker-1' });
+  const state = await statusRun({ root, runId: 'run-task-worker' });
+  const jobRecord = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-task-worker', 'executions', 'tasks', 'queue', `${job.job_id}.json`), 'utf8')
+  );
+  const latestLease = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-task-worker', 'executions', 'tasks', 'leases', 'latest.json'), 'utf8')
+  );
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-task-worker', 'events.jsonl'));
+
+  assert.equal(job.task_id, 'run-ci');
+  assert.equal(worker.processed_count, 1);
+  assert.equal(worker.results[0].job.status, 'completed');
+  assert.equal(worker.results[0].execution.status, 'completed');
+  assert.equal(jobRecord.worker, 'task-worker-1');
+  assert.equal(latestLease.status, 'released');
+  assert.equal(state.status, 'completed');
+  assert.equal(events.some((event) => event.type === 'task.scheduler.queued'), true);
+  assert.equal(events.some((event) => event.type === 'task.lease_acquired'), true);
+  assert.equal(events.some((event) => event.type === 'task.worker.started'), true);
+  assert.equal(events.some((event) => event.type === 'task.worker.completed'), true);
+  assert.equal(events.some((event) => event.type === 'task.lease_released'), true);
+});
+
+test('runTaskScheduler processes queued task jobs across runs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-scheduler-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-scheduler-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          tasks: [
+            {
+              task_id: 'run-ci',
+              capabilities: ['ci.run_check']
+            }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'task scheduler validation'
+  });
+  for (const runId of ['run-task-scheduler-a', 'run-task-scheduler-b']) {
+    await startRun({
+      root,
+      runId,
+      request: 'task scheduler validation',
+      packageLockPath: compiled.packageLockPath,
+      instanceLockPath: instance.instanceLockPath,
+      runRequest: {
+        request: 'task scheduler validation',
+        spec_ref: { package_id: 'task-scheduler-flow', version: '1.0.0' },
+        instance_ref: instance.instanceId,
+        inputs: {
+          'ci.run_check': {
+            check: runId,
+            command: process.execPath,
+            args: ['-e', `console.log(${JSON.stringify(runId)})`]
+          }
+        },
+        execution: {
+          mode: 'automatic',
+          auto_advance: true
+        },
+        trace: { provider: 'ccrt', required: false }
+      }
+    });
+    await enqueueTaskExecution({ root, runId, actor: 'task-scheduler-test' });
+  }
+
+  const scheduler = await runTaskScheduler({
+    root,
+    actor: 'task-scheduler-test',
+    maxRuns: 10,
+    maxJobsPerRun: 1
+  });
+  const latest = JSON.parse(await readFile(join(root, '.harness', 'scheduler', 'tasks', 'latest.json'), 'utf8'));
+  const schedulerEvents = await readEvents(join(root, '.harness', 'scheduler', 'tasks', 'events.jsonl'));
+
+  assert.equal(scheduler.processed_run_count, 2);
+  assert.equal(scheduler.processed_job_count, 2);
+  assert.equal(latest.scheduler_id, scheduler.scheduler_id);
+  assert.equal((await statusRun({ root, runId: 'run-task-scheduler-a' })).status, 'completed');
+  assert.equal((await statusRun({ root, runId: 'run-task-scheduler-b' })).status, 'completed');
+  assert.deepEqual(schedulerEvents.map((event) => event.type), [
+    'task.scheduler.tick_started',
+    'task.scheduler.tick_completed'
+  ]);
+});
+
 test('runAutoDriverScheduler processes queued jobs across runs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-scheduler-'));
   const compiled = await compilePackage({
@@ -3133,6 +3349,113 @@ test('Auto Driver scheduler handles stale running jobs and worker heartbeats', a
   assert.equal(heartbeat.heartbeat_count, 2);
   assert.equal(heartbeat.heartbeat_by, 'worker-alive');
   assert.equal(heartbeatEvents.some((event) => event.type === 'run.auto_driver.worker_heartbeat'), true);
+});
+
+test('Task scheduler handles stale running jobs, heartbeats, and lease renewal', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-stale-'));
+  await startRun({
+    root,
+    runId: 'run-task-stale',
+    request: 'task stale worker validation',
+    runRequest: {
+      request: 'task stale worker validation',
+      execution: {
+        mode: 'manual',
+        auto_advance: false
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  const job = await enqueueTaskExecution({
+    root,
+    runId: 'run-task-stale',
+    actor: 'task-scheduler-test'
+  });
+  const queuePath = join(root, '.harness', 'runs', 'run-task-stale', 'executions', 'tasks', 'queue', `${job.job_id}.json`);
+  const staleJob = {
+    ...job,
+    status: 'running',
+    worker: 'task-worker-lost',
+    attempt_count: 1,
+    heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+    updated_at: new Date(Date.now() - 60000).toISOString()
+  };
+  await writeFile(queuePath, `${JSON.stringify(staleJob, null, 2)}\n`, 'utf8');
+
+  const scheduler = await runTaskScheduler({
+    root,
+    actor: 'task-scheduler-test',
+    maxRuns: 1,
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+  const failedJob = JSON.parse(await readFile(queuePath, 'utf8'));
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-task-stale', 'events.jsonl'));
+
+  assert.equal(scheduler.failed_stale_job_count, 1);
+  assert.equal(failedJob.status, 'failed');
+  assert.equal(failedJob.error, 'stale_worker_heartbeat_retry_exhausted');
+  assert.equal(events.some((event) => event.type === 'task.scheduler.failed_stale_job'), true);
+
+  const heartbeatJob = await enqueueTaskExecution({
+    root,
+    runId: 'run-task-stale',
+    actor: 'task-scheduler-test'
+  });
+  const heartbeatPath = join(root, '.harness', 'runs', 'run-task-stale', 'executions', 'tasks', 'queue', `${heartbeatJob.job_id}.json`);
+  await writeFile(
+    heartbeatPath,
+    `${JSON.stringify({
+      ...heartbeatJob,
+      status: 'running',
+      worker: 'task-worker-alive',
+      heartbeat_at: new Date(Date.now() - 1000).toISOString(),
+      heartbeat_count: 1,
+      updated_at: new Date(Date.now() - 1000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const leaseDir = join(root, '.harness', 'runs', 'run-task-stale', 'executions', 'tasks', 'leases');
+  await mkdir(leaseDir, { recursive: true });
+  const lease = {
+    schema_version: 1,
+    lease_id: 'tdl-active-test',
+    job_id: heartbeatJob.job_id,
+    run_id: 'run-task-stale',
+    stage_id: heartbeatJob.stage_id,
+    task_id: heartbeatJob.task_id,
+    status: 'active',
+    acquired_by: 'task-worker-alive',
+    acquired_at: new Date(Date.now() - 1000).toISOString(),
+    updated_at: new Date(Date.now() - 1000).toISOString(),
+    expires_at: new Date(Date.now() + 1000).toISOString()
+  };
+  await writeFile(join(leaseDir, 'tdl-active-test.json'), `${JSON.stringify(lease, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'latest.json'), `${JSON.stringify(lease, null, 2)}\n`, 'utf8');
+
+  const heartbeat = await recordTaskWorkerHeartbeat({
+    root,
+    runId: 'run-task-stale',
+    jobId: heartbeatJob.job_id,
+    actor: 'task-worker-alive'
+  });
+  const renewed = await renewTaskLease({
+    root,
+    runId: 'run-task-stale',
+    leaseId: 'tdl-active-test',
+    actor: 'task-worker-alive'
+  });
+  const heartbeatEvents = await readEvents(join(root, '.harness', 'runs', 'run-task-stale', 'events.jsonl'));
+
+  assert.equal(heartbeat.status, 'running');
+  assert.equal(heartbeat.heartbeat_count, 2);
+  assert.equal(heartbeat.heartbeat_by, 'task-worker-alive');
+  assert.equal(renewed.status, 'active');
+  assert.equal(renewed.renewed_by, 'task-worker-alive');
+  assert.equal(Date.parse(renewed.expires_at) > Date.parse(lease.expires_at), true);
+  assert.equal(heartbeatEvents.some((event) => event.type === 'task.worker.heartbeat'), true);
+  assert.equal(heartbeatEvents.some((event) => event.type === 'task.lease_renewed'), true);
 });
 
 test('executeRunAutoDriver protects active leases and renews them', async () => {

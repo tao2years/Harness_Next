@@ -1,5 +1,39 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scheduler Worker / Lease / Stale Retry
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Runtime 从“由 stage execution 函数直接推进”继续下沉到“可调度、可续租、可心跳、可 stale retry 的任务执行面”。Task queue、worker、lease、heartbeat、scheduler tick 都写入 `.harness/runs/{run-id}/executions/tasks/` 与 `.harness/scheduler/tasks/`，并通过事件链记录事实。
+
+已完成：
+
+- 新增 `enqueueTaskExecution()`，可按 run / stage / task 生成 task job。
+- 新增 `runTaskWorker()`，从 task queue 消费 pending job，获取 task lease，并驱动当前 stage 执行。
+- 新增 task lease 事实：`task.lease_acquired`、`task.lease_released`、`task.lease_renewed`。
+- 新增 task worker 事实：`task.worker.started`、`task.worker.completed`、`task.worker.failed`、`task.worker.heartbeat`。
+- 新增 `runTaskScheduler()`，扫描所有 run 的 task queue，处理 pending job。
+- 新增 stale running job reconcile：未心跳任务会按 retry limit 重新入队或标记失败。
+- CLI 新增 `run queue-task`、`run task-worker`、`run task-heartbeat`、`run task-scheduler`、`run renew-task-lease`。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-worker-lease.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWorker|runTaskScheduler"
+```
+
+下一步优先级：
+1. 把 Task Worker 从“执行当前 stage”细化为“只执行指定 task 并按 DAG 推进下一个 task”。
+2. 把 task scheduler daemon 化，并接入云端 ProjectProfile / RunRequest 默认调度参数。
+3. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
+
 ## 最新增量：Task 后置验收 Evaluator
 
 更新时间：2026-06-15

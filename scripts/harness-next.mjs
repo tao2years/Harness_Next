@@ -47,9 +47,14 @@ import {
   resumeRunAutoDriver,
   renewRunAutoDriverLease,
   enqueueRunAutoDriver,
+  enqueueTaskExecution,
   runAutoDriverWorker,
+  runTaskWorker,
   recordAutoDriverWorkerHeartbeat,
+  recordTaskWorkerHeartbeat,
+  renewTaskLease,
   runAutoDriverScheduler,
+  runTaskScheduler,
   runAutoDriverSchedulerDaemon,
   distillContext,
   governPromotedContext,
@@ -74,7 +79,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'auto-driver-daemon', 'renew-auto-driver-lease'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'auto-driver-daemon', 'renew-auto-driver-lease', 'queue-task', 'task-worker', 'task-heartbeat', 'task-scheduler', 'renew-task-lease'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -107,6 +112,12 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--job-id') {
       parsed.jobId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--stage-id') {
+      parsed.stageId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--task-id') {
+      parsed.taskId = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--mode') {
       parsed.mode = requireOptionValue(args, index, token);
@@ -823,6 +834,50 @@ export async function runCli(argv = process.argv.slice(2)) {
       runId: args.runId ?? 'latest',
       leaseId: args.leaseId ?? 'latest',
       actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'queue-task') {
+    return enqueueTaskExecution({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      stageId: args.stageId ?? null,
+      taskId: args.taskId ?? null,
+      mode: args.mode ?? 'execute-task',
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'task-worker') {
+    return runTaskWorker({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      actor: args.actor ?? 'cli-task-worker',
+      maxJobs: args.limit ?? 1
+    });
+  }
+  if (command === 'task-heartbeat') {
+    return recordTaskWorkerHeartbeat({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      jobId: args.jobId ?? 'latest',
+      actor: args.actor ?? 'cli-task-worker'
+    });
+  }
+  if (command === 'task-scheduler') {
+    return runTaskScheduler({
+      root: args.root,
+      actor: args.actor ?? 'cli-task-scheduler',
+      maxRuns: args.maxRuns ?? args.limit ?? 10,
+      maxJobsPerRun: args.maxJobsPerRun ?? 1,
+      staleJobMs: args.staleJobMs ?? 300000,
+      retryLimit: args.retryLimit ?? 2
+    });
+  }
+  if (command === 'renew-task-lease') {
+    return renewTaskLease({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      leaseId: args.leaseId ?? 'latest',
+      actor: args.actor ?? 'cli-task-worker'
     });
   }
   if (command === 'context' && args.subcommand === 'distill') {

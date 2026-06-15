@@ -5367,6 +5367,65 @@ export async function enqueueRunAutoDriver({
   return job;
 }
 
+export async function enqueueTaskExecution({
+  root,
+  runId = 'latest',
+  stageId = null,
+  taskId = null,
+  mode = 'execute-task',
+  actor = 'runtime'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const state = await statusRun({ root, runId: resolvedRunId });
+  const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
+  const resolvedStageId = stageId ?? state.current_stage;
+  if (!resolvedStageId) {
+    throw new Error(`Run does not have a current stage: ${resolvedRunId}`);
+  }
+  const stageTasks = taskPlanForStage(packageLock, resolvedStageId);
+  const resolvedTaskId = taskId ?? firstRunnableTaskId(stageTasks);
+  if (!resolvedTaskId || !stageTasks.some((task) => task.task_id === resolvedTaskId)) {
+    throw new Error(`Task not found in stage ${resolvedStageId}: ${resolvedTaskId}`);
+  }
+  const queuedAt = new Date().toISOString();
+  const job = {
+    schema_version: 1,
+    job_id: `tdj-${sha256Hex({
+      run_id: resolvedRunId,
+      stage_id: resolvedStageId,
+      task_id: resolvedTaskId,
+      mode,
+      actor,
+      queued_at: queuedAt
+    }).slice(0, 16)}`,
+    run_id: resolvedRunId,
+    stage_id: resolvedStageId,
+    task_id: resolvedTaskId,
+    mode: mode === 'resume-task' ? 'resume-task' : 'execute-task',
+    status: 'pending',
+    actor,
+    queued_at: queuedAt,
+    updated_at: queuedAt
+  };
+  await writeTaskQueueJob({ runDir, job });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'task.scheduler.queued',
+    stage_id: resolvedStageId,
+    task_id: resolvedTaskId,
+    actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+    result: {
+      status: 'pending',
+      job_id: job.job_id,
+      mode: job.mode
+    }
+  });
+  await writeState(runDir);
+  return job;
+}
+
 export async function runAutoDriverWorker({
   root,
   runId = 'latest',
@@ -5465,6 +5524,175 @@ export async function runAutoDriverWorker({
   };
 }
 
+export async function runTaskWorker({
+  root,
+  runId = 'latest',
+  actor = 'task-worker',
+  maxJobs = 1,
+  leaseTtlMs = 300000
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const limit = Number.isInteger(maxJobs) && maxJobs > 0 ? maxJobs : 1;
+  const jobs = (await readTaskQueueJobs(runDir))
+    .filter((job) => job.status === 'pending')
+    .slice(0, limit);
+  const results = [];
+  for (const job of jobs) {
+    const startedAt = new Date().toISOString();
+    const runningJob = {
+      ...job,
+      status: 'running',
+      started_at: startedAt,
+      heartbeat_at: startedAt,
+      heartbeat_by: actor,
+      heartbeat_count: (job.heartbeat_count ?? 0) + 1,
+      attempt_count: job.attempt_count ?? 1,
+      worker: actor,
+      updated_at: startedAt
+    };
+    await writeTaskQueueJob({ runDir, job: runningJob });
+    const lease = await writeTaskLease({
+      runDir,
+      lease: createTaskLease({
+        job,
+        actor,
+        leaseTtlMs,
+        acquiredAt: startedAt
+      })
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'task.lease_acquired',
+      stage_id: job.stage_id,
+      task_id: job.task_id,
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status: 'active',
+        job_id: job.job_id,
+        lease_id: lease.lease_id,
+        lease_expires_at: lease.expires_at
+      }
+    });
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'task.worker.started',
+      stage_id: job.stage_id,
+      task_id: job.task_id,
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status: 'running',
+        job_id: job.job_id,
+        lease_id: lease.lease_id,
+        mode: job.mode
+      }
+    });
+    try {
+      const execution = await executeCurrentStage({
+        root,
+        runId: resolvedRunId,
+        actor,
+        autoAdvance: true
+      });
+      const completedAt = new Date().toISOString();
+      const completedJob = {
+        ...runningJob,
+        status: taskWorkerJobStatus(execution.status),
+        completed_at: completedAt,
+        updated_at: completedAt,
+        lease_id: lease.lease_id,
+        execution_id: execution.execution_id ?? null,
+        execution_status: execution.status,
+        result_path: execution.record_path ?? null
+      };
+      await writeTaskQueueJob({ runDir, job: completedJob });
+      const releasedLease = await writeTaskLease({
+        runDir,
+        lease: {
+          ...lease,
+          status: 'released',
+          released_at: completedAt,
+          updated_at: completedAt,
+          execution_id: execution.execution_id ?? null,
+          execution_status: execution.status
+        }
+      });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'task.lease_released',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'released',
+          job_id: job.job_id,
+          lease_id: releasedLease.lease_id,
+          execution_status: execution.status
+        }
+      });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'task.worker.completed',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: completedJob.status,
+          job_id: job.job_id,
+          lease_id: lease.lease_id,
+          execution_id: execution.execution_id ?? null,
+          execution_status: execution.status
+        }
+      });
+      results.push({ job: completedJob, execution });
+    } catch (error) {
+      const failedAt = new Date().toISOString();
+      const failedJob = {
+        ...runningJob,
+        status: 'failed',
+        failed_at: failedAt,
+        updated_at: failedAt,
+        lease_id: lease.lease_id,
+        error: error.message
+      };
+      await writeTaskQueueJob({ runDir, job: failedJob });
+      await writeTaskLease({
+        runDir,
+        lease: {
+          ...lease,
+          status: 'failed',
+          failed_at: failedAt,
+          updated_at: failedAt,
+          error: error.message
+        }
+      });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'task.worker.failed',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'failed',
+          job_id: job.job_id,
+          lease_id: lease.lease_id,
+          error: error.message
+        }
+      });
+      results.push({ job: failedJob, error: error.message });
+    }
+    await writeState(runDir);
+  }
+  return {
+    schema_version: 1,
+    run_id: resolvedRunId,
+    worker: actor,
+    processed_count: results.length,
+    results
+  };
+}
+
 export async function recordAutoDriverWorkerHeartbeat({
   root,
   runId = 'latest',
@@ -5507,6 +5735,99 @@ export async function recordAutoDriverWorkerHeartbeat({
   });
   await writeState(runDir);
   return heartbeatJob;
+}
+
+export async function recordTaskWorkerHeartbeat({
+  root,
+  runId = 'latest',
+  jobId = 'latest',
+  actor = 'task-worker'
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const jobs = await readTaskQueueJobs(runDir);
+  const job = jobId === 'latest'
+    ? jobs.filter((candidate) => candidate.status === 'running').at(-1)
+    : jobs.find((candidate) => candidate.job_id === jobId);
+  if (!job) {
+    throw new Error(`Task queue job not found: ${jobId}`);
+  }
+  if (job.status !== 'running') {
+    throw new Error(`Task queue job is not running: ${job.status}`);
+  }
+  const heartbeatAt = new Date().toISOString();
+  const heartbeatJob = {
+    ...job,
+    heartbeat_at: heartbeatAt,
+    heartbeat_by: actor,
+    heartbeat_count: (job.heartbeat_count ?? 0) + 1,
+    updated_at: heartbeatAt
+  };
+  await writeTaskQueueJob({ runDir, job: heartbeatJob });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'task.worker.heartbeat',
+    stage_id: heartbeatJob.stage_id,
+    task_id: heartbeatJob.task_id,
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'running',
+      job_id: heartbeatJob.job_id,
+      worker: heartbeatJob.worker ?? actor,
+      heartbeat_count: heartbeatJob.heartbeat_count,
+      heartbeat_at: heartbeatAt
+    }
+  });
+  await writeState(runDir);
+  return heartbeatJob;
+}
+
+export async function renewTaskLease({
+  root,
+  runId = 'latest',
+  leaseId = 'latest',
+  actor = 'task-worker',
+  leaseTtlMs = 300000
+}) {
+  const resolvedRunId = await resolveRunId(root, runId);
+  const runDir = runPath(root, resolvedRunId);
+  const eventsPath = join(runDir, 'events.jsonl');
+  const currentLease = leaseId === 'latest'
+    ? await readLatestTaskLease(runDir)
+    : await readJsonFile(join(runDir, 'executions', 'tasks', 'leases', `${safeIdSegment(leaseId, 'task lease id')}.json`), null);
+  if (!currentLease) {
+    throw new Error(`Task lease not found: ${leaseId}`);
+  }
+  if (currentLease.status !== 'active') {
+    throw new Error(`Task lease is not active: ${currentLease.status}`);
+  }
+  const renewedAt = new Date().toISOString();
+  const renewed = await writeTaskLease({
+    runDir,
+    lease: {
+      ...currentLease,
+      renewed_by: actor,
+      renewed_at: renewedAt,
+      updated_at: renewedAt,
+      expires_at: new Date(Date.now() + leaseTtlMs).toISOString()
+    }
+  });
+  await appendEvent(eventsPath, {
+    run_id: resolvedRunId,
+    type: 'task.lease_renewed',
+    stage_id: renewed.stage_id,
+    task_id: renewed.task_id,
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'active',
+      job_id: renewed.job_id,
+      lease_id: renewed.lease_id,
+      lease_expires_at: renewed.expires_at
+    }
+  });
+  await writeState(runDir);
+  return renewed;
 }
 
 export async function runAutoDriverScheduler({
@@ -5636,6 +5957,147 @@ export async function runAutoDriverScheduler({
   await appendEvent(schedulerEventsPath, {
     scheduler_id: schedulerId,
     type: 'auto_driver.scheduler.tick_completed',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'completed',
+      scanned_run_count: scannedRunCount,
+      eligible_run_count: eligibleRunCount,
+      processed_run_count: processedRunCount,
+      processed_job_count: processedJobCount,
+      requeued_job_count: requeuedJobCount,
+      failed_stale_job_count: failedStaleJobCount
+    }
+  });
+  return record;
+}
+
+export async function runTaskScheduler({
+  root,
+  actor = 'task-scheduler',
+  maxRuns = 10,
+  maxJobsPerRun = 1,
+  staleJobMs = 300000,
+  retryLimit = 2
+}) {
+  await initWorkspace({ root });
+  const startedAt = new Date().toISOString();
+  const schedulerId = `tds-${sha256Hex({ actor, started_at: startedAt }).slice(0, 16)}`;
+  const schedulerDir = join(harnessPath(root), 'scheduler', 'tasks');
+  const schedulerEventsPath = join(schedulerDir, 'events.jsonl');
+  await ensureDir(schedulerDir);
+  await appendEvent(schedulerEventsPath, {
+    scheduler_id: schedulerId,
+    type: 'task.scheduler.tick_started',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'running',
+      max_runs: maxRuns,
+      max_jobs_per_run: maxJobsPerRun,
+      stale_job_ms: staleJobMs,
+      retry_limit: retryLimit
+    }
+  });
+
+  const runIds = await listDirNames(join(harnessPath(root), 'runs'));
+  const runLimit = Number.isInteger(maxRuns) && maxRuns > 0 ? maxRuns : 10;
+  const jobsPerRun = Number.isInteger(maxJobsPerRun) && maxJobsPerRun > 0 ? maxJobsPerRun : 1;
+  const results = [];
+  let scannedRunCount = 0;
+  let eligibleRunCount = 0;
+  let processedRunCount = 0;
+  let processedJobCount = 0;
+  let requeuedJobCount = 0;
+  let failedStaleJobCount = 0;
+
+  for (const runId of runIds) {
+    const runDir = runPath(root, runId);
+    const eventsPath = join(runDir, 'events.jsonl');
+    const jobs = await readTaskQueueJobs(runDir);
+    if (jobs.length === 0) {
+      continue;
+    }
+    scannedRunCount += 1;
+    const reconciliation = await reconcileTaskQueueJobs({
+      runDir,
+      eventsPath,
+      runId,
+      actor,
+      jobs,
+      staleJobMs,
+      retryLimit
+    });
+    requeuedJobCount += reconciliation.requeued_count;
+    failedStaleJobCount += reconciliation.failed_count;
+    const pendingJobs = (await readTaskQueueJobs(runDir)).filter((job) => job.status === 'pending');
+    if (pendingJobs.length === 0) {
+      results.push({
+        run_id: runId,
+        status: 'idle',
+        pending_count: 0,
+        reconciliation
+      });
+      continue;
+    }
+    eligibleRunCount += 1;
+    if (processedRunCount >= runLimit) {
+      results.push({
+        run_id: runId,
+        status: 'skipped_by_run_limit',
+        pending_count: pendingJobs.length,
+        reconciliation
+      });
+      continue;
+    }
+    const worker = await runTaskWorker({
+      root,
+      runId,
+      actor: `${actor}:worker`,
+      maxJobs: jobsPerRun
+    });
+    processedRunCount += 1;
+    processedJobCount += worker.processed_count;
+    results.push({
+      run_id: runId,
+      status: worker.processed_count > 0 ? 'processed' : 'idle',
+      pending_count: pendingJobs.length,
+      reconciliation,
+      worker: {
+        processed_count: worker.processed_count,
+        results: worker.results.map((result) => ({
+          job_id: result.job?.job_id ?? null,
+          job_status: result.job?.status ?? null,
+          execution_status: result.execution?.status ?? null,
+          error: result.error ?? null
+        }))
+      }
+    });
+  }
+
+  const completedAt = new Date().toISOString();
+  const record = {
+    schema_version: 1,
+    scheduler_id: schedulerId,
+    status: 'completed',
+    actor,
+    started_at: startedAt,
+    completed_at: completedAt,
+    scanned_run_count: scannedRunCount,
+    eligible_run_count: eligibleRunCount,
+    processed_run_count: processedRunCount,
+    processed_job_count: processedJobCount,
+    requeued_job_count: requeuedJobCount,
+    failed_stale_job_count: failedStaleJobCount,
+    stale_job_ms: staleJobMs,
+    retry_limit: retryLimit,
+    max_runs: runLimit,
+    max_jobs_per_run: jobsPerRun,
+    results
+  };
+  await writeJsonFile(join(schedulerDir, `${schedulerId}.json`), record);
+  await writeJsonFile(join(schedulerDir, 'latest.json'), record);
+  await appendEvent(schedulerEventsPath, {
+    scheduler_id: schedulerId,
+    type: 'task.scheduler.tick_completed',
     actor: { actor_id: actor, actor_type: 'system' },
     result: {
       status: 'completed',
@@ -6113,8 +6575,33 @@ function createAutoDriverLease({
   };
 }
 
+function createTaskLease({
+  job,
+  actor,
+  leaseTtlMs,
+  acquiredAt
+}) {
+  return {
+    schema_version: 1,
+    lease_id: `tdl-${sha256Hex({ job_id: job.job_id, run_id: job.run_id }).slice(0, 16)}`,
+    job_id: job.job_id,
+    run_id: job.run_id,
+    stage_id: job.stage_id,
+    task_id: job.task_id,
+    status: 'active',
+    acquired_by: actor,
+    acquired_at: acquiredAt,
+    updated_at: acquiredAt,
+    expires_at: new Date(Date.now() + leaseTtlMs).toISOString()
+  };
+}
+
 async function readLatestAutoDriverLease(runDir) {
   return readJsonFile(join(runDir, 'executions', 'auto', 'leases', 'latest.json'), null);
+}
+
+async function readLatestTaskLease(runDir) {
+  return readJsonFile(join(runDir, 'executions', 'tasks', 'leases', 'latest.json'), null);
 }
 
 async function assertAutoDriverLeaseAvailable({ runDir, eventsPath, runId, actor }) {
@@ -6158,6 +6645,14 @@ async function writeAutoDriverLease({ runDir, lease }) {
   return lease;
 }
 
+async function writeTaskLease({ runDir, lease }) {
+  const leasesDir = join(runDir, 'executions', 'tasks', 'leases');
+  await ensureDir(leasesDir);
+  await writeJsonFile(join(leasesDir, `${safeIdSegment(lease.lease_id, 'task lease id')}.json`), lease);
+  await writeJsonFile(join(leasesDir, 'latest.json'), lease);
+  return lease;
+}
+
 async function writeAutoDriverQueueJob({ runDir, job }) {
   const queueDir = join(runDir, 'executions', 'auto', 'queue');
   await ensureDir(queueDir);
@@ -6165,8 +6660,21 @@ async function writeAutoDriverQueueJob({ runDir, job }) {
   return job;
 }
 
+async function writeTaskQueueJob({ runDir, job }) {
+  const queueDir = join(runDir, 'executions', 'tasks', 'queue');
+  await ensureDir(queueDir);
+  await writeJsonFile(join(queueDir, `${safeIdSegment(job.job_id, 'task job id')}.json`), job);
+  return job;
+}
+
 async function readAutoDriverQueueJobs(runDir) {
   return (await readJsonFilesInDir(join(runDir, 'executions', 'auto', 'queue')))
+    .filter((job) => job.job_id)
+    .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')));
+}
+
+async function readTaskQueueJobs(runDir) {
+  return (await readJsonFilesInDir(join(runDir, 'executions', 'tasks', 'queue')))
     .filter((job) => job.job_id)
     .sort((a, b) => String(a.queued_at ?? '').localeCompare(String(b.queued_at ?? '')));
 }
@@ -6236,6 +6744,96 @@ async function reconcileAutoDriverQueueJobs({
       await appendEvent(eventsPath, {
         run_id: runId,
         type: 'run.auto_driver.scheduler_failed_stale_job',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'failed',
+          job_id: job.job_id,
+          worker: job.worker ?? null,
+          attempt_count: failedJob.attempt_count,
+          stale_job_ms: staleMs,
+          error: failedJob.error
+        }
+      });
+      failed.push(failedJob);
+    }
+  }
+  return {
+    requeued_count: requeued.length,
+    failed_count: failed.length,
+    requeued_job_ids: requeued.map((job) => job.job_id),
+    failed_job_ids: failed.map((job) => job.job_id)
+  };
+}
+
+async function reconcileTaskQueueJobs({
+  runDir,
+  eventsPath,
+  runId,
+  actor,
+  jobs,
+  staleJobMs,
+  retryLimit
+}) {
+  const staleMs = Number.isInteger(staleJobMs) && staleJobMs > 0 ? staleJobMs : 300000;
+  const retryCap = Number.isInteger(retryLimit) && retryLimit > 0 ? retryLimit : 2;
+  const now = Date.now();
+  const reconciledAt = new Date(now).toISOString();
+  const requeued = [];
+  const failed = [];
+  for (const job of jobs) {
+    if (job.status !== 'running') {
+      continue;
+    }
+    const heartbeatAt = Date.parse(job.heartbeat_at ?? job.updated_at ?? job.started_at ?? '');
+    if (!Number.isFinite(heartbeatAt) || now - heartbeatAt <= staleMs) {
+      continue;
+    }
+    const attemptCount = Number.isInteger(job.attempt_count) && job.attempt_count > 0 ? job.attempt_count : 1;
+    if (attemptCount < retryCap) {
+      const requeuedJob = {
+        ...job,
+        status: 'pending',
+        worker: null,
+        heartbeat_by: null,
+        stale_worker: job.worker ?? null,
+        stale_detected_at: reconciledAt,
+        requeued_at: reconciledAt,
+        updated_at: reconciledAt,
+        attempt_count: attemptCount + 1,
+        last_error: 'stale_worker_heartbeat'
+      };
+      await writeTaskQueueJob({ runDir, job: requeuedJob });
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'task.scheduler.requeued',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'pending',
+          job_id: job.job_id,
+          stale_worker: job.worker ?? null,
+          attempt_count: requeuedJob.attempt_count,
+          stale_job_ms: staleMs
+        }
+      });
+      requeued.push(requeuedJob);
+    } else {
+      const failedJob = {
+        ...job,
+        status: 'failed',
+        failed_at: reconciledAt,
+        stale_detected_at: reconciledAt,
+        updated_at: reconciledAt,
+        error: 'stale_worker_heartbeat_retry_exhausted',
+        attempt_count: attemptCount
+      };
+      await writeTaskQueueJob({ runDir, job: failedJob });
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'task.scheduler.failed_stale_job',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
         actor: { actor_id: actor, actor_type: 'system' },
         result: {
           status: 'failed',
@@ -9104,6 +9702,24 @@ function taskPlanForStage(packageLock, currentStage) {
 
 function firstTaskForStage(packageLock, currentStage) {
   return taskPlanForStage(packageLock, currentStage)[0] ?? null;
+}
+
+function firstRunnableTaskId(stageTasks) {
+  const firstRootTask = stageTasks.find((task) => task.previous_tasks.length === 0);
+  return firstRootTask?.task_id ?? stageTasks[0]?.task_id ?? null;
+}
+
+function taskWorkerJobStatus(executionStatus) {
+  if (executionStatus === 'failed') {
+    return 'failed';
+  }
+  if (executionStatus === 'approval_required') {
+    return 'paused';
+  }
+  if (executionStatus === 'blocked') {
+    return 'blocked';
+  }
+  return 'completed';
 }
 
 async function evaluateTaskConstraints({ root, runDir, task, stageId }) {

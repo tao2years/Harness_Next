@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task Scheduler Worker / Lease / Stale Retry
+
+Task 级调度执行面已进入 Runtime 主链：
+
+```text
+docs/trace/2026-06-15-task-scheduler-worker-lease.md
+```
+
+已关闭的缺口：
+
+- Task queue 不再只存在于设计文档，已落入 `.harness/runs/{run-id}/executions/tasks/queue/`。
+- Task worker 可以消费 pending job，并通过现有 Runtime Kernel 推进 stage/task 执行。
+- Task lease 已落入 `.harness/runs/{run-id}/executions/tasks/leases/`，支持 acquired / released / renewed。
+- Task worker heartbeat 已落地，scheduler 可以识别 stale running job。
+- Task scheduler 可以跨 run 扫描并处理 task queue。
+- CLI 已有任务级调度入口：`run queue-task`、`run task-worker`、`run task-heartbeat`、`run task-scheduler`、`run renew-task-lease`。
+
+仍未完成的执行引擎成品缺口：
+
+- 当前 task worker 调用 `executeCurrentStage()` 推进当前 stage，尚未拆成“只执行指定 task”的可并发 executor。
+- Task scheduler daemon 尚未接入云端配置默认值与部署级 lock。
+- Workbench 尚未展示 task queue、task lease、scheduler session 与 stale retry 明细。
+
 ## 最新审计增量：Task 后置验收 Evaluator
 
 Task acceptance 已进入 Runtime 主链：
