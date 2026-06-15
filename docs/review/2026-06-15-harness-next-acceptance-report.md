@@ -1,6 +1,6 @@
 # Harness_Next 成品级验收报告
 
-生成时间：2026-06-15T13:55:42.545Z
+生成时间：2026-06-15T14:22:26.807Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -16,6 +16,8 @@
 | Validation failures | 0 |
 | Cloud Sync 回执 | 0 |
 | Cloud Config Pull 回执 | 0 |
+| Cloud Config Release | 0 |
+| 最新 Release | none |
 | Mock Cloud 接收记录 | 0 |
 | Dogfood 报告 | 0 |
 

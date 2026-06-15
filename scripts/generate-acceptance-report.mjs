@@ -47,6 +47,7 @@ async function collectReport({ root, runId }) {
   const validation = runDir ? await readJsonFile(join(runDir, 'reports', 'validation.json'), null) : null;
   const cloudSyncReceipts = runDir ? await countJsonFiles(join(runDir, 'cloud-sync')) : 0;
   const cloudConfigPulls = await countJsonFiles(join(harnessRoot, 'cloud-config', 'pulls'));
+  const cloudConfigReleases = await readJsonFiles(join(harnessRoot, 'cloud-config', 'releases'));
   const mockCloudRecords = await countJsonFilesRecursive(join(harnessRoot, 'cloud-sync', 'mock'));
   const dogfoodReports = await listMarkdownFiles(join(harnessRoot, 'dogfood', 'codeagentcli-execute'));
   return {
@@ -62,6 +63,8 @@ async function collectReport({ root, runId }) {
     artifacts: {
       cloud_sync_receipt_count: cloudSyncReceipts,
       cloud_config_pull_receipt_count: cloudConfigPulls,
+      cloud_config_release_count: cloudConfigReleases.length,
+      latest_cloud_config_release: cloudConfigReleases.at(-1) ?? null,
       mock_cloud_record_count: mockCloudRecords,
       dogfood_report_count: dogfoodReports.length,
       dogfood_reports: dogfoodReports
@@ -92,6 +95,8 @@ function renderReport(report) {
 | Validation failures | ${failureCount} |
 | Cloud Sync 回执 | ${report.artifacts.cloud_sync_receipt_count} |
 | Cloud Config Pull 回执 | ${report.artifacts.cloud_config_pull_receipt_count} |
+| Cloud Config Release | ${report.artifacts.cloud_config_release_count} |
+| 最新 Release | ${report.artifacts.latest_cloud_config_release?.release_id ?? 'none'} |
 | Mock Cloud 接收记录 | ${report.artifacts.mock_cloud_record_count} |
 | Dogfood 报告 | ${report.artifacts.dogfood_report_count} |
 
@@ -139,6 +144,15 @@ async function readTextIfExists(path) {
 
 async function countJsonFiles(dir) {
   return (await listFiles(dir)).filter((file) => file.endsWith('.json')).length;
+}
+
+async function readJsonFiles(dir) {
+  const files = (await listFiles(dir)).filter((file) => file.endsWith('.json'));
+  const records = [];
+  for (const file of files) {
+    records.push(await readJsonFile(join(dir, file), null));
+  }
+  return records.filter(Boolean);
 }
 
 async function countJsonFilesRecursive(dir) {

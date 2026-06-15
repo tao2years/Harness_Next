@@ -1,6 +1,6 @@
 # Harness_Next Workbench 演示报告
 
-生成时间：2026-06-15T14:10:38.950Z
+生成时间：2026-06-15T14:22:27.033Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -39,9 +39,20 @@
 | Conflict | 0 |
 | Invalid | 0 |
 
+## 云端配置 Release
+
+| 字段 | 值 |
+| --- | --- |
+| Release 次数 | 0 |
+| 最近 Release | none |
+| Channel | none |
+| Configs | 0 |
+| Hash | none |
+
 ## Workbench 已具备操作入口
 
 - Cloud Config Pull：从云端或 payload path 拉取配置草稿。
+- Cloud Config Release：将当前有效配置固化成本地 release。
 - Cloud Sync：将 run 事实摘要回传到云端或 mock receiver。
 - Run 行内操作：validate、recover plan、execute recovery。
 - 缺失 evidence 预填：command_result、file_artifact、adapter_result。

@@ -42,6 +42,7 @@ function renderReport(snapshot) {
     `| ${run.run_id} | ${run.status} | ${run.current_stage ?? 'none'} | ${run.evidence_count ?? 0} | ${run.trace_count ?? 0} | ${run.cloud_sync?.latest?.status ?? 'none'} | ${run.validation?.status ?? 'none'} |`
   ).join('\n');
   const cloudPull = snapshot.cloud_configs?.pulls?.latest;
+  const cloudRelease = snapshot.cloud_configs?.releases?.latest;
   const traceGraphCount = snapshot.trace_graphs?.length ?? 0;
   const traceNodeCount = (snapshot.trace_graphs ?? []).reduce((sum, graph) => sum + (graph.nodes ?? []).length, 0);
   const traceEdgeCount = (snapshot.trace_graphs ?? []).reduce((sum, graph) => sum + (graph.edges ?? []).length, 0);
@@ -84,9 +85,20 @@ ${runRows || '| none | none | none | 0 | 0 | none | none |'}
 | Conflict | ${cloudPull?.conflict_count ?? 0} |
 | Invalid | ${cloudPull?.invalid_count ?? 0} |
 
+## 云端配置 Release
+
+| 字段 | 值 |
+| --- | --- |
+| Release 次数 | ${snapshot.cloud_configs?.releases?.count ?? 0} |
+| 最近 Release | ${cloudRelease?.release_id ?? 'none'} |
+| Channel | ${cloudRelease?.channel ?? 'none'} |
+| Configs | ${cloudRelease?.config_count ?? 0} |
+| Hash | ${cloudRelease?.release_hash ?? 'none'} |
+
 ## Workbench 已具备操作入口
 
 - Cloud Config Pull：从云端或 payload path 拉取配置草稿。
+- Cloud Config Release：将当前有效配置固化成本地 release。
 - Cloud Sync：将 run 事实摘要回传到云端或 mock receiver。
 - Run 行内操作：validate、recover plan、execute recovery。
 - 缺失 evidence 预填：command_result、file_artifact、adapter_result。
