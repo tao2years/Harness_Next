@@ -98,7 +98,52 @@ node --test test\trace-import.test.mjs test\trace-provider.test.mjs --test-name-
 
 MOCO dogfood 的 `codeagentcli.execute` 主链已经完成并复跑通过。后续不应再把它标成“未完成 10%”。更准确的状态是：外部项目 Runtime Host 主链已完成，成品级 dogfood 验收仍部分完成。
 
-## 9. 增量：验收包与 Recovery Demo
+## 9. 增量：屏幕验收包后复跑
+
+本轮在 Workbench 屏幕级验收和本地 mock cloud sync 纳入统一验收之后，复跑 MOCO dogfood 主链，继续验证外部项目可用性。
+
+复跑命令：
+
+```powershell
+npm run dogfood:codeagentcli -- --root D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO --plugin-dir D:\harness_repos\Harness_Next --command codeagentcli --run-id run-codeagentcli-screen-pack-20260615 --write-inputs --write-report --write-cloud-sync --include-recovery-demo --execute-recovery-demo
+```
+
+主链结果：
+
+| 字段 | 值 |
+| --- | --- |
+| status | `pass` |
+| run_id | `run-codeagentcli-screen-pack-20260615` |
+| run state | `validated` |
+| adapter_evidence_id | `ev-62acec78c50f6503` |
+| trace_correlation_id | `corr-cdc70e865e5c24b5` |
+| prompt_hash | `96cdc7616cd747695cc9e894e63c161120965d896ad3c48e6dd7e51edbe497a2` |
+| exit_code | `0` |
+| duration_ms | `19733` |
+| hook_gateway_blocked_count | `0` |
+| report_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\dogfood\codeagentcli-execute\run-codeagentcli-screen-pack-20260615-acceptance.md` |
+| cloud_sync_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\dogfood\codeagentcli-execute\run-codeagentcli-screen-pack-20260615-cloud-sync.json` |
+
+Recovery demo：
+
+| 字段 | 值 |
+| --- | --- |
+| run_id | `run-codeagentcli-screen-pack-20260615-recovery-demo` |
+| validation_status | `fail` |
+| failure_code | `missing_required_evidence` |
+| recovery_id | `recovery-run-codeagentcli-screen-pack-20260615-recovery-demo` |
+| next_actions | `collect_required_evidence, replay_checkpoint_state, rerun_validation` |
+| execution_status | `blocked` |
+| execution_id | `rex-c194843666e68a6a` |
+| recovery_plan_path | `D:\harness_repos\Harness_Next_E2E\moco-codeagentcli-execute-20260615-151938\MOCO\.harness\runs\run-codeagentcli-screen-pack-20260615-recovery-demo\recovery\plan.json` |
+
+当前边界：
+
+- 本轮没有新建 ccrt 会话；`http://127.0.0.1:3001` 当前不可连接，因此严格 ccrt trace correlation 仍未完成。
+- dogfood cloud sync 摘要已生成，但未回传真实云端服务端。
+- Workbench 已有屏幕级截图证据，但尚未把 MOCO run 的 trace correlation 在 Workbench 中做联动截图。
+
+## 10. 增量：验收包与 Recovery Demo
 
 本轮把 dogfood 脚本从“输出 JSON 结果”推进为“可生成 Markdown 验收报告，并可附带缺失 evidence 的 recovery demo”。
 
