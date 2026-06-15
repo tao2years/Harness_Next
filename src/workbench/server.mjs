@@ -1319,6 +1319,7 @@ tests|command_result|npm test</textarea></label>
           <label>审批人<input name="approver" value="reviewer" autocomplete="off" required></label>
           <label class="full">理由<input name="reason" value="Workbench 审批通过" autocomplete="off"></label>
           <button class="primary-button" type="submit">记录决策</button>
+          <p id="approval-signal" class="muted full" role="status"></p>
           <p id="approval-decision-status" class="muted full" role="status"></p>
         </form>
       </div>
@@ -2678,6 +2679,7 @@ function render(snapshot) {
   renderChanges(snapshot.changes ?? []);
   renderAdapters(snapshot.adapters ?? []);
   renderLifecycles(snapshot.lifecycles ?? []);
+  renderApprovalSignal(snapshot.approvals ?? null);
   renderPackages(snapshot.packages);
   renderInstances(snapshot.instances);
   renderGovernanceAudit(snapshot.governance?.audit ?? null);
@@ -2692,6 +2694,25 @@ function render(snapshot) {
   renderRecovery(snapshot.recovery);
   renderEvolution(snapshot.evolution);
   renderCloudConfigs(snapshot.cloud_configs);
+}
+
+function renderApprovalSignal(approvals) {
+  const form = document.getElementById('approval-decision-form');
+  const status = document.getElementById('approval-signal');
+  const latest = approvals?.latest_pending ?? null;
+  if (!form || !status) {
+    return;
+  }
+  if (!latest) {
+    status.textContent = '暂无待审批信号';
+    return;
+  }
+  form.elements.run_id.value = latest.run_id ?? 'latest';
+  form.elements.approval_id.value = latest.approval_id ?? '';
+  form.elements.reason.value = latest.reason
+    ? 'Workbench 审批通过：' + latest.reason
+    : 'Workbench 审批通过';
+  status.textContent = '已载入待审批 ' + (latest.approval_id ?? '') + ' · ' + (latest.source ?? 'approval') + ' · ' + (latest.stage_id ?? 'unknown stage');
 }
 
 function renderCloudConfigs(center) {

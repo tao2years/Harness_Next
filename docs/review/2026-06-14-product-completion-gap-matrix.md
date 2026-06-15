@@ -1,5 +1,28 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Workbench Approval Signal Autofill
+
+更新时间：2026-06-15
+
+本轮关闭审批信号需要手工复制到审批表单的问题：Workbench snapshot 已新增结构化 `approvals` 队列，Approval Decision 表单会自动加载最新 pending approval。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-workbench-approval-signal-autofill.md
+```
+
+已关闭：
+- Workbench snapshot 顶层新增 `approvals`。
+- 每个 run summary 新增 approval 统计、records 和 latest pending。
+- approval 来源可区分 stage execution、Auto Driver 和 recovery。
+- Approval Decision 表单自动填入最新 pending `run_id` 与 `approval_id`。
+- Runtime pending approval 统计修正为读取 `pending` 状态。
+
+仍需深化：
+- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- daemon 托管参数需要进入云端配置契约。
+- `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
+
 ## 最新更新：Auto Driver Scheduler Daemon
 
 更新时间：2026-06-15
@@ -21,9 +44,9 @@ docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
 - Workbench Run 列表展示 daemon 状态。
 
 仍需深化：
+- Workbench Approval Signal Autofill 已在后续增量落地。
 - daemon 托管参数需要进入云端配置契约。
 - Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
-- Approval Decision 表单需要自动消费 stage execution / Auto Driver approval signal。
 
 ## 最新更新：Lifecycle Recover Runtime API
 
@@ -48,7 +71,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 仍需深化：
 - Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
-- Approval Decision 表单需要自动消费 stage execution / Auto Driver approval signal。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 
 ## 最新更新：Workbench 云端配置治理面板
 
@@ -1474,7 +1497,7 @@ docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
 剩余缺口更新：
 - Auto Driver approval wait 后的 lease 与自动 resume 已在后续增量落地。
 - Lifecycle phase 级 approval wait / resume 汇总仍需深化。
-- Workbench approval signal 与审批表单自动联动仍需深化。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 
 # 最新更新：Auto Driver Lease / Resume
 
@@ -1496,7 +1519,7 @@ docs/trace/2026-06-15-auto-driver-lease-resume.md
 剩余缺口更新：
 - 队列 worker、外部进程级 lease 续约和 active lease 抢占保护已在后续增量落地。
 - Lifecycle phase 级 Auto Driver pause / resume 汇总仍需深化。
-- Workbench approval signal 与审批表单自动联动仍需深化。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 
 # 最新更新：Auto Driver Queue / Worker / Lease Renewal
 
@@ -1518,7 +1541,7 @@ docs/trace/2026-06-15-auto-driver-worker-lease-renewal.md
 剩余缺口更新：
 - scheduler tick、跨 run 调度、worker 心跳、stale retry 和 stale failure 已在后续增量落地。
 - Lifecycle phase 级 Auto Driver queue / worker / lease 状态汇总仍需深化。
-- Workbench approval signal 与审批表单自动联动仍需深化。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 
 # 最新更新：Auto Driver Scheduler / Heartbeat / Stale Retry
 

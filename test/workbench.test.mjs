@@ -8,7 +8,10 @@ import { tmpdir } from 'node:os';
 import { canonicalJson, sha256Hex } from '../src/core/hash.mjs';
 import {
   compilePackage,
+  createInstance,
   enqueueRunAutoDriver,
+  executeCurrentStage,
+  executeRunAutoDriver,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
   runAutoDriverSchedulerDaemon,
@@ -303,6 +306,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /api\/lifecycle\/start/);
     assert.match(appScript, /api\/lifecycle\/detail/);
     assert.match(appScript, /api\/lifecycle\/recover/);
+    assert.match(appScript, /renderApprovalSignal/);
+    assert.match(app, /id="approval-signal"/);
     assert.match(appScript, /renderLifecycles/);
     assert.match(appScript, /loadLifecycleDetail/);
     assert.match(appScript, /renderLifecycleDetail/);
@@ -432,6 +437,108 @@ test('workbench server serves the app shell and snapshot api', async () => {
   } finally {
     await close(server);
   }
+});
+
+test('workbench snapshot exposes pending approval signals for stage and auto driver', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-approval-signal-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-approval-signal',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow',
+            enforceability: 'enforced'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'require_approval',
+            enforceability: 'enforced',
+            reason: 'ci requires approval'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'approval signal instance'
+  });
+  for (const runId of ['run-stage-approval-signal', 'run-auto-approval-signal']) {
+    await startRun({
+      root,
+      runId,
+      request: 'approval signal run',
+      packageLockPath: compiled.packageLockPath,
+      instanceLockPath: instance.instanceLockPath,
+      runRequest: {
+        request: 'approval signal run',
+        inputs: {
+          'ci.run_check': {
+            check: runId,
+            command: process.execPath,
+            args: ['-e', `console.log(${JSON.stringify(runId)})`]
+          }
+        },
+        execution: {
+          mode: 'automatic',
+          auto_advance: true
+        },
+        trace: { provider: 'ccrt', required: false }
+      }
+    });
+  }
+  const stageExecution = await executeCurrentStage({
+    root,
+    runId: 'run-stage-approval-signal',
+    actor: 'workbench-stage'
+  });
+  const autoDriver = await executeRunAutoDriver({
+    root,
+    runId: 'run-auto-approval-signal',
+    actor: 'workbench-auto'
+  });
+
+  const snapshot = await buildWorkbenchSnapshot({ root });
+  const stageApproval = snapshot.approvals.pending.find((approval) => approval.run_id === 'run-stage-approval-signal');
+  const autoApproval = snapshot.approvals.pending.find((approval) => approval.run_id === 'run-auto-approval-signal');
+
+  assert.equal(stageExecution.status, 'approval_required');
+  assert.equal(autoDriver.status, 'paused');
+  assert.equal(snapshot.approvals.pending_count, 2);
+  assert.equal(stageApproval.approval_id, stageExecution.capabilities[0].approval_id);
+  assert.equal(stageApproval.source, 'stage_execution');
+  assert.equal(autoApproval.approval_id, autoDriver.pause.approval_id);
+  assert.equal(autoApproval.source, 'auto_driver');
+  assert.equal(snapshot.approvals.latest_pending.approval_id, autoDriver.pause.approval_id);
+  assert.equal(snapshot.runs.find((run) => run.run_id === 'run-auto-approval-signal').approvals.latest_pending.source, 'auto_driver');
 });
 
 test('workbench lifecycle orchestrator starts package instance and run facts', async () => {
@@ -3624,6 +3731,7 @@ test('workbench recovery center surfaces approval required recovery plans', asyn
       body: JSON.stringify({ run_id: 'run-recovery-approval', execute: true })
     });
     const execution = await executionResponse.json();
+    const pendingSnapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const decisionResponse = await fetch(`http://127.0.0.1:${port}/api/approvals/decide`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -3652,6 +3760,9 @@ test('workbench recovery center surfaces approval required recovery plans', asyn
     assert.equal(recovery.plan.required_approval, true);
     assert.equal(execution.status, 'approval_required');
     assert.match(execution.approval.approval_id, /^ap-/);
+    assert.equal(pendingSnapshot.approvals.latest_pending.approval_id, execution.approval.approval_id);
+    assert.equal(pendingSnapshot.approvals.latest_pending.source, 'recovery');
+    assert.equal(pendingSnapshot.approvals.pending_count, 1);
     assert.equal(decision.status, 'approved');
     assert.equal(approvedExecution.status, 'recovered');
     assert.equal(approvedExecution.approval_id, execution.approval.approval_id);

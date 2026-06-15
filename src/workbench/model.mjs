@@ -17,6 +17,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const traces = await readTraces(harnessRoot);
   const adapters = await readAdapters();
   const runs = await readRuns(harnessRoot, evidence, traces);
+  const approvals = summarizeWorkbenchApprovals(runs);
   const autoDriverScheduler = await readAutoDriverScheduler(harnessRoot);
   const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
@@ -40,6 +41,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     adapters,
     instances,
     runs,
+    approvals,
     auto_driver_scheduler: autoDriverScheduler,
     contexts,
     evidence,
@@ -1915,7 +1917,9 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     const instance = await readJsonFile(join(harnessRoot, 'runs', runId, 'instance.lock.json'), null);
     const packageLock = await readJsonFile(join(harnessRoot, 'runs', runId, 'package.lock.json'), null);
     const hookGateway = await readRunHookGateway(join(harnessRoot, 'runs', runId));
-    const autoDriver = await readRunAutoDriver(join(harnessRoot, 'runs', runId));
+    const runDir = join(harnessRoot, 'runs', runId);
+    const autoDriver = await readRunAutoDriver(runDir);
+    const approvals = await readRunApprovals(runDir, state, autoDriver);
     runs.push({
       run_id: runId,
       request: run?.request ?? null,
@@ -1937,10 +1941,69 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       adapter_bindings: instance?.adapter_bindings ?? [],
       hook_gateway: hookGateway,
       auto_driver: autoDriver,
+      approvals,
       stage_graph: summarizeStageGraph(packageLock, state?.current_stage ?? null)
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+async function readRunApprovals(runDir, state = null, autoDriver = null) {
+  const approvals = (await readJsonFiles(join(runDir, 'approvals')))
+    .filter((approval) => approval.approval_id)
+    .sort((a, b) => String(a.requested_at ?? '').localeCompare(String(b.requested_at ?? '')));
+  const records = approvals.map((approval) => summarizeApprovalRecord(approval, state, autoDriver));
+  return {
+    count: records.length,
+    pending_count: records.filter((approval) => approval.status === 'pending').length,
+    approved_count: records.filter((approval) => approval.status === 'approved').length,
+    rejected_count: records.filter((approval) => approval.status === 'rejected').length,
+    latest_pending: records.filter((approval) => approval.status === 'pending').at(-1) ?? null,
+    records
+  };
+}
+
+function summarizeApprovalRecord(approval, state = null, autoDriver = null) {
+  const source = autoDriver?.latest_lease?.pause?.approval_id === approval.approval_id
+    ? 'auto_driver'
+    : approval.capability === 'recovery.execute'
+      ? 'recovery'
+      : 'stage_execution';
+  return {
+    approval_id: approval.approval_id,
+    run_id: approval.run_id,
+    stage_id: approval.stage_id ?? state?.current_stage ?? null,
+    status: approval.status,
+    source,
+    actor: approval.actor ?? null,
+    capability: approval.capability ?? null,
+    subject: approval.subject ?? null,
+    reason: approval.reason ?? null,
+    policy_decision_id: approval.policy_decision_id ?? null,
+    requested_at: approval.requested_at ?? null,
+    approver: approval.approver ?? null,
+    decided_at: approval.decided_at ?? null
+  };
+}
+
+function summarizeWorkbenchApprovals(runs) {
+  const records = runs.flatMap((run) =>
+    (run.approvals?.records ?? []).map((approval) => ({
+      ...approval,
+      run_id: approval.run_id ?? run.run_id,
+      run_status: run.status,
+      current_stage: run.current_stage ?? null
+    }))
+  ).sort((a, b) => String(a.requested_at ?? '').localeCompare(String(b.requested_at ?? '')));
+  const pending = records.filter((approval) => approval.status === 'pending');
+  return {
+    count: records.length,
+    pending_count: pending.length,
+    approved_count: records.filter((approval) => approval.status === 'approved').length,
+    rejected_count: records.filter((approval) => approval.status === 'rejected').length,
+    latest_pending: pending.at(-1) ?? null,
+    pending
+  };
 }
 
 async function readRunAutoDriver(runDir) {

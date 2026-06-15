@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Workbench Approval Signal Autofill
+
+更新时间：2026-06-15
+
+Workbench 已经能从运行事实自动加载最新待审批信号。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-workbench-approval-signal-autofill.md
+```
+
+当前事实：
+- Workbench snapshot 顶层新增 `approvals`。
+- 每个 run summary 新增 approval 统计、`records` 和 `latest_pending`。
+- approval 来源可区分 `stage_execution`、`auto_driver` 和 `recovery`。
+- `approval-decision-form` 会自动填入最新 pending approval 的 `run_id` 与 `approval_id`。
+- Runtime run status 的 pending approval 统计已修正为读取 `pending`。
+
+当前仍待深化：
+- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- daemon 托管参数需要接入云端配置来源。
+- `codeagentcli.execute` adapter 需要真实外部项目 dogfood。
+
 ## 最新记忆：Auto Driver Scheduler Daemon
 
 更新时间：2026-06-15
@@ -22,7 +45,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
 - Workbench Run 列表展示 daemon 状态与 tick 数。
 
 当前仍待深化：
-- Workbench 需要把 stage execution / Auto Driver approval signal 自动带入 Approval Decision 表单。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 - Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
 - daemon 托管参数需要接入云端配置来源。
 
@@ -49,7 +72,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 
 当前仍待深化：
 - Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
-- Workbench 需要把 stage execution / Auto Driver approval signal 自动带入 Approval Decision 表单。
+- Workbench Approval Signal Autofill 已在后续增量落地。
 - Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
 
 ## 最新记忆：Lifecycle Recovery Phase View

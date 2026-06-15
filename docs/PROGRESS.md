@@ -1,5 +1,43 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Workbench Approval Signal Autofill
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Stage Execution、Auto Driver pause 和 Recovery Executor 产生的 approval request 纳入 Workbench snapshot 的结构化待审批队列，并让 Approval Decision 表单自动加载最新 pending approval。用户不再需要从 Recovery Center 或运行详情里手工复制 `approval_id`。
+
+已完成：
+
+- Workbench snapshot 新增顶层 `approvals`。
+- 每个 run summary 新增 `approvals.records`、`latest_pending` 和 pending / approved / rejected 统计。
+- approval record 增加 `source`，区分 `stage_execution`、`auto_driver` 和 `recovery`。
+- Workbench `approval-decision-form` 自动填入最新 pending approval 的 `run_id` 和 `approval_id`。
+- Workbench 页面新增 `approval-signal` 状态行。
+- Runtime run status 的 approval pending 统计修正为读取 `pending` 状态。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-workbench-approval-signal-autofill.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs
+node --check src\workbench\model.mjs
+node --check src\workbench\server.mjs
+node --test test\workbench.test.mjs --test-name-pattern "pending approval signals|recovery center surfaces approval|required|app shell"
+node --test test\kernel.test.mjs --test-name-pattern "recordCommandEvidence requests structured approval|approval decide CLI"
+```
+
+下一步优先级：
+1. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+2. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+3. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+4. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Auto Driver Scheduler Daemon
 
 更新时间：2026-06-15
@@ -38,7 +76,7 @@ node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 ```
 
 下一步优先级：
-1. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+1. Workbench Approval Signal Autofill 已在后续增量落地。
 2. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
 3. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。

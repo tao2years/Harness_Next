@@ -12025,7 +12025,7 @@ async function collectRunAuditReport({ root, runId }) {
     },
     approvals: {
       count: approvals.length,
-      pending_count: approvals.filter((approval) => approval.status === 'requested').length,
+      pending_count: approvals.filter((approval) => approval.status === 'pending').length,
       approved_count: approvals.filter((approval) => approval.status === 'approved').length,
       rejected_count: approvals.filter((approval) => approval.status === 'rejected').length
     },
