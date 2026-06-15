@@ -88,6 +88,8 @@ Workbench 操作入口：
 - 云端配置契约面板新增 Cloud Config Pull 表单。
 - 表单支持 endpoint、payload path、config type、dry-run、force 和 bearer token。
 - 提交后刷新 snapshot，云端配置草稿会立即反映到 Workbench 配置卡片。
+- Workbench snapshot 读取 `.harness/cloud-config/pulls/*.json`。
+- 云端配置契约面板展示最近一次 pull 的 dry-run/saved 状态、保存数、冲突数、无效数和来源。
 
 ## 回执
 

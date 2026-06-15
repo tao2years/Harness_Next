@@ -26,7 +26,10 @@ export async function buildWorkbenchSnapshot({ root }) {
   const evolution = await readEvolution(harnessRoot);
   const governance = await readGovernanceAudit(harnessRoot, instances, runs, evidence);
   const traceGraphs = await readTraceGraphs(harnessRoot, evidence, traces, governance.audit);
-  const cloudConfigs = await buildCloudConfigCenter({ root });
+  const cloudConfigs = {
+    ...await buildCloudConfigCenter({ root }),
+    pulls: await readCloudConfigPullReceipts(harnessRoot)
+  };
   const latestRun = await readJsonFile(join(harnessRoot, 'latest-run.json'), null);
 
   return {
@@ -2114,6 +2117,28 @@ async function readRunCloudSync(runDir) {
     endpoint: receipt.receipt?.endpoint ?? null,
     response_status: receipt.receipt?.response_status ?? null,
     kind: receipt.kind ?? null
+  }));
+  return {
+    count: records.length,
+    latest: records.at(-1) ?? null,
+    records
+  };
+}
+
+async function readCloudConfigPullReceipts(harnessRoot) {
+  const receipts = await readJsonFiles(join(harnessRoot, 'cloud-config', 'pulls'));
+  const records = receipts.map((receipt) => ({
+    pulled_at: receipt.pulled_at ?? null,
+    source: receipt.source ?? null,
+    dry_run: receipt.dry_run ?? false,
+    result_count: (receipt.results ?? []).length,
+    saved_count: (receipt.results ?? []).filter((result) => result.status === 'saved').length,
+    conflict_count: (receipt.results ?? []).filter((result) => result.status === 'conflict').length,
+    invalid_count: (receipt.results ?? []).filter((result) => result.status === 'invalid').length,
+    statuses: (receipt.results ?? []).map((result) => ({
+      config_type: result.config_type ?? null,
+      status: result.status ?? null
+    }))
   }));
   return {
     count: records.length,

@@ -2806,7 +2806,10 @@ function renderCloudConfigs(center) {
     target.innerHTML = '<div class="empty">暂无云端配置契约</div>';
     return;
   }
-  target.innerHTML = entries.map((entry) => {
+  const latestPull = center?.pulls?.latest
+    ? '<article class="item-card"><div class="item-head"><div><div class="item-title">Cloud Config Pull</div><div class="muted">' + escapeHtml(center.pulls.latest.pulled_at ?? '') + '</div></div><span class="badge ' + className(center.pulls.latest.conflict_count > 0 || center.pulls.latest.invalid_count > 0 ? 'blocked' : 'valid') + '">' + escapeHtml(center.pulls.latest.dry_run ? 'dry-run' : 'saved') + '</span></div><div class="muted">saved ' + escapeHtml(center.pulls.latest.saved_count ?? 0) + ' · conflicts ' + escapeHtml(center.pulls.latest.conflict_count ?? 0) + ' · invalid ' + escapeHtml(center.pulls.latest.invalid_count ?? 0) + ' · results ' + escapeHtml(center.pulls.latest.result_count ?? 0) + '</div><div class="muted">' + escapeHtml(center.pulls.latest.source?.endpoint ?? center.pulls.latest.source?.payload_path ?? 'local') + '</div></article>'
+    : '';
+  target.innerHTML = latestPull + entries.map((entry) => {
     const status = entry.validation?.ok ? 'valid' : 'invalid';
     const failures = (entry.validation?.failures ?? []).slice(0, 4).map((failure) => '<div class="muted">' + escapeHtml(failure) + '</div>').join('');
     const governance = renderCloudConfigGovernanceSummary(entry);
