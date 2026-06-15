@@ -1,5 +1,39 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Cloud Config 默认策略集来源审计联动
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Cloud Config Center 中的 ProjectProfile 默认策略集来源项接入 Governance Audit finding detail。用户在配置中心看到 resolved source 或 unresolved policy set 时，可以直接通过现有审计详情机制进入对应 finding。
+
+已完成：
+
+- `renderCloudConfigGovernanceSummary()` 识别 `project_profile_default_policy_set_unresolved` finding。
+- 默认策略集 resolved source 节点增加 `detail-link`、`data-audit-report-id`、`data-audit-finding-id`。
+- resolved source 节点增加 `data-policy-set-id` 和 `data-policy-source`。
+- unresolved policy set 节点也增加同样的审计 detail-link。
+- 复用现有 `/api/audit/report/detail` 和 `loadAuditReportDetailFromElement()`，不新增旁路交互。
+- 测试覆盖 Audit Detail API 按 finding id 打开，并确认 `refs.resolution_sources[]` 保留。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-policy-source-finding-linkage.md
+```
+
+已通过验证：
+
+```text
+node --check src\workbench\server.mjs
+node --test test\workbench.test.mjs --test-name-pattern "default policy set"
+```
+
+下一步优先级：
+1. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+2. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+3. 验证 `codeagentcli.execute` 长任务超时、真实模型失败和恢复链路。
+
 ## 最新增量：CodeAgentCLI Execute Dogfood Smoke
 
 更新时间：2026-06-15
@@ -32,9 +66,9 @@ node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|package scri
 ```
 
 下一步优先级：
-1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
-2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
-3. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+1. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+2. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+3. 验证 `codeagentcli.execute` 长任务超时、真实模型失败和恢复链路。
 
 ## 最新增量：MOCO CodeAgentCLI Execute 外部项目验证
 
@@ -78,9 +112,9 @@ MOCO run validate --run-id run-codeagentcli-isolated: pass
 ```
 
 下一步优先级：
-1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
-2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
-3. `codeagentcli.execute` dogfood smoke 已在后续增量落地。
+1. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+2. `codeagentcli.execute` dogfood smoke 已在后续增量落地。
+3. Cloud Config 默认策略集来源审计联动已在后续增量落地。
 
 ## 最新增量：ProjectProfile 默认策略集来源明细
 
@@ -113,9 +147,9 @@ node --test test\workbench.test.mjs --test-name-pattern "default policy set"
 ```
 
 下一步优先级：
-1. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
-2. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
-3. 将真实 dogfood 脚本沉淀为可重复执行的 e2e smoke。
+1. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+2. 将真实 dogfood 脚本沉淀为可重复执行的 e2e smoke。
+3. Cloud Config 默认策略集来源审计联动已在后续增量落地。
 
 ## 最新增量：Auto Driver Daemon 云端配置来源
 

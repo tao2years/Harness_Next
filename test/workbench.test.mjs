@@ -2654,14 +2654,25 @@ test('workbench snapshot links ProjectProfile default policy set audit findings'
     assert.equal(policySets.resolution_sources[0].source_label, 'Formalized Evolution Policy');
     assert.equal(policySets.resolution_sources[0].source_ref.policy_id, 'org-default');
     assert.deepEqual(policySets.unresolved_policy_set_ids, ['missing-policy']);
-    assert.equal(snapshot.governance.audit.latest_report.findings.some((finding) =>
-      finding.reason === 'project_profile_default_policy_set_unresolved' &&
-      finding.subject === 'cloud_config.project_profile.default_policy_set_ids'
-    ), true);
+    const finding = snapshot.governance.audit.latest_report.findings.find((item) =>
+      item.reason === 'project_profile_default_policy_set_unresolved' &&
+      item.subject === 'cloud_config.project_profile.default_policy_set_ids'
+    );
+    assert.equal(Boolean(finding), true);
+    const detailResponse = await fetch(
+      `http://127.0.0.1:${port}/api/audit/report/detail?report_id=${encodeURIComponent(snapshot.governance.audit.latest_report.report_id)}&finding_id=${encodeURIComponent(finding.finding_id)}`
+    );
+    const detail = await detailResponse.json();
+
+    assert.equal(detailResponse.status, 200);
+    assert.equal(detail.selected_finding.finding_id, finding.finding_id);
+    assert.equal(detail.selected_finding.refs.resolution_sources[0].source_label, 'Formalized Evolution Policy');
     assert.match(appScript, /renderCloudConfigGovernanceSummary/);
     assert.match(appScript, /default policy sets/);
     assert.match(appScript, /resolution_sources/);
     assert.match(appScript, /source_label/);
+    assert.match(appScript, /data-policy-set-id/);
+    assert.match(appScript, /data-policy-source/);
   } finally {
     await close(server);
   }

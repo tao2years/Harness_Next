@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Cloud Config 默认策略集来源审计联动
+
+Cloud Config Center 默认策略集来源项已经接入 Governance Audit finding detail：
+
+```text
+docs/trace/2026-06-15-cloud-policy-source-finding-linkage.md
+```
+
+已关闭的缺口：
+
+- ProjectProfile 默认策略集 resolved source 节点可以携带审计 detail-link。
+- unresolved policy set 节点可以携带审计 detail-link。
+- 节点包含 `data-policy-set-id` 和 `data-policy-source`，便于后续更细粒度定位。
+- 复用现有 `/api/audit/report/detail`，不新增旁路详情机制。
+- Workbench 测试确认 selected finding 的 `refs.resolution_sources[]` 保留。
+
+剩余缺口：
+
+- package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
+- `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联仍需深化。
+- 长任务超时、真实模型调用失败和恢复链路仍需专项验证。
+
 ## 最新审计增量：CodeAgentCLI Execute Dogfood Smoke
 
 真实外部项目 dogfood 已经沉淀为可重复执行的 smoke 脚本：
@@ -55,7 +77,7 @@ Dogfood 发现并修复：
 
 剩余缺口：
 
-- Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动可以继续深化。
+- Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动已在后续增量落地。
 - package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
 - 外部 dogfood smoke 已在后续增量落地。
 
@@ -78,7 +100,7 @@ docs/trace/2026-06-15-project-profile-policy-source-detail.md
 
 剩余缺口：
 
-- Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动可以继续深化。
+- Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动已在后续增量落地。
 - package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
 
 ## 最新审计增量：Auto Driver Daemon 云端配置来源
@@ -101,7 +123,7 @@ docs/trace/2026-06-15-auto-driver-daemon-cloud-config.md
 剩余缺口：
 
 - `codeagentcli.execute` adapter 外部项目 dogfood 已完成，后续可沉淀为自动化 e2e smoke。
-- 默认策略集解析来源展示已细化，后续可增加点击联动和 audit anchor 引用。
+- 默认策略集解析来源展示和点击联动已落地，后续可增加 audit anchor 引用。
 
 ## 最新审计增量：Lifecycle Recovery Governance Audit
 
