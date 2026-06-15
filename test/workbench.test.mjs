@@ -11,6 +11,7 @@ import {
   enqueueRunAutoDriver,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
+  runAutoDriverSchedulerDaemon,
   startLifecycleRun,
   startRun
 } from '../src/runtime/kernel.mjs';
@@ -197,11 +198,21 @@ test('workbench snapshot exposes Auto Driver scheduler and queue heartbeat facts
     actor: 'snapshot-scheduler',
     staleJobMs: 300000
   });
+  await runAutoDriverSchedulerDaemon({
+    root,
+    actor: 'snapshot-daemon',
+    intervalMs: 0,
+    maxTicks: 1,
+    staleJobMs: 300000
+  });
 
   const snapshot = await buildWorkbenchSnapshot({ root });
 
-  assert.equal(snapshot.auto_driver_scheduler.latest.actor, 'snapshot-scheduler');
+  assert.equal(snapshot.auto_driver_scheduler.latest.actor, 'snapshot-daemon:tick');
   assert.equal(snapshot.auto_driver_scheduler.latest.scanned_run_count, 1);
+  assert.equal(snapshot.auto_driver_scheduler.daemon.actor, 'snapshot-daemon');
+  assert.equal(snapshot.auto_driver_scheduler.daemon.tick_count, 1);
+  assert.equal(snapshot.auto_driver_scheduler.daemon_lock.status, 'released');
   assert.equal(snapshot.auto_driver_scheduler.event_log.status, 'valid');
   assert.equal(snapshot.runs[0].auto_driver.queue[0].status, 'running');
   assert.equal(snapshot.runs[0].auto_driver.queue[0].heartbeat_count, 2);

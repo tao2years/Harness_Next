@@ -1,5 +1,30 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Auto Driver Scheduler Daemon
+
+更新时间：2026-06-15
+
+本轮关闭 scheduler tick 只能手动触发的问题：Runtime 已新增 `runAutoDriverSchedulerDaemon()`，可以通过部署级 lock 托管 scheduler tick 循环，并将 daemon session、lock 状态和 tick 事件写入 Harness 事实。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
+```
+
+已关闭：
+- Runtime API 新增 `runAutoDriverSchedulerDaemon()`。
+- CLI 新增 `run auto-driver-daemon`。
+- daemon lock 防止多个调度循环同时消费 queue。
+- daemon session 写入 `.harness/scheduler/auto-driver/daemon/`。
+- Scheduler event ledger 记录 daemon 生命周期。
+- Workbench snapshot 展示 daemon 与 lock。
+- Workbench Run 列表展示 daemon 状态。
+
+仍需深化：
+- daemon 托管参数需要进入云端配置契约。
+- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- Approval Decision 表单需要自动消费 stage execution / Auto Driver approval signal。
+
 ## 最新更新：Lifecycle Recover Runtime API
 
 更新时间：2026-06-15
@@ -21,7 +46,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 - Lifecycle event ledger 记录恢复事实。
 
 仍需深化：
-- scheduler tick 需要从手动触发升级为后台进程或云端定时任务。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
 - Approval Decision 表单需要自动消费 stage execution / Auto Driver approval signal。
 
@@ -113,7 +138,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
-- Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -1513,7 +1538,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
 - Workbench snapshot 中的 scheduler latest tick 和 queue heartbeat 字段。
 
 剩余缺口更新：
-- 真正后台进程或云端定时任务托管仍需深化。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Lifecycle phase 级 scheduler / heartbeat / stale retry 汇总已在后续增量落地。
 - Workbench Scheduler Console 仍可继续增强。
 

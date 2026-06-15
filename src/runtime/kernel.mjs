@@ -5388,6 +5388,229 @@ export async function runAutoDriverScheduler({
   return record;
 }
 
+export async function runAutoDriverSchedulerDaemon({
+  root,
+  actor = 'auto-driver-daemon',
+  intervalMs = 30000,
+  maxTicks = null,
+  lockTtlMs = 60000,
+  maxRuns = 10,
+  maxJobsPerRun = 1,
+  staleJobMs = 300000,
+  retryLimit = 2
+}) {
+  await initWorkspace({ root });
+  const startedAt = new Date().toISOString();
+  const daemonId = `add-${sha256Hex({ actor, started_at: startedAt }).slice(0, 16)}`;
+  const schedulerDir = join(harnessPath(root), 'scheduler', 'auto-driver');
+  const daemonDir = join(schedulerDir, 'daemon');
+  const sessionsDir = join(daemonDir, 'sessions');
+  const eventsPath = join(schedulerDir, 'events.jsonl');
+  await ensureDir(sessionsDir);
+  const lock = await acquireAutoDriverSchedulerDaemonLock({
+    daemonDir,
+    eventsPath,
+    daemonId,
+    actor,
+    lockTtlMs
+  });
+  const tickLimit = Number.isInteger(maxTicks) && maxTicks > 0 ? maxTicks : null;
+  const interval = Number.isInteger(intervalMs) && intervalMs >= 0 ? intervalMs : 30000;
+  const ticks = [];
+  let status = 'completed';
+  let error = null;
+  await appendEvent(eventsPath, {
+    daemon_id: daemonId,
+    type: 'auto_driver.scheduler.daemon_started',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'running',
+      interval_ms: interval,
+      max_ticks: tickLimit,
+      lock_ttl_ms: lockTtlMs,
+      lock_expires_at: lock.expires_at
+    }
+  });
+  try {
+    while (tickLimit === null || ticks.length < tickLimit) {
+      await refreshAutoDriverSchedulerDaemonLock({
+        daemonDir,
+        daemonId,
+        actor,
+        lockTtlMs
+      });
+      const tick = await runAutoDriverScheduler({
+        root,
+        actor: `${actor}:tick`,
+        maxRuns,
+        maxJobsPerRun,
+        staleJobMs,
+        retryLimit
+      });
+      ticks.push({
+        scheduler_id: tick.scheduler_id,
+        status: tick.status,
+        processed_job_count: tick.processed_job_count,
+        requeued_job_count: tick.requeued_job_count,
+        failed_stale_job_count: tick.failed_stale_job_count,
+        started_at: tick.started_at,
+        completed_at: tick.completed_at
+      });
+      await appendEvent(eventsPath, {
+        daemon_id: daemonId,
+        scheduler_id: tick.scheduler_id,
+        type: 'auto_driver.scheduler.daemon_tick_completed',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: tick.status,
+          tick_index: ticks.length,
+          processed_job_count: tick.processed_job_count,
+          requeued_job_count: tick.requeued_job_count,
+          failed_stale_job_count: tick.failed_stale_job_count
+        }
+      });
+      if (tickLimit !== null && ticks.length >= tickLimit) {
+        break;
+      }
+      await sleep(interval);
+    }
+  } catch (caught) {
+    status = 'failed';
+    error = caught.message;
+  } finally {
+    const completedAt = new Date().toISOString();
+    const record = {
+      schema_version: 1,
+      daemon_id: daemonId,
+      status,
+      actor,
+      started_at: startedAt,
+      completed_at: completedAt,
+      interval_ms: interval,
+      max_ticks: tickLimit,
+      lock_ttl_ms: lockTtlMs,
+      tick_count: ticks.length,
+      ticks,
+      error
+    };
+    await writeJsonFile(join(sessionsDir, `${daemonId}.json`), record);
+    await writeJsonFile(join(daemonDir, 'latest.json'), record);
+    await releaseAutoDriverSchedulerDaemonLock({
+      daemonDir,
+      daemonId,
+      actor,
+      status
+    });
+    await appendEvent(eventsPath, {
+      daemon_id: daemonId,
+      type: 'auto_driver.scheduler.daemon_stopped',
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status,
+        tick_count: ticks.length,
+        error
+      }
+    });
+    if (status === 'failed') {
+      throw new Error(error);
+    }
+    return record;
+  }
+}
+
+async function acquireAutoDriverSchedulerDaemonLock({
+  daemonDir,
+  eventsPath,
+  daemonId,
+  actor,
+  lockTtlMs
+}) {
+  const lockPath = join(daemonDir, 'lock.json');
+  const existing = await readJsonFile(lockPath, null);
+  const now = Date.now();
+  const existingExpiresAt = Date.parse(existing?.expires_at ?? '');
+  if (existing?.status === 'active' && Number.isFinite(existingExpiresAt) && existingExpiresAt > now) {
+    throw new Error(`Auto Driver scheduler daemon lock is active: ${existing.daemon_id}`);
+  }
+  const acquiredAt = new Date(now).toISOString();
+  const ttl = Number.isInteger(lockTtlMs) && lockTtlMs > 0 ? lockTtlMs : 60000;
+  const lock = {
+    schema_version: 1,
+    daemon_id: daemonId,
+    status: 'active',
+    actor,
+    acquired_at: acquiredAt,
+    heartbeat_at: acquiredAt,
+    expires_at: new Date(now + ttl).toISOString(),
+    replaced_daemon_id: existing?.daemon_id ?? null,
+    replaced_status: existing?.status ?? null
+  };
+  await writeJsonFile(lockPath, lock);
+  await appendEvent(eventsPath, {
+    daemon_id: daemonId,
+    type: 'auto_driver.scheduler.daemon_lock_acquired',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'active',
+      expires_at: lock.expires_at,
+      replaced_daemon_id: lock.replaced_daemon_id
+    }
+  });
+  return lock;
+}
+
+async function refreshAutoDriverSchedulerDaemonLock({
+  daemonDir,
+  daemonId,
+  actor,
+  lockTtlMs
+}) {
+  const lockPath = join(daemonDir, 'lock.json');
+  const existing = await readJsonFile(lockPath, null);
+  if (existing?.daemon_id !== daemonId || existing.status !== 'active') {
+    throw new Error(`Auto Driver scheduler daemon lock lost: ${daemonId}`);
+  }
+  const heartbeatAt = new Date().toISOString();
+  const ttl = Number.isInteger(lockTtlMs) && lockTtlMs > 0 ? lockTtlMs : 60000;
+  const lock = {
+    ...existing,
+    actor,
+    heartbeat_at: heartbeatAt,
+    expires_at: new Date(Date.now() + ttl).toISOString()
+  };
+  await writeJsonFile(lockPath, lock);
+  return lock;
+}
+
+async function releaseAutoDriverSchedulerDaemonLock({
+  daemonDir,
+  daemonId,
+  actor,
+  status
+}) {
+  const lockPath = join(daemonDir, 'lock.json');
+  const existing = await readJsonFile(lockPath, null);
+  if (existing?.daemon_id !== daemonId) {
+    return null;
+  }
+  const releasedAt = new Date().toISOString();
+  const lock = {
+    ...existing,
+    status: status === 'failed' ? 'failed' : 'released',
+    actor,
+    released_at: releasedAt,
+    heartbeat_at: releasedAt
+  };
+  await writeJsonFile(lockPath, lock);
+  return lock;
+}
+
+function sleep(ms) {
+  return new Promise((resolveSleep) => {
+    setTimeout(resolveSleep, ms);
+  });
+}
+
 async function driveRunStages({
   root,
   runId,

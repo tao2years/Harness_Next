@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-auto-driver-scheduler-daemon.md`
+   Auto Driver Scheduler Daemon，记录 scheduler tick 从一次性调用进入部署级 lock、循环托管、daemon session 和 Workbench 可观测面的实现。
 2. `docs/trace/2026-06-15-lifecycle-recover-runtime-api.md`
    Lifecycle Recover Runtime API，记录生命周期恢复从 phase 建议动作进入 Runtime API、CLI、Workbench 和恢复事实目录的实现。
 2. `docs/design/cloud-user-config-fields.md`

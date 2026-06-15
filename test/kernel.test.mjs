@@ -33,6 +33,7 @@ import {
   runAutoDriverWorker,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
+  runAutoDriverSchedulerDaemon,
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
@@ -2131,6 +2132,119 @@ test('runAutoDriverScheduler processes queued jobs across runs', async () => {
     'auto_driver.scheduler.tick_started',
     'auto_driver.scheduler.tick_completed'
   ]);
+});
+
+test('runAutoDriverSchedulerDaemon owns a deployment lock and records bounded ticks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-daemon-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'auto-driver-daemon-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'auto driver daemon validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-auto-daemon',
+    request: 'auto driver daemon validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'auto driver daemon validation',
+      inputs: {
+        'ci.run_check': {
+          check: 'daemon',
+          command: process.execPath,
+          args: ['-e', 'console.log("daemon")']
+        }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  await enqueueRunAutoDriver({ root, runId: 'run-auto-daemon', actor: 'daemon-test' });
+
+  const daemon = await runAutoDriverSchedulerDaemon({
+    root,
+    actor: 'daemon-test',
+    intervalMs: 0,
+    maxTicks: 2,
+    lockTtlMs: 30000
+  });
+  const daemonLatest = JSON.parse(await readFile(join(root, '.harness', 'scheduler', 'auto-driver', 'daemon', 'latest.json'), 'utf8'));
+  const daemonLock = JSON.parse(await readFile(join(root, '.harness', 'scheduler', 'auto-driver', 'daemon', 'lock.json'), 'utf8'));
+  const schedulerEvents = await readEvents(join(root, '.harness', 'scheduler', 'auto-driver', 'events.jsonl'));
+
+  assert.equal(daemon.status, 'completed');
+  assert.equal(daemon.tick_count, 2);
+  assert.equal(daemon.ticks[0].processed_job_count, 1);
+  assert.equal(daemonLatest.daemon_id, daemon.daemon_id);
+  assert.equal(daemonLock.status, 'released');
+  assert.equal((await statusRun({ root, runId: 'run-auto-daemon' })).status, 'completed');
+  assert.equal(schedulerEvents.some((event) => event.type === 'auto_driver.scheduler.daemon_started'), true);
+  assert.equal(schedulerEvents.some((event) => event.type === 'auto_driver.scheduler.daemon_tick_completed'), true);
+  assert.equal(schedulerEvents.some((event) => event.type === 'auto_driver.scheduler.daemon_stopped'), true);
+
+  const activeLock = {
+    ...daemonLock,
+    daemon_id: 'add-active',
+    status: 'active',
+    expires_at: new Date(Date.now() + 60000).toISOString()
+  };
+  await writeFile(
+    join(root, '.harness', 'scheduler', 'auto-driver', 'daemon', 'lock.json'),
+    `${JSON.stringify(activeLock, null, 2)}\n`,
+    'utf8'
+  );
+  await assert.rejects(
+    () => runAutoDriverSchedulerDaemon({ root, actor: 'daemon-test-2', maxTicks: 1, intervalMs: 0 }),
+    /daemon lock is active/
+  );
 });
 
 test('Auto Driver scheduler handles stale running jobs and worker heartbeats', async () => {

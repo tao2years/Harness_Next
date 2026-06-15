@@ -3373,12 +3373,15 @@ function renderRuns(runs, scheduler) {
   const schedulerLine = scheduler?.latest
     ? ' · Auto Scheduler ' + escapeHtml(scheduler.latest.processed_job_count ?? 0) + ' jobs / requeued ' + escapeHtml(scheduler.latest.requeued_job_count ?? 0) + ' / failed stale ' + escapeHtml(scheduler.latest.failed_stale_job_count ?? 0)
     : '';
+  const daemonLine = scheduler?.daemon
+    ? ' · Daemon ' + escapeHtml(scheduler.daemon.status ?? 'unknown') + ' ticks ' + escapeHtml(scheduler.daemon.tick_count ?? 0)
+    : '';
   target.innerHTML = runs.map((run) => {
     const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : '未知 Package';
     const autoDriver = run.auto_driver
       ? ' · Auto Queue ' + escapeHtml(run.auto_driver.pending_queue_count ?? 0) + '/' + escapeHtml(run.auto_driver.queue_count ?? 0)
       : '';
-    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + schedulerLine + '</span></div>';
+    return '<div class="run-row"><strong>' + escapeHtml(run.run_id) + '</strong><span class="badge ' + className(run.status) + '">' + escapeHtml(run.status) + '</span><span>' + escapeHtml(run.current_stage ?? 'none') + '</span><span class="muted">' + escapeHtml(pkg) + ' · Evidence ' + escapeHtml(run.evidence_count ?? 0) + ' · Hook Gateway ' + escapeHtml(run.hook_gateway?.record_count ?? 0) + '/' + escapeHtml(run.hook_gateway?.blocked_count ?? 0) + autoDriver + schedulerLine + daemonLine + '</span></div>';
   }).join('');
 }
 

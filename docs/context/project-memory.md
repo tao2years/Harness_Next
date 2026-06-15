@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Auto Driver Scheduler Daemon
+
+更新时间：2026-06-15
+
+Auto Driver scheduler 已经从单次 tick 推进为可托管的调度守护循环。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
+```
+
+当前事实：
+- `runAutoDriverSchedulerDaemon()` 会获取 `.harness/scheduler/auto-driver/daemon/lock.json`。
+- daemon 会按 `interval_ms` 循环调用 `runAutoDriverScheduler()`。
+- 支持 `max_ticks`，云端定时任务可以用 `max_ticks = 1` 执行单次托管 tick。
+- 未过期 active lock 会拒绝新 daemon，避免重复消费 queue。
+- daemon session 写入 `.harness/scheduler/auto-driver/daemon/sessions/{daemon_id}.json` 与 `latest.json`。
+- Scheduler event ledger 会写入 daemon lock、start、tick completed 和 stopped 事件。
+- Workbench snapshot 暴露 `auto_driver_scheduler.daemon` 与 `auto_driver_scheduler.daemon_lock`。
+- Workbench Run 列表展示 daemon 状态与 tick 数。
+
+当前仍待深化：
+- Workbench 需要把 stage execution / Auto Driver approval signal 自动带入 Approval Decision 表单。
+- Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
+- daemon 托管参数需要接入云端配置来源。
+
 ## 最新记忆：Lifecycle Recover Runtime API
 
 更新时间：2026-06-15
@@ -22,7 +48,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 - 恢复动作已覆盖 Auto Driver stale failure retry、scheduler tick、run recovery plan 执行和 pending approval resume。
 
 当前仍待深化：
-- scheduler tick 需要托管为后台进程或云端定时任务。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Workbench 需要把 stage execution / Auto Driver approval signal 自动带入 Approval Decision 表单。
 - Lifecycle Recovery phase 需要纳入 Governance Audit coverage。
 
@@ -75,7 +101,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
 - Workbench snapshot 暴露 `auto_driver_scheduler.latest`、scheduler event log 和 queue heartbeat 字段。
 
 当前仍待深化：
-- 需要把 scheduler tick 托管为真正后台进程或云端定时任务。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Lifecycle phase 级恢复视图已在后续增量落地。
 - Workbench 可以继续扩展 Scheduler Console。
 
@@ -357,7 +383,7 @@ Auto Driver：
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

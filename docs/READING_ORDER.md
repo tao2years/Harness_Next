@@ -3,13 +3,14 @@
 ## 当前推荐入口
 
 1. `docs/PROGRESS.md`
-2. `docs/trace/2026-06-15-lifecycle-recover-runtime-api.md`
-3. `docs/design/cloud-user-config-fields.md`
-4. `docs/design/cloud-config-contract.md`
-5. `docs/trace/2026-06-15-cloud-project-profile-defaults.md`
-6. `docs/trace/2026-06-15-cloud-config-governance-findings.md`
-7. `docs/trace/2026-06-15-project-profile-default-policy-sets.md`
-8. `docs/trace/2026-06-15-cloud-config-governance-linkage.md`
+2. `docs/trace/2026-06-15-auto-driver-scheduler-daemon.md`
+3. `docs/trace/2026-06-15-lifecycle-recover-runtime-api.md`
+4. `docs/design/cloud-user-config-fields.md`
+5. `docs/design/cloud-config-contract.md`
+6. `docs/trace/2026-06-15-cloud-project-profile-defaults.md`
+7. `docs/trace/2026-06-15-cloud-config-governance-findings.md`
+8. `docs/trace/2026-06-15-project-profile-default-policy-sets.md`
+9. `docs/trace/2026-06-15-cloud-config-governance-linkage.md`
 6. `docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md`
 6. `docs/trace/2026-06-15-cloud-run-request-to-run.md`
 4. `docs/trace/2026-06-15-cloud-instance-config-to-instance.md`

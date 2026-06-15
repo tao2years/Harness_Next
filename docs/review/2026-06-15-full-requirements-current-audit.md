@@ -2,6 +2,30 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Auto Driver Scheduler Daemon
+
+Auto Driver scheduler 已经从手动单次 tick 推进为可托管守护循环：
+
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
+```
+
+已关闭的缺口：
+
+- Runtime 新增 `runAutoDriverSchedulerDaemon()`。
+- CLI 新增 `run auto-driver-daemon`。
+- daemon 具备部署级 lock，防止多实例重复消费 queue。
+- daemon 支持 bounded tick，云端定时任务可用 `--max-ticks 1`。
+- daemon session、lock 和 tick 事件都落入 `.harness/scheduler/auto-driver/`。
+- Workbench snapshot 暴露 daemon session 与 lock 状态。
+- Workbench Run 列表展示 daemon 状态与 tick 数。
+
+剩余缺口：
+
+- daemon interval、lock TTL、max runs、retry limit 需要接入云端配置来源。
+- Lifecycle Recovery phase 仍需要进入 Governance Audit coverage。
+- 审批信号需要自动带入 Workbench Approval Decision 表单。
+
 ## 最新审计增量：Lifecycle Recover Runtime API
 
 生命周期恢复已经从可观察视图推进为 Runtime 可执行入口：
@@ -22,7 +46,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 
 剩余缺口：
 
-- scheduler tick 仍需要部署为后台进程或云端定时任务。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Lifecycle Recovery phase 仍需要进入 Governance Audit coverage。
 - 审批信号需要自动带入 Workbench Approval Decision 表单。
 
@@ -123,7 +147,7 @@ docs/trace/2026-06-15-cloud-run-request-to-run.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 将 schema validation finding 纳入发布前治理审查。
-- Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 
 ## 最新审计增量：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -428,7 +452,7 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义：让自动驱动具备外部进程级长任务控制能力。
+1. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 2. Lifecycle resume / recover：让生命周期启动链路可按 phase 恢复。
 3. Workbench approval signal 联动：把 stage execution / Auto Driver 中的 approval signal 自动带入审批操作。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
@@ -588,7 +612,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
 
 剩余缺口：
 
-- 需要把 scheduler tick 托管为真正后台进程或云端定时任务。
+- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 - Lifecycle phase 级恢复视图已在后续增量落地，下一步是 Runtime API 执行动作。
 - Workbench 可以继续扩展 Scheduler Console。
 

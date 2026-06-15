@@ -50,6 +50,7 @@ import {
   runAutoDriverWorker,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
+  runAutoDriverSchedulerDaemon,
   distillContext,
   governPromotedContext,
   unloadContext,
@@ -73,7 +74,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'renew-auto-driver-lease'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'auto-driver-daemon', 'renew-auto-driver-lease'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -349,6 +350,15 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--retry-limit') {
       parsed.retryLimit = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--max-ticks') {
+      parsed.maxTicks = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--interval-ms') {
+      parsed.intervalMs = parsePositiveInteger(requireOptionValue(args, index, token), token);
+      index += 1;
+    } else if (token === '--lock-ttl-ms') {
+      parsed.lockTtlMs = parsePositiveInteger(requireOptionValue(args, index, token), token);
       index += 1;
     } else if (token === '--approval-id') {
       parsed.approvalId = requireOptionValue(args, index, token);
@@ -788,6 +798,19 @@ export async function runCli(argv = process.argv.slice(2)) {
     return runAutoDriverScheduler({
       root: args.root,
       actor: args.actor ?? 'cli-scheduler',
+      maxRuns: args.maxRuns ?? args.limit ?? 10,
+      maxJobsPerRun: args.maxJobsPerRun ?? 1,
+      staleJobMs: args.staleJobMs ?? 300000,
+      retryLimit: args.retryLimit ?? 2
+    });
+  }
+  if (command === 'auto-driver-daemon') {
+    return runAutoDriverSchedulerDaemon({
+      root: args.root,
+      actor: args.actor ?? 'cli-daemon',
+      intervalMs: args.intervalMs ?? 30000,
+      maxTicks: args.maxTicks ?? null,
+      lockTtlMs: args.lockTtlMs ?? 60000,
       maxRuns: args.maxRuns ?? args.limit ?? 10,
       maxJobsPerRun: args.maxJobsPerRun ?? 1,
       staleJobMs: args.staleJobMs ?? 300000,

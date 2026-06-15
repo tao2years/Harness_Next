@@ -1999,6 +1999,8 @@ async function readRunAutoDriver(runDir) {
 async function readAutoDriverScheduler(harnessRoot) {
   const schedulerDir = join(harnessRoot, 'scheduler', 'auto-driver');
   const latest = await readJsonFile(join(schedulerDir, 'latest.json'), null);
+  const latestDaemon = await readJsonFile(join(schedulerDir, 'daemon', 'latest.json'), null);
+  const daemonLock = await readJsonFile(join(schedulerDir, 'daemon', 'lock.json'), null);
   const eventsPath = join(schedulerDir, 'events.jsonl');
   const events = await readEvents(eventsPath);
   const validation = events.length > 0
@@ -2027,6 +2029,36 @@ async function readAutoDriverScheduler(harnessRoot) {
             reconciliation: result.reconciliation ?? null,
             worker: result.worker ?? null
           }))
+        }
+      : null,
+    daemon: latestDaemon
+      ? {
+          daemon_id: latestDaemon.daemon_id,
+          status: latestDaemon.status,
+          actor: latestDaemon.actor,
+          started_at: latestDaemon.started_at,
+          completed_at: latestDaemon.completed_at,
+          interval_ms: latestDaemon.interval_ms ?? null,
+          max_ticks: latestDaemon.max_ticks ?? null,
+          lock_ttl_ms: latestDaemon.lock_ttl_ms ?? null,
+          tick_count: latestDaemon.tick_count ?? 0,
+          ticks: (latestDaemon.ticks ?? []).map((tick) => ({
+            scheduler_id: tick.scheduler_id,
+            status: tick.status,
+            processed_job_count: tick.processed_job_count ?? 0,
+            requeued_job_count: tick.requeued_job_count ?? 0,
+            failed_stale_job_count: tick.failed_stale_job_count ?? 0
+          }))
+        }
+      : null,
+    daemon_lock: daemonLock
+      ? {
+          daemon_id: daemonLock.daemon_id,
+          status: daemonLock.status,
+          actor: daemonLock.actor,
+          heartbeat_at: daemonLock.heartbeat_at ?? null,
+          expires_at: daemonLock.expires_at ?? null,
+          released_at: daemonLock.released_at ?? null
         }
       : null,
     event_log: {

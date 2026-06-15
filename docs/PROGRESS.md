@@ -1,5 +1,49 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Auto Driver Scheduler Daemon
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Auto Driver scheduler 从“单次 tick”推进为“可托管的调度守护循环”。Runtime 现在可以通过 `runAutoDriverSchedulerDaemon()` 获取部署级 lock，按间隔循环执行 scheduler tick，记录 daemon session、lock 状态和 tick 事件；CLI 与 Workbench snapshot 也已接入该事实链。
+
+已完成：
+
+- 新增 Runtime API `runAutoDriverSchedulerDaemon()`。
+- 新增 CLI 子命令 `run auto-driver-daemon`。
+- CLI 支持 `--max-ticks`、`--interval-ms`、`--lock-ttl-ms`、`--max-runs`、`--max-jobs-per-run`、`--stale-job-ms`、`--retry-limit` 和 `--actor`。
+- 新增 daemon lock：`.harness/scheduler/auto-driver/daemon/lock.json`。
+- 新增 daemon session：`.harness/scheduler/auto-driver/daemon/sessions/{daemon_id}.json` 与 `latest.json`。
+- Scheduler event ledger 新增 `daemon_lock_acquired`、`daemon_started`、`daemon_tick_completed` 和 `daemon_stopped`。
+- 未过期 active lock 会拒绝第二个 daemon，避免重复消费 queue。
+- Workbench snapshot 新增 `auto_driver_scheduler.daemon` 与 `auto_driver_scheduler.daemon_lock`。
+- Workbench Run 列表展示 daemon 状态与 tick 数。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs
+node --check scripts\harness-next.mjs
+node --check src\workbench\model.mjs
+node --check src\workbench\server.mjs
+node --test test\kernel.test.mjs --test-name-pattern "runAutoDriverSchedulerDaemon|runAutoDriverScheduler processes"
+node --test test\codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler|app shell"
+```
+
+下一步优先级：
+1. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
+2. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
+3. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+5. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Lifecycle Recover Runtime API
 
 更新时间：2026-06-15
@@ -36,7 +80,7 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle recover|lifec
 ```
 
 下一步优先级：
-1. 将 scheduler tick 托管为后台进程或云端定时任务，定义部署级锁、循环间隔和关闭语义。
+1. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 2. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
 3. 把 Lifecycle Recovery phase 纳入 Governance Audit coverage。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
@@ -76,7 +120,7 @@ node --test test/workbench.test.mjs --test-name-pattern "lifecycle detail|lifecy
 
 下一步优先级：
 1. Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
-2. 将 scheduler tick 托管为后台进程或云端定时任务，定义部署级锁、循环间隔和关闭语义。
+2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -120,7 +164,7 @@ node --test test/workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 
 下一步优先级：
 1. Lifecycle phase 级恢复视图已在后续增量落地，下一步是 Runtime API 执行动作。
-2. 将 scheduler tick 托管为后台进程或云端定时任务，定义部署级锁、循环间隔和关闭语义。
+2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 3. Workbench 将 stage execution / Auto Driver approval signal 与 Approval Decision 表单自动联动。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -281,7 +325,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|stage executo
 
 下一步优先级：
 1. 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义已在后续增量落地。
-2. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 3. Lifecycle phase 级 resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -319,7 +363,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|ProjectProfil
 下一步优先级：
 1. 将默认策略集解析来源展示为更细的来源标签。
 2. Stage executor resume / recover。
-3. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+3. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 4. Lifecycle recover Runtime API 已在后续增量落地。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -359,7 +403,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|contract publ
 1. Cloud Config Center 与 Governance Audit finding 已在后续增量建立点击跳转关系。
 2. 默认策略集解析结果已在后续增量展示到 Cloud Config Center 的 ProjectProfile 条目。
 3. Stage executor resume / recover。
-4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -395,7 +439,7 @@ node --test test/workbench.test.mjs
 1. ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
 2. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 3. Stage executor resume / recover。
-4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -437,7 +481,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 1. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 2. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 3. Stage executor resume / recover。
-4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -478,7 +522,7 @@ node --test test/cloud-config.test.mjs
 1. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 2. 将 schema validation finding 纳入 Governance Audit Report。
 3. Stage executor resume / recover。
-4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -535,7 +579,7 @@ node --test test/workbench.test.mjs --test-name-pattern "auto-drives automatic|e
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver 后台进程或云端定时任务托管、部署级锁、循环间隔和关闭语义。
+4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

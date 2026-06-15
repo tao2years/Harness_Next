@@ -307,6 +307,40 @@ test('parseCliArgs dispatches supported harness commands', () => {
     retryLimit: 3,
     actor: 'scheduler'
   });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'auto-driver-daemon',
+    '--root',
+    'D:/repo',
+    '--max-ticks',
+    '2',
+    '--interval-ms',
+    '100',
+    '--lock-ttl-ms',
+    '60000',
+    '--max-runs',
+    '5',
+    '--max-jobs-per-run',
+    '2',
+    '--stale-job-ms',
+    '1000',
+    '--retry-limit',
+    '3',
+    '--actor',
+    'daemon'
+  ]), {
+    command: 'auto-driver-daemon',
+    subcommand: 'auto-driver-daemon',
+    root: 'D:/repo',
+    maxTicks: 2,
+    intervalMs: 100,
+    lockTtlMs: 60000,
+    maxRuns: 5,
+    maxJobsPerRun: 2,
+    staleJobMs: 1000,
+    retryLimit: 3,
+    actor: 'daemon'
+  });
   assert.deepEqual(parseCliArgs(['compile', '--root', 'D:/repo']), {
     command: 'compile',
     root: 'D:/repo'
