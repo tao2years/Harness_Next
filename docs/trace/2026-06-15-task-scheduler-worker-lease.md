@@ -85,5 +85,5 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 
 ## 后续缺口
 
-- Task scheduler daemon 需要接入云端 ProjectProfile / RunRequest 默认调度参数。
 - Workbench 需要展示 task queue、task lease、scheduler session、stale retry 与 worker heartbeat。
+- Governance Audit 需要覆盖 task scheduler daemon / stale worker failure。

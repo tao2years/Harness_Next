@@ -1,5 +1,44 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scheduler Daemon 与云端配置
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Scheduler 从手动 tick 推进为可托管 daemon，并接入云端 ProjectProfile / RunRequest 配置契约。Task Scheduler 现在具备部署级 lock、bounded tick、disabled session、config_source 追踪和 Workbench snapshot 暴露。
+
+已完成：
+
+- 新增 Runtime API `runTaskSchedulerDaemon()`。
+- CLI 新增 `run task-scheduler-daemon`。
+- ProjectProfile schema 新增 `default_task_scheduler_daemon`。
+- RunRequest schema 新增 `execution.task_scheduler_daemon`。
+- `defaultCloudConfig()` 会从 ProjectProfile 派生 RunRequest 的 task scheduler daemon 默认值。
+- Daemon session 写入 `.harness/scheduler/tasks/daemon/`。
+- Scheduler event ledger 新增 `task.scheduler.daemon_lock_acquired`、`task.scheduler.daemon_started`、`task.scheduler.daemon_tick_completed`、`task.scheduler.daemon_stopped`、`task.scheduler.daemon_disabled`。
+- Workbench snapshot 新增 `task_scheduler`，暴露 latest tick、daemon、daemon lock 与 event log。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --check src/runtime/cloud-config.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/model.mjs
+node --test test/kernel.test.mjs --test-name-pattern "runTaskSchedulerDaemon"
+node --test test/cloud-config-schema.test.mjs test/cloud-config.test.mjs
+node --test test/workbench.test.mjs --test-name-pattern "workbench snapshot exposes Auto Driver scheduler"
+```
+
+下一步优先级：
+1. Task queue 的并发 DAG lease 冲突控制。
+2. Workbench UI 显示 task scheduler daemon 与 DAG 推进明细。
+3. Task scheduler daemon 与 lifecycle recovery / governance audit 的联动。
+
 ## 最新增量：Task Scheduler Next-Action Auto Enqueue
 
 更新时间：2026-06-15
@@ -28,9 +67,9 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskScheduler|auto-enqu
 ```
 
 下一步优先级：
-1. Task Scheduler daemon 化，并接入云端 ProjectProfile / RunRequest 默认调度参数。
-2. 增加 task queue 的去重策略配置与已完成 task 防重复策略。
-3. Workbench 展示 scheduler auto enqueue 记录。
+1. 增加 task queue 的去重策略配置与已完成 task 防重复策略。
+2. Workbench 展示 scheduler auto enqueue 记录。
+3. Governance Audit 覆盖 task scheduler stale failure / daemon failure。
 
 ## 最新增量：Task Scoped Executor
 
@@ -61,9 +100,9 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskWorker|runTaskSched
 ```
 
 下一步优先级：
-1. Task Scheduler 根据 `next-action.json` 自动 enqueue 下一个可执行 task。
-2. Task Scheduler daemon 化，并接入云端 ProjectProfile / RunRequest 默认调度参数。
-3. Workbench 展示 task scoped execution、task queue、lease 和 DAG 进度。
+1. Workbench 展示 task scoped execution、task queue、lease 和 DAG 进度。
+2. Task queue 的并发 DAG lease 冲突控制。
+3. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
 
 ## 最新增量：Task Scheduler Worker / Lease / Stale Retry
 
@@ -95,9 +134,9 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 ```
 
 下一步优先级：
-1. 把 Task Worker 从“执行当前 stage”细化为“只执行指定 task 并按 DAG 推进下一个 task”。
-2. 把 task scheduler daemon 化，并接入云端 ProjectProfile / RunRequest 默认调度参数。
-3. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
+1. Task queue 的并发 DAG lease 冲突控制。
+2. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
+3. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
 
 ## 最新增量：Task 后置验收 Evaluator
 

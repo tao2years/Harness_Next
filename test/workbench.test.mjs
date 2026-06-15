@@ -10,12 +10,14 @@ import {
   compilePackage,
   createInstance,
   enqueueRunAutoDriver,
+  enqueueTaskExecution,
   executeCurrentStage,
   executeRunAutoDriver,
   generateGovernanceAuditReport,
   recordAutoDriverWorkerHeartbeat,
   runAutoDriverScheduler,
   runAutoDriverSchedulerDaemon,
+  runTaskSchedulerDaemon,
   startLifecycleRun,
   startRun
 } from '../src/runtime/kernel.mjs';
@@ -213,6 +215,18 @@ test('workbench snapshot exposes Auto Driver scheduler and queue heartbeat facts
     maxTicks: 1,
     staleJobMs: 300000
   });
+  await enqueueTaskExecution({
+    root,
+    runId: 'run-workbench-auto-scheduler',
+    actor: 'snapshot-task-scheduler'
+  });
+  await runTaskSchedulerDaemon({
+    root,
+    actor: 'snapshot-task-daemon',
+    intervalMs: 0,
+    maxTicks: 1,
+    staleJobMs: 300000
+  });
 
   const snapshot = await buildWorkbenchSnapshot({ root });
 
@@ -227,6 +241,14 @@ test('workbench snapshot exposes Auto Driver scheduler and queue heartbeat facts
   assert.equal(snapshot.auto_driver_scheduler.daemon.config_source.maxRuns, 'default:project_profile.default_auto_driver_daemon');
   assert.equal(snapshot.auto_driver_scheduler.daemon_lock.status, 'released');
   assert.equal(snapshot.auto_driver_scheduler.event_log.status, 'valid');
+  assert.equal(snapshot.task_scheduler.latest.actor, 'snapshot-task-daemon:tick');
+  assert.equal(snapshot.task_scheduler.latest.processed_job_count, 1);
+  assert.equal(snapshot.task_scheduler.daemon.actor, 'snapshot-task-daemon');
+  assert.equal(snapshot.task_scheduler.daemon.tick_count, 1);
+  assert.equal(snapshot.task_scheduler.daemon.interval_ms, 0);
+  assert.equal(snapshot.task_scheduler.daemon.config_source.intervalMs, 'explicit_argument');
+  assert.equal(snapshot.task_scheduler.daemon_lock.status, 'released');
+  assert.equal(snapshot.task_scheduler.event_log.status, 'valid');
   assert.equal(snapshot.runs[0].auto_driver.queue[0].status, 'running');
   assert.equal(snapshot.runs[0].auto_driver.queue[0].heartbeat_count, 2);
   assert.equal(snapshot.runs[0].auto_driver.queue[0].worker, 'snapshot-worker');

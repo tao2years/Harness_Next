@@ -391,3 +391,47 @@ Runtime 生效优先级：
 ```
 
 daemon session 会记录 `config_source`，云端可以用它解释每个字段来自项目默认、运行覆盖还是显式参数。
+
+### Task Scheduler Daemon
+
+`project_profile.default_task_scheduler_daemon` 用于配置项目级任务调度守护进程默认值；`run_request.execution.task_scheduler_daemon` 用于配置单次运行覆盖值。
+
+```json
+{
+  "default_task_scheduler_daemon": {
+    "enabled": true,
+    "interval_ms": 30000,
+    "lock_ttl_ms": 60000,
+    "max_ticks": 1,
+    "max_runs": 10,
+    "max_jobs_per_run": 1,
+    "stale_job_ms": 300000,
+    "retry_limit": 2
+  }
+}
+```
+
+```json
+{
+  "execution": {
+    "task_scheduler_daemon": {
+      "enabled": true,
+      "interval_ms": 10000,
+      "lock_ttl_ms": 60000,
+      "max_ticks": 2,
+      "max_runs": 5,
+      "max_jobs_per_run": 2,
+      "stale_job_ms": 120000,
+      "retry_limit": 3
+    }
+  }
+}
+```
+
+解析顺序：
+
+```text
+内置默认 -> ProjectProfile.default_task_scheduler_daemon -> RunRequest.execution.task_scheduler_daemon -> 显式参数
+```
+
+Task Scheduler daemon session 会记录 `config_source`，云端可以用它解释 task 调度参数的实际来源。

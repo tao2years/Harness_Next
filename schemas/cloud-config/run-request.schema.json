@@ -42,6 +42,20 @@
             "stale_job_ms": { "type": "integer", "minimum": 1 },
             "retry_limit": { "type": "integer", "minimum": 1 }
           }
+        },
+        "task_scheduler_daemon": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval_ms": { "type": "integer", "minimum": 0 },
+            "lock_ttl_ms": { "type": "integer", "minimum": 1 },
+            "max_ticks": { "type": "integer", "minimum": 1 },
+            "max_runs": { "type": "integer", "minimum": 1 },
+            "max_jobs_per_run": { "type": "integer", "minimum": 1 },
+            "stale_job_ms": { "type": "integer", "minimum": 1 },
+            "retry_limit": { "type": "integer", "minimum": 1 }
+          }
         }
       }
     },

@@ -6177,6 +6177,196 @@ export async function runTaskScheduler({
   return record;
 }
 
+export async function runTaskSchedulerDaemon({
+  root,
+  actor = 'task-scheduler-daemon',
+  intervalMs,
+  maxTicks,
+  lockTtlMs,
+  maxRuns,
+  maxJobsPerRun,
+  staleJobMs,
+  retryLimit
+}) {
+  await initWorkspace({ root });
+  const startedAt = new Date().toISOString();
+  const resolvedConfig = await resolveTaskSchedulerDaemonConfig({
+    root,
+    overrides: {
+      intervalMs,
+      maxTicks,
+      lockTtlMs,
+      maxRuns,
+      maxJobsPerRun,
+      staleJobMs,
+      retryLimit
+    }
+  });
+  const daemonId = `tsd-${sha256Hex({ actor, started_at: startedAt }).slice(0, 16)}`;
+  const schedulerDir = join(harnessPath(root), 'scheduler', 'tasks');
+  const daemonDir = join(schedulerDir, 'daemon');
+  const sessionsDir = join(daemonDir, 'sessions');
+  const eventsPath = join(schedulerDir, 'events.jsonl');
+  await ensureDir(sessionsDir);
+  if (!resolvedConfig.enabled) {
+    const completedAt = new Date().toISOString();
+    const record = {
+      schema_version: 1,
+      daemon_id: daemonId,
+      status: 'disabled',
+      actor,
+      started_at: startedAt,
+      completed_at: completedAt,
+      interval_ms: resolvedConfig.intervalMs,
+      max_ticks: resolvedConfig.maxTicks,
+      lock_ttl_ms: resolvedConfig.lockTtlMs,
+      max_runs: resolvedConfig.maxRuns,
+      max_jobs_per_run: resolvedConfig.maxJobsPerRun,
+      stale_job_ms: resolvedConfig.staleJobMs,
+      retry_limit: resolvedConfig.retryLimit,
+      config_source: resolvedConfig.config_source,
+      tick_count: 0,
+      ticks: [],
+      error: null
+    };
+    await writeJsonFile(join(sessionsDir, `${daemonId}.json`), record);
+    await writeJsonFile(join(daemonDir, 'latest.json'), record);
+    await appendEvent(eventsPath, {
+      daemon_id: daemonId,
+      type: 'task.scheduler.daemon_disabled',
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status: 'disabled',
+        config_source: resolvedConfig.config_source
+      }
+    });
+    return record;
+  }
+  const lock = await acquireTaskSchedulerDaemonLock({
+    daemonDir,
+    eventsPath,
+    daemonId,
+    actor,
+    lockTtlMs: resolvedConfig.lockTtlMs
+  });
+  const tickLimit = resolvedConfig.maxTicks;
+  const interval = resolvedConfig.intervalMs;
+  const ticks = [];
+  let status = 'completed';
+  let error = null;
+  await appendEvent(eventsPath, {
+    daemon_id: daemonId,
+    type: 'task.scheduler.daemon_started',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'running',
+      enabled: resolvedConfig.enabled,
+      interval_ms: interval,
+      max_ticks: tickLimit,
+      lock_ttl_ms: resolvedConfig.lockTtlMs,
+      max_runs: resolvedConfig.maxRuns,
+      max_jobs_per_run: resolvedConfig.maxJobsPerRun,
+      stale_job_ms: resolvedConfig.staleJobMs,
+      retry_limit: resolvedConfig.retryLimit,
+      config_source: resolvedConfig.config_source,
+      lock_expires_at: lock.expires_at
+    }
+  });
+  try {
+    while (tickLimit === null || ticks.length < tickLimit) {
+      await refreshTaskSchedulerDaemonLock({
+        daemonDir,
+        daemonId,
+        actor,
+        lockTtlMs: resolvedConfig.lockTtlMs
+      });
+      const tick = await runTaskScheduler({
+        root,
+        actor: `${actor}:tick`,
+        maxRuns: resolvedConfig.maxRuns,
+        maxJobsPerRun: resolvedConfig.maxJobsPerRun,
+        staleJobMs: resolvedConfig.staleJobMs,
+        retryLimit: resolvedConfig.retryLimit
+      });
+      ticks.push({
+        scheduler_id: tick.scheduler_id,
+        status: tick.status,
+        processed_job_count: tick.processed_job_count,
+        requeued_job_count: tick.requeued_job_count,
+        failed_stale_job_count: tick.failed_stale_job_count,
+        auto_enqueued_job_count: tick.auto_enqueued_job_count,
+        started_at: tick.started_at,
+        completed_at: tick.completed_at
+      });
+      await appendEvent(eventsPath, {
+        daemon_id: daemonId,
+        scheduler_id: tick.scheduler_id,
+        type: 'task.scheduler.daemon_tick_completed',
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: tick.status,
+          tick_index: ticks.length,
+          processed_job_count: tick.processed_job_count,
+          requeued_job_count: tick.requeued_job_count,
+          failed_stale_job_count: tick.failed_stale_job_count,
+          auto_enqueued_job_count: tick.auto_enqueued_job_count
+        }
+      });
+      if (tickLimit !== null && ticks.length >= tickLimit) {
+        break;
+      }
+      await sleep(interval);
+    }
+  } catch (caught) {
+    status = 'failed';
+    error = caught.message;
+  } finally {
+    const completedAt = new Date().toISOString();
+    const record = {
+      schema_version: 1,
+      daemon_id: daemonId,
+      status,
+      actor,
+      started_at: startedAt,
+      completed_at: completedAt,
+      enabled: resolvedConfig.enabled,
+      interval_ms: interval,
+      max_ticks: tickLimit,
+      lock_ttl_ms: resolvedConfig.lockTtlMs,
+      max_runs: resolvedConfig.maxRuns,
+      max_jobs_per_run: resolvedConfig.maxJobsPerRun,
+      stale_job_ms: resolvedConfig.staleJobMs,
+      retry_limit: resolvedConfig.retryLimit,
+      config_source: resolvedConfig.config_source,
+      tick_count: ticks.length,
+      ticks,
+      error
+    };
+    await writeJsonFile(join(sessionsDir, `${daemonId}.json`), record);
+    await writeJsonFile(join(daemonDir, 'latest.json'), record);
+    await releaseTaskSchedulerDaemonLock({
+      daemonDir,
+      daemonId,
+      actor,
+      status
+    });
+    await appendEvent(eventsPath, {
+      daemon_id: daemonId,
+      type: 'task.scheduler.daemon_stopped',
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status,
+        tick_count: ticks.length,
+        error
+      }
+    });
+    if (status === 'failed') {
+      throw new Error(error);
+    }
+    return record;
+  }
+}
+
 export async function runAutoDriverSchedulerDaemon({
   root,
   actor = 'auto-driver-daemon',
@@ -6424,6 +6614,65 @@ async function resolveAutoDriverDaemonConfig({ root, overrides = {} }) {
   };
 }
 
+async function resolveTaskSchedulerDaemonConfig({ root, overrides = {} }) {
+  const defaults = {
+    enabled: true,
+    intervalMs: 30000,
+    maxTicks: null,
+    lockTtlMs: 60000,
+    maxRuns: 10,
+    maxJobsPerRun: 1,
+    staleJobMs: 300000,
+    retryLimit: 2
+  };
+  const config = { ...defaults };
+  const sources = Object.fromEntries(Object.keys(defaults).map((key) => [key, 'builtin_default']));
+  const projectProfile = await loadOptionalCloudConfig(root, 'project_profile');
+  const projectDaemon = projectProfile?.config?.default_task_scheduler_daemon ?? null;
+  applySchedulerDaemonConfigLayer({
+    config,
+    sources,
+    layer: projectDaemon,
+    source: projectProfile ? `${projectProfile.source}:project_profile.default_task_scheduler_daemon` : null
+  });
+  const runRequest = await loadOptionalCloudConfig(root, 'run_request');
+  const runDaemon = runRequest?.source === 'draft'
+    ? runRequest.config?.execution?.task_scheduler_daemon ?? null
+    : null;
+  applySchedulerDaemonConfigLayer({
+    config,
+    sources,
+    layer: runDaemon,
+    source: runRequest ? `${runRequest.source}:run_request.execution.task_scheduler_daemon` : null
+  });
+  applySchedulerDaemonConfigLayer({
+    config,
+    sources,
+    layer: {
+      interval_ms: overrides.intervalMs,
+      max_ticks: overrides.maxTicks,
+      lock_ttl_ms: overrides.lockTtlMs,
+      max_runs: overrides.maxRuns,
+      max_jobs_per_run: overrides.maxJobsPerRun,
+      stale_job_ms: overrides.staleJobMs,
+      retry_limit: overrides.retryLimit
+    },
+    source: 'explicit_argument'
+  });
+  return {
+    ...config,
+    enabled: config.enabled !== false,
+    intervalMs: positiveIntegerOrDefault(config.intervalMs, defaults.intervalMs, { allowZero: true }),
+    maxTicks: positiveIntegerOrNull(config.maxTicks),
+    lockTtlMs: positiveIntegerOrDefault(config.lockTtlMs, defaults.lockTtlMs),
+    maxRuns: positiveIntegerOrDefault(config.maxRuns, defaults.maxRuns),
+    maxJobsPerRun: positiveIntegerOrDefault(config.maxJobsPerRun, defaults.maxJobsPerRun),
+    staleJobMs: positiveIntegerOrDefault(config.staleJobMs, defaults.staleJobMs),
+    retryLimit: positiveIntegerOrDefault(config.retryLimit, defaults.retryLimit),
+    config_source: sources
+  };
+}
+
 async function loadOptionalCloudConfig(root, configType) {
   try {
     return await loadCloudConfig({ root, configType });
@@ -6452,6 +6701,10 @@ function applyAutoDriverDaemonConfigLayer({ config, sources, layer, source }) {
       sources[internalKey] = source;
     }
   }
+}
+
+function applySchedulerDaemonConfigLayer({ config, sources, layer, source }) {
+  applyAutoDriverDaemonConfigLayer({ config, sources, layer, source });
 }
 
 function positiveIntegerOrDefault(value, fallback, { allowZero = false } = {}) {
@@ -6506,6 +6759,47 @@ async function acquireAutoDriverSchedulerDaemonLock({
   return lock;
 }
 
+async function acquireTaskSchedulerDaemonLock({
+  daemonDir,
+  eventsPath,
+  daemonId,
+  actor,
+  lockTtlMs
+}) {
+  const lockPath = join(daemonDir, 'lock.json');
+  const existing = await readJsonFile(lockPath, null);
+  const now = Date.now();
+  const existingExpiresAt = Date.parse(existing?.expires_at ?? '');
+  if (existing?.status === 'active' && Number.isFinite(existingExpiresAt) && existingExpiresAt > now) {
+    throw new Error(`Task scheduler daemon lock is active: ${existing.daemon_id}`);
+  }
+  const acquiredAt = new Date(now).toISOString();
+  const ttl = Number.isInteger(lockTtlMs) && lockTtlMs > 0 ? lockTtlMs : 60000;
+  const lock = {
+    schema_version: 1,
+    daemon_id: daemonId,
+    status: 'active',
+    actor,
+    acquired_at: acquiredAt,
+    heartbeat_at: acquiredAt,
+    expires_at: new Date(now + ttl).toISOString(),
+    replaced_daemon_id: existing?.daemon_id ?? null,
+    replaced_status: existing?.status ?? null
+  };
+  await writeJsonFile(lockPath, lock);
+  await appendEvent(eventsPath, {
+    daemon_id: daemonId,
+    type: 'task.scheduler.daemon_lock_acquired',
+    actor: { actor_id: actor, actor_type: 'system' },
+    result: {
+      status: 'active',
+      expires_at: lock.expires_at,
+      replaced_daemon_id: lock.replaced_daemon_id
+    }
+  });
+  return lock;
+}
+
 async function refreshAutoDriverSchedulerDaemonLock({
   daemonDir,
   daemonId,
@@ -6529,7 +6823,53 @@ async function refreshAutoDriverSchedulerDaemonLock({
   return lock;
 }
 
+async function refreshTaskSchedulerDaemonLock({
+  daemonDir,
+  daemonId,
+  actor,
+  lockTtlMs
+}) {
+  const lockPath = join(daemonDir, 'lock.json');
+  const existing = await readJsonFile(lockPath, null);
+  if (existing?.daemon_id !== daemonId || existing.status !== 'active') {
+    throw new Error(`Task scheduler daemon lock lost: ${daemonId}`);
+  }
+  const heartbeatAt = new Date().toISOString();
+  const ttl = Number.isInteger(lockTtlMs) && lockTtlMs > 0 ? lockTtlMs : 60000;
+  const lock = {
+    ...existing,
+    actor,
+    heartbeat_at: heartbeatAt,
+    expires_at: new Date(Date.now() + ttl).toISOString()
+  };
+  await writeJsonFile(lockPath, lock);
+  return lock;
+}
+
 async function releaseAutoDriverSchedulerDaemonLock({
+  daemonDir,
+  daemonId,
+  actor,
+  status
+}) {
+  const lockPath = join(daemonDir, 'lock.json');
+  const existing = await readJsonFile(lockPath, null);
+  if (existing?.daemon_id !== daemonId) {
+    return null;
+  }
+  const releasedAt = new Date().toISOString();
+  const lock = {
+    ...existing,
+    status: status === 'failed' ? 'failed' : 'released',
+    actor,
+    released_at: releasedAt,
+    heartbeat_at: releasedAt
+  };
+  await writeJsonFile(lockPath, lock);
+  return lock;
+}
+
+async function releaseTaskSchedulerDaemonLock({
   daemonDir,
   daemonId,
   actor,

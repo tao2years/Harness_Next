@@ -490,3 +490,50 @@ builtin_default
 ```
 
 `runAutoDriverSchedulerDaemon()` 会将最终参数写入 `.harness/scheduler/auto-driver/daemon/latest.json`，并在 `config_source` 中记录每个字段来源。`enabled: false` 时会写入 disabled session，不获取 daemon lock。
+
+## Task Scheduler Daemon 配置
+
+Task Scheduler 使用与 Auto Driver Daemon 对称的云端配置路径：
+
+```text
+ProjectProfile.default_task_scheduler_daemon
+RunRequest.execution.task_scheduler_daemon
+```
+
+字段：
+
+```yaml
+default_task_scheduler_daemon:
+  enabled: true
+  interval_ms: 30000
+  lock_ttl_ms: 60000
+  max_ticks: 1
+  max_runs: 10
+  max_jobs_per_run: 1
+  stale_job_ms: 300000
+  retry_limit: 2
+```
+
+```yaml
+execution:
+  task_scheduler_daemon:
+    enabled: true
+    interval_ms: 10000
+    lock_ttl_ms: 60000
+    max_ticks: 2
+    max_runs: 5
+    max_jobs_per_run: 2
+    stale_job_ms: 120000
+    retry_limit: 3
+```
+
+Runtime 解析顺序：
+
+```text
+builtin_default
+-> project_profile.default_task_scheduler_daemon
+-> run_request.execution.task_scheduler_daemon
+-> explicit_argument
+```
+
+`runTaskSchedulerDaemon()` 会将最终参数写入 `.harness/scheduler/tasks/daemon/latest.json`，并在 `config_source` 中记录每个字段来源。`enabled: false` 时会写入 disabled session，不获取 daemon lock。

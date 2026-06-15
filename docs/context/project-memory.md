@@ -1,5 +1,32 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Task Scheduler Daemon 云端配置来源
+
+更新时间：2026-06-15
+
+Task Scheduler Daemon 已经接入云端配置来源，并进入 Workbench snapshot。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
+```
+
+当前事实：
+- Runtime API 新增 `runTaskSchedulerDaemon()`。
+- CLI 新增 `run task-scheduler-daemon`。
+- ProjectProfile 新增 `default_task_scheduler_daemon`。
+- RunRequest 新增 `execution.task_scheduler_daemon`。
+- 默认 RunRequest 会从 ProjectProfile 推导 task scheduler daemon 配置。
+- daemon 启动时按内置默认、ProjectProfile、RunRequest 草稿、显式参数的顺序解析配置。
+- `enabled:false` 会写入 disabled daemon session，不抢 lock。
+- daemon session 记录最终生效参数和 `config_source`。
+- Workbench snapshot 暴露 `task_scheduler.latest`、`task_scheduler.daemon`、`task_scheduler.daemon_lock` 和 `task_scheduler.event_log`。
+
+当前仍待深化：
+- Task queue 并发 DAG 执行需要跨 worker lease 冲突控制。
+- Workbench UI 需要渲染 task scheduler daemon 与 DAG 推进明细。
+- Governance Audit 需要覆盖 task scheduler stale failure / daemon failure。
+
 ## 最新记忆：Auto Driver Daemon 云端配置来源
 
 更新时间：2026-06-15

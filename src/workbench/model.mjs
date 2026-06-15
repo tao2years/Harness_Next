@@ -19,6 +19,7 @@ export async function buildWorkbenchSnapshot({ root }) {
   const runs = await readRuns(harnessRoot, evidence, traces);
   const approvals = summarizeWorkbenchApprovals(runs);
   const autoDriverScheduler = await readAutoDriverScheduler(harnessRoot);
+  const taskScheduler = await readTaskScheduler(harnessRoot);
   const contexts = await readContexts(harnessRoot);
   const recovery = await readRecovery(harnessRoot);
   const lifecycles = await readLifecycles(harnessRoot);
@@ -43,6 +44,7 @@ export async function buildWorkbenchSnapshot({ root }) {
     runs,
     approvals,
     auto_driver_scheduler: autoDriverScheduler,
+    task_scheduler: taskScheduler,
     contexts,
     evidence,
     traces,
@@ -2197,6 +2199,91 @@ async function readAutoDriverScheduler(harnessRoot) {
             processed_job_count: tick.processed_job_count ?? 0,
             requeued_job_count: tick.requeued_job_count ?? 0,
             failed_stale_job_count: tick.failed_stale_job_count ?? 0
+          }))
+        }
+      : null,
+    daemon_lock: daemonLock
+      ? {
+          daemon_id: daemonLock.daemon_id,
+          status: daemonLock.status,
+          actor: daemonLock.actor,
+          heartbeat_at: daemonLock.heartbeat_at ?? null,
+          expires_at: daemonLock.expires_at ?? null,
+          released_at: daemonLock.released_at ?? null
+        }
+      : null,
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    }
+  };
+}
+
+async function readTaskScheduler(harnessRoot) {
+  const schedulerDir = join(harnessRoot, 'scheduler', 'tasks');
+  const latest = await readJsonFile(join(schedulerDir, 'latest.json'), null);
+  const latestDaemon = await readJsonFile(join(schedulerDir, 'daemon', 'latest.json'), null);
+  const daemonLock = await readJsonFile(join(schedulerDir, 'daemon', 'lock.json'), null);
+  const eventsPath = join(schedulerDir, 'events.jsonl');
+  const events = await readEvents(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  return {
+    latest: latest
+      ? {
+          scheduler_id: latest.scheduler_id,
+          status: latest.status,
+          actor: latest.actor,
+          started_at: latest.started_at,
+          completed_at: latest.completed_at,
+          scanned_run_count: latest.scanned_run_count ?? 0,
+          eligible_run_count: latest.eligible_run_count ?? 0,
+          processed_run_count: latest.processed_run_count ?? 0,
+          processed_job_count: latest.processed_job_count ?? 0,
+          requeued_job_count: latest.requeued_job_count ?? 0,
+          failed_stale_job_count: latest.failed_stale_job_count ?? 0,
+          auto_enqueued_job_count: latest.auto_enqueued_job_count ?? 0,
+          stale_job_ms: latest.stale_job_ms ?? null,
+          retry_limit: latest.retry_limit ?? null,
+          results: (latest.results ?? []).map((result) => ({
+            run_id: result.run_id,
+            status: result.status,
+            pending_count: result.pending_count ?? 0,
+            reconciliation: result.reconciliation ?? null,
+            auto_enqueue: result.auto_enqueue ?? null,
+            worker: result.worker ?? null
+          }))
+        }
+      : null,
+    daemon: latestDaemon
+      ? {
+          daemon_id: latestDaemon.daemon_id,
+          status: latestDaemon.status,
+          actor: latestDaemon.actor,
+          started_at: latestDaemon.started_at,
+          completed_at: latestDaemon.completed_at,
+          enabled: latestDaemon.enabled ?? latestDaemon.status !== 'disabled',
+          interval_ms: latestDaemon.interval_ms ?? null,
+          max_ticks: latestDaemon.max_ticks ?? null,
+          lock_ttl_ms: latestDaemon.lock_ttl_ms ?? null,
+          max_runs: latestDaemon.max_runs ?? null,
+          max_jobs_per_run: latestDaemon.max_jobs_per_run ?? null,
+          stale_job_ms: latestDaemon.stale_job_ms ?? null,
+          retry_limit: latestDaemon.retry_limit ?? null,
+          config_source: latestDaemon.config_source ?? null,
+          tick_count: latestDaemon.tick_count ?? 0,
+          ticks: (latestDaemon.ticks ?? []).map((tick) => ({
+            scheduler_id: tick.scheduler_id,
+            status: tick.status,
+            processed_job_count: tick.processed_job_count ?? 0,
+            requeued_job_count: tick.requeued_job_count ?? 0,
+            failed_stale_job_count: tick.failed_stale_job_count ?? 0,
+            auto_enqueued_job_count: tick.auto_enqueued_job_count ?? 0
           }))
         }
       : null,

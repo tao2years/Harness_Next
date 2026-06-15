@@ -55,6 +55,7 @@ import {
   renewTaskLease,
   runAutoDriverScheduler,
   runTaskScheduler,
+  runTaskSchedulerDaemon,
   runAutoDriverSchedulerDaemon,
   distillContext,
   governPromotedContext,
@@ -79,7 +80,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'auto-driver-daemon', 'renew-auto-driver-lease', 'queue-task', 'task-worker', 'task-heartbeat', 'task-scheduler', 'renew-task-lease'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage', 'auto-driver', 'resume-auto-driver', 'queue-auto-driver', 'auto-driver-worker', 'auto-driver-heartbeat', 'auto-driver-scheduler', 'auto-driver-daemon', 'renew-auto-driver-lease', 'queue-task', 'task-worker', 'task-heartbeat', 'task-scheduler', 'task-scheduler-daemon', 'renew-task-lease'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -870,6 +871,19 @@ export async function runCli(argv = process.argv.slice(2)) {
       maxJobsPerRun: args.maxJobsPerRun ?? 1,
       staleJobMs: args.staleJobMs ?? 300000,
       retryLimit: args.retryLimit ?? 2
+    });
+  }
+  if (command === 'task-scheduler-daemon') {
+    return runTaskSchedulerDaemon({
+      root: args.root,
+      actor: args.actor ?? 'cli-task-daemon',
+      intervalMs: args.intervalMs,
+      maxTicks: args.maxTicks,
+      lockTtlMs: args.lockTtlMs,
+      maxRuns: args.maxRuns ?? args.limit,
+      maxJobsPerRun: args.maxJobsPerRun,
+      staleJobMs: args.staleJobMs,
+      retryLimit: args.retryLimit
     });
   }
   if (command === 'renew-task-lease') {

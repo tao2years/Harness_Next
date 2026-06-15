@@ -90,6 +90,16 @@ test('cloud config defaults derive HarnessSpec InstanceConfig and RunRequest fro
       max_jobs_per_run: 2,
       stale_job_ms: 120000,
       retry_limit: 4
+    },
+    default_task_scheduler_daemon: {
+      enabled: true,
+      interval_ms: 4000,
+      lock_ttl_ms: 35000,
+      max_ticks: 2,
+      max_runs: 6,
+      max_jobs_per_run: 3,
+      stale_job_ms: 90000,
+      retry_limit: 5
     }
   };
 
@@ -132,6 +142,9 @@ test('cloud config defaults derive HarnessSpec InstanceConfig and RunRequest fro
   assert.equal(derivedRunRequest.config.execution.auto_driver_daemon.interval_ms, 5000);
   assert.equal(derivedRunRequest.config.execution.auto_driver_daemon.max_runs, 7);
   assert.equal(derivedRunRequest.config.execution.auto_driver_daemon.retry_limit, 4);
+  assert.equal(derivedRunRequest.config.execution.task_scheduler_daemon.interval_ms, 4000);
+  assert.equal(derivedRunRequest.config.execution.task_scheduler_daemon.max_runs, 6);
+  assert.equal(derivedRunRequest.config.execution.task_scheduler_daemon.retry_limit, 5);
 });
 
 test('cloud config validation rejects unsafe ProjectProfile runtime command', async () => {

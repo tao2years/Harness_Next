@@ -96,6 +96,16 @@ function projectProfileExample() {
       stale_job_ms: 300000,
       retry_limit: 2
     },
+    default_task_scheduler_daemon: {
+      enabled: true,
+      interval_ms: 30000,
+      lock_ttl_ms: 60000,
+      max_ticks: 2,
+      max_runs: 10,
+      max_jobs_per_run: 1,
+      stale_job_ms: 300000,
+      retry_limit: 2
+    },
     default_policy_set_ids: ['org-default', 'repo-safe-mutation']
   };
 }
@@ -236,6 +246,16 @@ function runRequestExample() {
       auto_advance: true,
       require_approval_on_risky_action: true,
       auto_driver_daemon: {
+        enabled: true,
+        interval_ms: 10000,
+        lock_ttl_ms: 60000,
+        max_ticks: 2,
+        max_runs: 5,
+        max_jobs_per_run: 2,
+        stale_job_ms: 120000,
+        retry_limit: 3
+      },
+      task_scheduler_daemon: {
         enabled: true,
         interval_ms: 10000,
         lock_ttl_ms: 60000,

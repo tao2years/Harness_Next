@@ -41,6 +41,7 @@ import {
   renewTaskLease,
   runAutoDriverScheduler,
   runTaskScheduler,
+  runTaskSchedulerDaemon,
   runAutoDriverSchedulerDaemon,
   recordApprovalDecision,
   recordAdapterInvocation,
@@ -3199,6 +3200,177 @@ test('runTaskScheduler auto-enqueues the next executable task from next-action',
   assert.equal(secondTick.processed_job_count, 1);
   assert.equal(secondTick.auto_enqueued_job_count, 0);
   assert.equal((await statusRun({ root, runId: 'run-task-scheduler-auto-enqueue' })).status, 'completed');
+});
+
+test('runTaskSchedulerDaemon owns a deployment lock and records bounded ticks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-daemon-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-daemon-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          tasks: [{ task_id: 'run-ci', capabilities: ['ci.run_check'] }]
+        }
+      ],
+      gates: [{ gate_id: 'ci-check', required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }] }],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({ root, packageLockPath: compiled.packageLockPath, request: 'task daemon validation' });
+  await startRun({
+    root,
+    runId: 'run-task-daemon',
+    request: 'task daemon validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task daemon validation',
+      inputs: {
+        'ci.run_check': {
+          check: 'daemon',
+          command: process.execPath,
+          args: ['-e', 'console.log("task-daemon")']
+        }
+      },
+      execution: { mode: 'automatic', auto_advance: true },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  await enqueueTaskExecution({ root, runId: 'run-task-daemon', taskId: 'run-ci', actor: 'daemon-test' });
+
+  const daemon = await runTaskSchedulerDaemon({
+    root,
+    actor: 'task-daemon-test',
+    intervalMs: 0,
+    maxTicks: 2,
+    lockTtlMs: 30000
+  });
+  const daemonLatest = JSON.parse(await readFile(join(root, '.harness', 'scheduler', 'tasks', 'daemon', 'latest.json'), 'utf8'));
+  const daemonLock = JSON.parse(await readFile(join(root, '.harness', 'scheduler', 'tasks', 'daemon', 'lock.json'), 'utf8'));
+  const schedulerEvents = await readEvents(join(root, '.harness', 'scheduler', 'tasks', 'events.jsonl'));
+
+  assert.equal(daemon.status, 'completed');
+  assert.equal(daemon.tick_count, 2);
+  assert.equal(daemon.ticks[0].processed_job_count, 1);
+  assert.equal(daemonLatest.daemon_id, daemon.daemon_id);
+  assert.equal(daemonLock.status, 'released');
+  assert.equal((await statusRun({ root, runId: 'run-task-daemon' })).status, 'completed');
+  assert.equal(schedulerEvents.some((event) => event.type === 'task.scheduler.daemon_started'), true);
+  assert.equal(schedulerEvents.some((event) => event.type === 'task.scheduler.daemon_tick_completed'), true);
+  assert.equal(schedulerEvents.some((event) => event.type === 'task.scheduler.daemon_stopped'), true);
+
+  const activeLock = {
+    ...daemonLock,
+    daemon_id: 'tsd-active',
+    status: 'active',
+    expires_at: new Date(Date.now() + 60000).toISOString()
+  };
+  await writeFile(
+    join(root, '.harness', 'scheduler', 'tasks', 'daemon', 'lock.json'),
+    `${JSON.stringify(activeLock, null, 2)}\n`,
+    'utf8'
+  );
+  await assert.rejects(
+    () => runTaskSchedulerDaemon({ root, actor: 'task-daemon-test-2', maxTicks: 1, intervalMs: 0 }),
+    /daemon lock is active/
+  );
+});
+
+test('runTaskSchedulerDaemon resolves cloud config defaults and disabled sessions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-daemon-cloud-'));
+  await saveCloudConfigDraft({
+    root,
+    configType: 'project_profile',
+    actor: 'cloud-admin',
+    config: {
+      ...defaultCloudConfig('project_profile', { root }),
+      default_task_scheduler_daemon: {
+        enabled: true,
+        interval_ms: 2500,
+        lock_ttl_ms: 45000,
+        max_runs: 9,
+        max_jobs_per_run: 3,
+        stale_job_ms: 240000,
+        retry_limit: 5
+      }
+    }
+  });
+  await saveCloudConfigDraft({
+    root,
+    configType: 'run_request',
+    actor: 'cloud-user',
+    config: {
+      request: 'task daemon config',
+      spec_ref: { package_id: 'task-daemon-flow', version: '1.0.0' },
+      instance_ref: 'project-main',
+      inputs: {},
+      execution: {
+        mode: 'automatic',
+        auto_advance: true,
+        require_approval_on_risky_action: true,
+        task_scheduler_daemon: {
+          interval_ms: 0,
+          max_ticks: 1,
+          max_runs: 4,
+          retry_limit: 1
+        }
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const daemon = await runTaskSchedulerDaemon({ root, actor: 'cloud-task-daemon' });
+
+  assert.equal(daemon.status, 'completed');
+  assert.equal(daemon.tick_count, 1);
+  assert.equal(daemon.interval_ms, 0);
+  assert.equal(daemon.lock_ttl_ms, 45000);
+  assert.equal(daemon.max_runs, 4);
+  assert.equal(daemon.max_jobs_per_run, 3);
+  assert.equal(daemon.stale_job_ms, 240000);
+  assert.equal(daemon.retry_limit, 1);
+  assert.equal(daemon.config_source.lockTtlMs, 'draft:project_profile.default_task_scheduler_daemon');
+  assert.equal(daemon.config_source.maxRuns, 'draft:run_request.execution.task_scheduler_daemon');
+  assert.equal(daemon.config_source.intervalMs, 'draft:run_request.execution.task_scheduler_daemon');
+
+  const disabledRoot = await mkdtemp(join(tmpdir(), 'harness-kernel-task-daemon-disabled-'));
+  await saveCloudConfigDraft({
+    root: disabledRoot,
+    configType: 'project_profile',
+    actor: 'cloud-admin',
+    config: {
+      ...defaultCloudConfig('project_profile', { root: disabledRoot }),
+      default_task_scheduler_daemon: {
+        enabled: false,
+        interval_ms: 0,
+        lock_ttl_ms: 30000,
+        max_runs: 1,
+        max_jobs_per_run: 1,
+        stale_job_ms: 1000,
+        retry_limit: 1
+      }
+    }
+  });
+  const disabled = await runTaskSchedulerDaemon({ root: disabledRoot, actor: 'disabled-task-daemon' });
+  const schedulerEvents = await readEvents(join(disabledRoot, '.harness', 'scheduler', 'tasks', 'events.jsonl'));
+
+  assert.equal(disabled.status, 'disabled');
+  assert.equal(disabled.tick_count, 0);
+  assert.equal(disabled.config_source.enabled, 'draft:project_profile.default_task_scheduler_daemon');
+  assert.equal(schedulerEvents.some((event) => event.type === 'task.scheduler.daemon_disabled'), true);
+  assert.equal(existsSync(join(disabledRoot, '.harness', 'scheduler', 'tasks', 'daemon', 'lock.json')), false);
 });
 
 test('runAutoDriverScheduler processes queued jobs across runs', async () => {

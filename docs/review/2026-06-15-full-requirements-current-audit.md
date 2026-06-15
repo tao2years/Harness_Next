@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task Scheduler Daemon 与云端配置
+
+Task Scheduler 已从手动 tick 推进为可托管 daemon：
+
+```text
+docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
+```
+
+已关闭的缺口：
+
+- Task Scheduler daemon 具备部署级 lock。
+- Task Scheduler daemon 支持 bounded tick 和 disabled session。
+- ProjectProfile 可配置 `default_task_scheduler_daemon`。
+- RunRequest 可覆盖 `execution.task_scheduler_daemon`。
+- Daemon session 记录最终参数与 `config_source`。
+- Workbench snapshot 可读取 task scheduler latest / daemon / lock / event log。
+
+仍未完成的执行引擎成品缺口：
+
+- Task queue 并发 DAG 执行仍缺少跨 worker task lease 冲突控制。
+- Workbench UI 尚未把 task scheduler daemon 明细渲染到运行页。
+- Governance Audit 尚未把 task scheduler stale failure / daemon failure 纳入覆盖矩阵。
+
 ## 最新审计增量：Task Scheduler Next-Action Auto Enqueue
 
 Task Scheduler 已能根据 Runtime 输出的 next-action 自动续队：
@@ -20,7 +43,6 @@ docs/trace/2026-06-15-task-scheduler-next-action-auto-enqueue.md
 
 仍未完成的执行引擎成品缺口：
 
-- Scheduler daemon 尚未接入云端配置和部署锁。
 - 当前自动续队按 tick 推进，尚未在同一 tick 内循环耗尽 `maxJobsPerRun`。
 - Workbench 尚未展示 auto enqueue 明细。
 
@@ -42,7 +64,6 @@ docs/trace/2026-06-15-task-scoped-executor.md
 
 仍未完成的执行引擎成品缺口：
 
-- Task Scheduler 尚未根据 `next-action.json` 自动 enqueue 后续 task。
 - Task scoped execution 当前仍串行复用 stage execution record，尚未实现多 worker 并发 DAG lease 冲突控制。
 - Workbench 尚未展示 task scope 执行记录与 DAG 进度。
 
@@ -65,9 +86,9 @@ docs/trace/2026-06-15-task-scheduler-worker-lease.md
 
 仍未完成的执行引擎成品缺口：
 
-- 当前 task worker 调用 `executeCurrentStage()` 推进当前 stage，尚未拆成“只执行指定 task”的可并发 executor。
-- Task scheduler daemon 尚未接入云端配置默认值与部署级 lock。
+- Task queue 并发 DAG 执行仍缺少跨 worker task lease 冲突控制。
 - Workbench 尚未展示 task queue、task lease、scheduler session 与 stale retry 明细。
+- Governance Audit 尚未覆盖 task scheduler daemon / stale worker failure。
 
 ## 最新审计增量：Task 后置验收 Evaluator
 
