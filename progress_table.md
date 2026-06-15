@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮继续补云端回传客户端与本地 mock receiver；提交后以最新远端分支为准。
+当前工作区状态：本轮继续补 Cloud -> Runtime 配置拉取客户端；提交后以最新远端分支为准。
 
 ## 总体判断
 
@@ -54,7 +54,7 @@
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
 | MOCO / 外部项目 dogfood | 部分完成 | 84% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成 | 成品级全链路验收仍缺严格 correlation 对齐和 Workbench 真实演示报告 | 3-6 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 65% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation；已从真实 ccrt REST provider 拉取 session trace 到 MOCO run | 用 `CCRT_TARGET=codeagentcli` 新发起长任务并按同一 correlation 精确归档 | 4-8 小时 |
-| 云端对接 | 未完成 | 40% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 receiver 已成形 | 真实云端 API 服务端、鉴权、配置下发、冲突处理、审计回传闭环仍未完成 | 18-32 小时 |
+| 云端对接 | 未完成 | 48% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 receiver、`npm run cloud-config:pull` 配置拉取客户端已成形 | 真实云端 API 服务端、鉴权、冲突处理、配置版本/发布策略、审计回传闭环仍未完成 | 14-28 小时 |
 | 成品级验收包 | 部分完成 | 45% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；MOCO 已生成成品验收摘要；Workbench blocked run 已具备补证据预填入口 | 仍缺统一多场景汇总命令、Workbench 操作闭环演示、严格 trace correlation 对齐 | 6-12 小时 |
 
 ## 已推送 checkpoint
@@ -90,4 +90,4 @@
 | 2 | 补 Task graph 与 trace / evidence / event detail 节点联动 | 让 Workbench 可排障而不是只展示 | 4-8 小时 |
 | 3 | 补齐 MOCO 成品级 dogfood | 已补报告生成、recovery demo、真实 ccrt REST trace pull、cloud sync JSON、Workbench Run action strip；继续补演示报告和严格 correlation 对齐 | 3-6 小时 |
 | 4 | 产出 dogfood 验收报告 | 已可由脚本生成 Markdown 报告和云端 JSON 摘要；继续做多场景汇总 | 4-8 小时 |
-| 5 | 云端 API contract 对接设计与第一版实现 | 已补 Runtime -> Cloud run sync 客户端；继续做 Cloud -> Runtime 配置拉取、鉴权和冲突处理 | 20-36 小时 |
+| 5 | 云端 API contract 对接设计与第一版实现 | 已补 Runtime -> Cloud run sync、mock receiver、Cloud -> Runtime config pull；继续做鉴权、冲突处理和版本发布策略 | 14-28 小时 |

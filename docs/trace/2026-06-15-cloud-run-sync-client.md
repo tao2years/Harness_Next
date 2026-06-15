@@ -15,6 +15,7 @@
 ```text
 scripts/cloud-sync-run.mjs
 scripts/mock-cloud-sync-server.mjs
+scripts/cloud-config-pull.mjs
 package.json
 docs/design/cloud-config-contract.md
 progress_table.md
@@ -48,6 +49,32 @@ npm run cloud-sync:run -- --root D:\path\to\project --run-id latest --project-id
 - `recovery-executions/*.json`
 
 也可以使用 `--payload-path` 发送已有 JSON，例如 dogfood 生成的 cloud sync summary。
+
+## Cloud -> Runtime Config Pull
+
+新增命令：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --project-id demo --endpoint "https://cloud.example.com/projects/{project_id}/harness/configs"
+```
+
+本地 payload：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to\cloud-config-bundle.json
+```
+
+支持 payload：
+
+```json
+{ "configs": [{ "config_type": "harness_spec", "config": {} }] }
+```
+
+```json
+{ "harness_spec": {}, "run_request": {} }
+```
+
+拉取客户端复用 `readCloudConfigSchema()`、`validateCloudConfig()` 和 `saveCloudConfigDraft()`，所以配置会进入 `.harness/cloud-config/` 并留下 `cloud_config.draft.saved` 事件。dry-run 模式只校验和写 pull receipt，不保存草稿。
 
 ## 回执
 
@@ -90,7 +117,6 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 
 - 未实现真实云端服务端；当前只有本地 mock receiver。
 - 未实现租户鉴权策略，只支持 `--token` 作为 Bearer token。
-- 未实现 Cloud -> Runtime 配置拉取。
 - 未实现版本冲突、草稿发布、远端 registry 同步。
 - 本轮按当前节奏未跑测试或 dogfood，留到大阶段统一验证。
 

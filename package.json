@@ -8,7 +8,8 @@
     "workbench": "node scripts/workbench-server.mjs",
     "dogfood:codeagentcli": "node scripts/dogfood-codeagentcli-execute.mjs",
     "cloud-sync:run": "node scripts/cloud-sync-run.mjs",
-    "cloud-sync:mock": "node scripts/mock-cloud-sync-server.mjs"
+    "cloud-sync:mock": "node scripts/mock-cloud-sync-server.mjs",
+    "cloud-config:pull": "node scripts/cloud-config-pull.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -420,6 +420,40 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 
 云端应保存可编辑草稿和索引；Runtime 应保存运行事实。云端同步时不能覆盖 Runtime 的事实链，只能追加索引、镜像和审计记录。
 
+Cloud -> Runtime 配置拉取使用：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --project-id demo --endpoint "https://cloud.example.com/projects/{project_id}/harness/configs"
+```
+
+本地 payload 联调：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to\cloud-config-bundle.json
+```
+
+dry-run 只校验 schema 和写回执，不保存草稿：
+
+```powershell
+npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to\cloud-config-bundle.json --dry-run
+```
+
+支持三种云端返回形状：
+
+```json
+{ "configs": [{ "config_type": "harness_spec", "config": {} }] }
+```
+
+```json
+{ "harness_spec": {}, "run_request": {} }
+```
+
+```json
+{ "config_type": "run_request", "config": {} }
+```
+
+客户端会逐项使用 `schemas/cloud-config/*.schema.json` 校验，并通过 `saveCloudConfigDraft()` 写入 `.harness/cloud-config/`，因此会留下 `cloud_config.draft.saved` 事件。拉取回执写入 `.harness/cloud-config/pulls/`。
+
 `POST /projects/{project_id}/harness/runs/{run_id}/sync` 的首版 Runtime 回传摘要可以使用 dogfood cloud sync JSON 形状：
 
 ```json
