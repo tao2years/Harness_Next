@@ -460,6 +460,20 @@ npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to
 npm run cloud-config:pull -- --root D:\path\to\project --payload-path D:\path\to\cloud-config-bundle.json --force
 ```
 
+当前有效配置可以发布成本地不可变 release：
+
+```powershell
+npm run cloud-config:release -- --root D:\path\to\project --release-id rel-20260615 --channel latest
+```
+
+release 会写入：
+
+```text
+.harness/cloud-config/releases/{release_id}.json
+```
+
+并追加 `cloud_config.release.published` 事件到 `.harness/cloud-config/events.jsonl`。release 只固化当前有效 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest，不会修改已运行 Run 的事实链。
+
 `POST /projects/{project_id}/harness/runs/{run_id}/sync` 的首版 Runtime 回传摘要可以使用 dogfood cloud sync JSON 形状：
 
 ```json
