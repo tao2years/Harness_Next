@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：ProjectProfile 默认策略集来源明细
+
+ProjectProfile 默认策略集已经从“解析数量展示”推进为“来源可解释展示”：
+
+```text
+docs/trace/2026-06-15-project-profile-policy-source-detail.md
+```
+
+已关闭的缺口：
+
+- Governance Audit Report 为已解析默认策略集输出 `resolution_sources[]`。
+- 每个来源项包含 `policy_set_id`、`source`、`source_label`、`status`、`policy_rule_count` 和 `source_ref`。
+- Formalized Evolution policy 来源会记录 `policy_id`、`target_hash`、`applied_by` 和 `review_ref`。
+- Package policy snapshot 来源会记录 `package_id`、`version`、`package_hash` 和 `signature_status`。
+- unresolved finding 的 refs 会带上已解析项来源摘要，支持部分成功、部分失败的审计解释。
+- Workbench Cloud Config ProjectProfile 卡片展示来源标签、状态、规则数量和来源引用摘要。
+
+剩余缺口：
+
+- `codeagentcli.execute` adapter 仍需要外部项目真实验证。
+- Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动可以继续深化。
+- package policy snapshot 来源可进一步补充 registry event hash 与 audit anchor 引用。
+
 ## 最新审计增量：Auto Driver Daemon 云端配置来源
 
 Auto Driver Scheduler Daemon 的部署参数已经进入云端配置契约：

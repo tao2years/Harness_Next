@@ -2758,8 +2758,15 @@ function renderCloudConfigGovernanceSummary(entry) {
   const policySets = entry.config_type === 'project_profile'
     ? report.cloud_configs?.default_policy_sets
     : null;
+  const policySetSources = (policySets?.resolution_sources ?? []).slice(0, 6).map((item) => {
+    const ref = item.source_ref ?? {};
+    const refText = ref.kind === 'package_policy_snapshot'
+      ? [ref.package_id, ref.version, shortHash(ref.package_hash)].filter(Boolean).join('@')
+      : [ref.policy_id, shortHash(ref.target_hash), ref.applied_by].filter(Boolean).join(' · ');
+    return '<div class="stage-node"><div class="item-head"><strong>' + escapeHtml(item.policy_set_id ?? '') + '</strong><span class="badge event">' + escapeHtml(item.source_label ?? item.source ?? 'unknown') + '</span></div><div class="muted">status ' + escapeHtml(item.status ?? 'unknown') + ' · rules ' + escapeHtml(item.policy_rule_count ?? 0) + '</div><div class="muted">source ' + escapeHtml(refText || item.source || 'unknown') + '</div></div>';
+  }).join('');
   const policySetLine = policySets && (policySets.requested_count ?? 0) > 0
-    ? '<div class="muted">default policy sets ' + escapeHtml(policySets.requested_count ?? 0) + ' - resolved ' + escapeHtml(policySets.resolved_count ?? 0) + ' - unresolved ' + escapeHtml(policySets.unresolved_count ?? 0) + '</div><div class="muted">resolved ' + escapeHtml((policySets.resolved_policy_set_ids ?? []).join(', ') || 'none') + ' - unresolved ' + escapeHtml((policySets.unresolved_policy_set_ids ?? []).join(', ') || 'none') + '</div>'
+    ? '<div class="muted">default policy sets ' + escapeHtml(policySets.requested_count ?? 0) + ' - resolved ' + escapeHtml(policySets.resolved_count ?? 0) + ' - unresolved ' + escapeHtml(policySets.unresolved_count ?? 0) + '</div><div class="muted">resolved ' + escapeHtml((policySets.resolved_policy_set_ids ?? []).join(', ') || 'none') + ' - unresolved ' + escapeHtml((policySets.unresolved_policy_set_ids ?? []).join(', ') || 'none') + '</div>' + policySetSources
     : '';
   if (!policySetLine && !findingItems) {
     return '';

@@ -169,10 +169,15 @@ test('generateGovernanceAuditReport audits ProjectProfile default policy set bin
   assert.equal(report.coverage.project_profile_default_policy_set_resolved_count, 1);
   assert.equal(report.coverage.project_profile_default_policy_set_unresolved_count, 1);
   assert.equal(report.cloud_configs.default_policy_sets.resolved[0].source, 'formalized_evolution_policy');
+  assert.equal(report.cloud_configs.default_policy_sets.resolved[0].source_label, 'Formalized Evolution Policy');
+  assert.equal(report.cloud_configs.default_policy_sets.resolution_sources[0].policy_set_id, 'org-default');
+  assert.equal(report.cloud_configs.default_policy_sets.resolution_sources[0].source_ref.policy_id, 'org-default');
+  assert.equal(report.cloud_configs.default_policy_sets.resolution_sources[0].source_ref.applied_by, 'policy-board');
   assert.deepEqual(report.cloud_configs.default_policy_sets.resolved_policy_set_ids, ['org-default']);
   assert.deepEqual(report.cloud_configs.default_policy_sets.unresolved_policy_set_ids, ['missing-policy']);
   assert.equal(finding.severity, 'error');
   assert.deepEqual(finding.refs.unresolved_policy_set_ids, ['missing-policy']);
+  assert.equal(finding.refs.resolution_sources[0].source_label, 'Formalized Evolution Policy');
 });
 
 test('generateGovernanceAuditReport audits lifecycle recovery phases', async () => {

@@ -10904,10 +10904,20 @@ function collectProjectProfileDefaultPolicySetAudit({ cloudConfigs, formalizedEv
       resolved.push({
         policy_set_id: policySetId,
         source: 'formalized_evolution_policy',
+        source_label: 'Formalized Evolution Policy',
         status: formalizedPolicy.status,
         policy_rule_count: formalizedPolicy.policy_rule_count ?? 0,
         target_path: formalizedPolicy.target_path ?? null,
-        target_hash: formalizedPolicy.target_hash ?? null
+        target_hash: formalizedPolicy.target_hash ?? null,
+        source_ref: {
+          kind: 'formalized_evolution_policy',
+          policy_id: formalizedPolicy.id,
+          target_path: formalizedPolicy.target_path ?? null,
+          target_hash: formalizedPolicy.target_hash ?? null,
+          applied_at: formalizedPolicy.applied_at ?? null,
+          applied_by: formalizedPolicy.applied_by ?? null,
+          review_ref: formalizedPolicy.review_ref ?? null
+        }
       });
       continue;
     }
@@ -10916,17 +10926,34 @@ function collectProjectProfileDefaultPolicySetAudit({ cloudConfigs, formalizedEv
       resolved.push({
         policy_set_id: policySetId,
         source: 'package_policy_snapshot',
+        source_label: 'Package Policy Snapshot',
         status: packagePolicy.status,
         package_id: packagePolicy.package_id,
         version: packagePolicy.version,
         package_hash: packagePolicy.package_hash ?? null,
         policy_rule_count: packagePolicy.rule_count ?? 0,
-        signature_status: packagePolicy.signature_status ?? 'unknown'
+        signature_status: packagePolicy.signature_status ?? 'unknown',
+        source_ref: {
+          kind: 'package_policy_snapshot',
+          package_id: packagePolicy.package_id,
+          version: packagePolicy.version,
+          package_hash: packagePolicy.package_hash ?? null,
+          signature_status: packagePolicy.signature_status ?? 'unknown',
+          source_path: packagePolicy.source_path ?? null
+        }
       });
       continue;
     }
     unresolved.push(policySetId);
   }
+  const resolutionSources = resolved.map((item) => ({
+    policy_set_id: item.policy_set_id,
+    source: item.source,
+    source_label: item.source_label,
+    status: item.status ?? null,
+    policy_rule_count: item.policy_rule_count ?? 0,
+    source_ref: item.source_ref ?? null
+  }));
   return {
     source: projectProfile?.source ?? null,
     project_profile_config_hash: projectProfile?.config_hash ?? null,
@@ -10936,7 +10963,8 @@ function collectProjectProfileDefaultPolicySetAudit({ cloudConfigs, formalizedEv
     requested_policy_set_ids: requestedPolicySetIds,
     resolved_policy_set_ids: resolved.map((item) => item.policy_set_id),
     unresolved_policy_set_ids: unresolved,
-    resolved
+    resolved,
+    resolution_sources: resolutionSources
   };
 }
 
@@ -12539,7 +12567,8 @@ function summarizeAuditFindings({
         project_profile_config_hash: defaultPolicySets.project_profile_config_hash ?? null,
         requested_policy_set_ids: defaultPolicySets.requested_policy_set_ids,
         resolved_policy_set_ids: defaultPolicySets.resolved_policy_set_ids,
-        unresolved_policy_set_ids: defaultPolicySets.unresolved_policy_set_ids
+        unresolved_policy_set_ids: defaultPolicySets.unresolved_policy_set_ids,
+        resolution_sources: defaultPolicySets.resolution_sources ?? []
       }
     });
   }

@@ -2594,7 +2594,29 @@ test('workbench server publishes a package from the saved cloud HarnessSpec draf
 test('workbench snapshot links ProjectProfile default policy set audit findings', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-workbench-cloud-policy-set-finding-'));
   const cloudConfigDir = join(root, '.harness', 'cloud-config');
+  const policyDir = join(root, '.harness', 'rules', 'policy', 'evolution');
   await mkdir(cloudConfigDir, { recursive: true });
+  await mkdir(policyDir, { recursive: true });
+  await writeFile(
+    join(policyDir, 'org-default.json'),
+    `${JSON.stringify({
+      policy_id: 'org-default',
+      status: 'active',
+      source_candidate_id: 'candidate-org-default',
+      review_ref: { reviewer: 'policy-board', decision: 'accept' },
+      applied_at: new Date().toISOString(),
+      applied_by: 'policy-board',
+      policy_rules: [
+        {
+          capability: 'codeagentcli.execute',
+          resource_scope: 'repo',
+          effect: 'allow_observed',
+          enforceability: 'observed'
+        }
+      ]
+    }, null, 2)}\n`,
+    'utf8'
+  );
   await writeFile(
     join(cloudConfigDir, 'project-profile.json'),
     `${JSON.stringify({
@@ -2612,7 +2634,7 @@ test('workbench snapshot links ProjectProfile default policy set audit findings'
           command: 'codeagentcli',
           plugin_dir: root
         },
-        default_policy_set_ids: ['missing-policy']
+        default_policy_set_ids: ['org-default', 'missing-policy']
       }
     }, null, 2)}\n`,
     'utf8'
@@ -2626,8 +2648,11 @@ test('workbench snapshot links ProjectProfile default policy set audit findings'
     const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
     const policySets = snapshot.governance.audit.latest_report.cloud_configs.default_policy_sets;
 
-    assert.equal(policySets.requested_count, 1);
+    assert.equal(policySets.requested_count, 2);
+    assert.equal(policySets.resolved_count, 1);
     assert.equal(policySets.unresolved_count, 1);
+    assert.equal(policySets.resolution_sources[0].source_label, 'Formalized Evolution Policy');
+    assert.equal(policySets.resolution_sources[0].source_ref.policy_id, 'org-default');
     assert.deepEqual(policySets.unresolved_policy_set_ids, ['missing-policy']);
     assert.equal(snapshot.governance.audit.latest_report.findings.some((finding) =>
       finding.reason === 'project_profile_default_policy_set_unresolved' &&
@@ -2635,6 +2660,8 @@ test('workbench snapshot links ProjectProfile default policy set audit findings'
     ), true);
     assert.match(appScript, /renderCloudConfigGovernanceSummary/);
     assert.match(appScript, /default policy sets/);
+    assert.match(appScript, /resolution_sources/);
+    assert.match(appScript, /source_label/);
   } finally {
     await close(server);
   }

@@ -1,5 +1,40 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：ProjectProfile 默认策略集来源明细
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 ProjectProfile 默认策略集从“只显示解析数量和 ID”推进为“可解释的来源明细”。Governance Audit Report 现在会为每个已解析策略集输出统一的 `resolution_sources[]`，Workbench Cloud Config ProjectProfile 卡片会展示来源标签、状态、规则数量和来源引用摘要。
+
+已完成：
+
+- `cloud_configs.default_policy_sets.resolved[]` 新增 `source_label` 和 `source_ref`。
+- `cloud_configs.default_policy_sets` 新增统一 `resolution_sources[]`。
+- `project_profile_default_policy_set_unresolved` finding refs 新增 `resolution_sources[]`。
+- Workbench Cloud Config ProjectProfile 条目展示默认策略集来源明细。
+- 测试覆盖 Runtime 审计结构和 Workbench snapshot / app shell。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-project-profile-policy-source-detail.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs
+node --check src\workbench\server.mjs
+node --test test\kernel.test.mjs --test-name-pattern "default policy set"
+node --test test\workbench.test.mjs --test-name-pattern "default policy set"
+```
+
+下一步优先级：
+1. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+2. Cloud Config Center 默认策略集来源项到 Governance finding detail 的点击联动。
+3. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用。
+
 ## 最新增量：Auto Driver Daemon 云端配置来源
 
 更新时间：2026-06-15
