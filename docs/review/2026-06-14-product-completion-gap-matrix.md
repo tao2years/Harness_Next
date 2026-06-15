@@ -1,5 +1,26 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：云端配置 JSON Schema
+
+更新时间：2026-06-15
+
+本轮关闭云端配置契约不可机器校验的问题：ProjectProfile、HarnessSpec、InstanceConfig 和 RunRequest 已有 JSON Schema，并有测试覆盖代表性配置与关键错误场景。
+
+已完成：
+
+- 新增 `schemas/cloud-config/project-profile.schema.json`。
+- 新增 `schemas/cloud-config/harness-spec.schema.json`。
+- 新增 `schemas/cloud-config/instance-config.schema.json`。
+- 新增 `schemas/cloud-config/run-request.schema.json`。
+- 新增 `test/cloud-config-schema.test.mjs`。
+- `ProjectProfile.default_runtime.command` 不接受旧短命令别名，命令入口保持 `codeagentcli`。
+
+剩余缺口更新：
+
+- Workbench 配置面仍需与 schema 对齐。
+- 云端 draft / compile / instance / run API 仍需标准化 schema 错误返回。
+- 发布前治理审查仍需纳入 schema validation finding。
+
 ## 最新更新：云端用户配置契约
 
 更新时间：2026-06-15
@@ -17,7 +38,7 @@
 
 剩余缺口更新：
 
-- 云端配置契约仍需转成机器可校验 JSON Schema。
+- 云端配置契约 JSON Schema 已在后续增量落地。
 - Workbench 配置面仍需与 HarnessSpec / InstanceConfig 字段对齐。
 - 云端 draft / compile / instance / run API 仍需与本地 Runtime lock 文件对齐。
 

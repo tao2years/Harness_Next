@@ -1,5 +1,38 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端配置 JSON Schema
+
+更新时间：2026-06-15
+
+云端用户配置契约已经有机器可校验 schema：
+
+```text
+schemas/cloud-config/project-profile.schema.json
+schemas/cloud-config/harness-spec.schema.json
+schemas/cloud-config/instance-config.schema.json
+schemas/cloud-config/run-request.schema.json
+```
+
+验证测试：
+
+```text
+test/cloud-config-schema.test.mjs
+```
+
+关键约束：
+
+- `ProjectProfile.default_runtime.command` 固定为 `codeagentcli`。
+- HarnessSpec 覆盖 stage、transition、gate、capability binding、policy、context、trace、evolution。
+- InstanceConfig 覆盖 repo、target paths、permissions、adapter bindings、secret profile、delivery settings。
+- RunRequest 覆盖 request、spec ref、instance ref、inputs、execution、trace。
+
+当前最高优先级：
+
+1. 将 Workbench 配置面与云端配置 schema 对齐。
+2. Stage executor resume / recover。
+3. Lifecycle resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新记忆：云端用户配置契约
 
 更新时间：2026-06-15
@@ -20,7 +53,7 @@ docs/design/cloud-config-contract.md
 
 当前最高优先级：
 
-1. 将云端配置契约转成机器可校验 JSON Schema。
+1. 云端配置 JSON Schema 已在后续增量落地。
 2. 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
 3. Stage executor resume / recover。
 4. Lifecycle resume / recover。
@@ -144,7 +177,7 @@ Lifecycle Orchestrator 已经成为成品系统主链路的一等入口：
 - 最新生命周期指针为 `.harness/lifecycle/latest.json`。
 - Run 反向引用为 `.harness/runs/{run_id}/lifecycle_ref.json`。
 - 事件链包括 `lifecycle.started`、`lifecycle.package_compiled`、`lifecycle.package_published`、`lifecycle.instance_created`、`lifecycle.run_started`。
-- 本机真实宿主命令继续使用 `codeagentcli`，不要再写 `cac`。
+- 本机真实宿主命令继续使用 `codeagentcli`，不要再写旧短命令别名。
 
 当前仍待深化：
 
@@ -1048,7 +1081,7 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 4. CodeAgentCLI 约束
 
-- 本机主执行入口是 `codeagentcli`，路径为 `C:\Program Files\CodeAgentCLI\codeagentcli.exe`；不要再使用 `cac` 作为本机命令示例。
+- 本机主执行入口是 `codeagentcli`，路径为 `C:\Program Files\CodeAgentCLI\codeagentcli.exe`；不要再使用旧短命令别名作为本机命令示例。
 - `--plugin-dir` 加载 session-only inline plugin。
 - inline plugin source 会变成 `{plugin.name}@inline`。
 - inline plugin 可覆盖同名 marketplace plugin，除非被 managed settings 锁定。

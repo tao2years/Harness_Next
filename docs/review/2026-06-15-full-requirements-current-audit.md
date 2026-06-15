@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：云端配置 JSON Schema
+
+云端用户配置契约已经推进为机器可校验 schema：
+
+```text
+schemas/cloud-config/project-profile.schema.json
+schemas/cloud-config/harness-spec.schema.json
+schemas/cloud-config/instance-config.schema.json
+schemas/cloud-config/run-request.schema.json
+```
+
+已新增测试：
+
+```text
+test/cloud-config-schema.test.mjs
+```
+
+因此，云端配置缺口已从“字段边界有中文契约但不可机器校验”缩小为：
+
+- 将 Workbench 配置面与 schema 对齐。
+- 将云端 draft / compile / instance / run API 与 schema 错误返回格式对齐。
+- 将 schema validation 接入发布前治理审查。
+
 ## 最新审计增量：云端用户配置契约
 
 云端产品对接的用户配置边界已经形成正式契约：
@@ -20,7 +43,7 @@ docs/design/cloud-config-contract.md
 
 因此，云端配置缺口已从“字段边界未明确”缩小为：
 
-- 将配置契约转成机器可校验 JSON Schema。
+- 配置契约 JSON Schema 已在后续增量落地。
 - 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
 - 将云端 draft / compile / instance / run API 与本地 Runtime lock 文件对齐。
 
@@ -214,6 +237,6 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 1. Stage executor resume / recover：让 blocked / failed / approval_required 执行可恢复。
 2. Lifecycle resume / recover：让生命周期启动链路可恢复。
-3. 云端配置契约 JSON Schema：让 ProjectProfile / HarnessSpec / InstanceConfig / RunRequest 可机器校验。
+3. Workbench 配置面 schema 对齐：让 ProjectProfile / HarnessSpec / InstanceConfig / RunRequest 可视化编辑时即时校验。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。

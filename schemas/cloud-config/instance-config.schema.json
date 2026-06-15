@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness-next.local/schemas/cloud-config/instance-config.schema.json",
+  "title": "Harness_Next InstanceConfig",
+  "type": "object",
+  "required": ["repo_set", "target_paths", "permissions", "adapter_bindings", "delivery_settings"],
+  "additionalProperties": false,
+  "properties": {
+    "repo_set": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["repo_id", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "repo_id": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "target_paths": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "actors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["actor_id", "role"],
+        "additionalProperties": true,
+        "properties": {
+          "actor_id": { "type": "string", "minLength": 1 },
+          "role": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["capability", "effect"],
+        "additionalProperties": true,
+        "properties": {
+          "capability": { "type": "string", "minLength": 1 },
+          "effect": { "enum": ["allow", "deny"] },
+          "enforceability": { "enum": ["enforced", "observed", "unsupported"] }
+        }
+      }
+    },
+    "adapter_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["adapter_id", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "adapter_id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "minLength": 1 },
+          "operations": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "secret_profile": {
+      "type": "object",
+      "required": ["profile_id", "required"],
+      "additionalProperties": true,
+      "properties": {
+        "profile_id": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" }
+      }
+    },
+    "policy_overrides": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "rules": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+      }
+    },
+    "delivery_settings": {
+      "type": "object",
+      "required": ["mode", "auto_advance"],
+      "additionalProperties": true,
+      "properties": {
+        "mode": { "enum": ["manual", "supervised", "automatic"] },
+        "auto_advance": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness-next.local/schemas/cloud-config/harness-spec.schema.json",
+  "title": "Harness_Next HarnessSpec",
+  "type": "object",
+  "required": ["schema_version", "package_id", "version", "entry_stage", "stages", "gates", "capability_bindings", "policy"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "package_id": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "entry_stage": { "type": "string", "minLength": 1 },
+    "stages": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/stage" }
+    },
+    "transitions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/transition" }
+    },
+    "gates": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/gate" }
+    },
+    "capability_bindings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/capability_binding" }
+    },
+    "policy": { "$ref": "#/$defs/policy" },
+    "trace": { "$ref": "#/$defs/trace" },
+    "context": { "$ref": "#/$defs/context" },
+    "evolution": { "$ref": "#/$defs/evolution" },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["package_id"],
+        "additionalProperties": false,
+        "properties": {
+          "package_id": { "type": "string", "minLength": 1 },
+          "version": { "type": "string" },
+          "scope": { "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "required": ["stage_id", "title", "capabilities", "gates"],
+      "additionalProperties": false,
+      "properties": {
+        "stage_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["design", "implementation", "test", "review", "release", "custom"] },
+        "description": { "type": "string" },
+        "inputs": { "type": "array", "items": { "type": "string" } },
+        "outputs": { "type": "array", "items": { "type": "string" } },
+        "capabilities": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "gates": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "checkpoint": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "trigger": { "type": "string", "minLength": 1 }
+          }
+        },
+        "recovery": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "routes": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "retry": { "type": "object", "additionalProperties": true },
+        "lease": { "type": "object", "additionalProperties": true },
+        "human_review": { "type": "object", "additionalProperties": true },
+        "artifact_contracts": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "required": ["from", "to", "condition"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "condition": { "$ref": "#/$defs/condition" }
+      }
+    },
+    "condition": {
+      "anyOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "evidence": { "$ref": "#/$defs/required_evidence" },
+            "all": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+            "any": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+            "not": { "$ref": "#/$defs/condition" }
+          }
+        }
+      ]
+    },
+    "gate": {
+      "type": "object",
+      "required": ["gate_id", "required_evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "gate_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "required_evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/required_evidence" }
+        }
+      }
+    },
+    "required_evidence": {
+      "type": "object",
+      "required": ["kind", "subject"],
+      "additionalProperties": true,
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "subject": { "type": "string", "minLength": 1 },
+        "status": { "type": "string" }
+      }
+    },
+    "capability_binding": {
+      "type": "object",
+      "required": ["capability_id", "adapter_id", "operation", "enforceability"],
+      "additionalProperties": true,
+      "properties": {
+        "capability_id": { "type": "string", "minLength": 1 },
+        "adapter_id": { "type": "string", "minLength": 1 },
+        "operation": { "type": "string", "minLength": 1 },
+        "enforceability": { "enum": ["enforced", "observed", "unsupported"] },
+        "defaults": { "type": "object", "additionalProperties": true },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "retry": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["rules"],
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["capability", "resource_scope", "effect", "enforceability"],
+            "additionalProperties": true,
+            "properties": {
+              "capability": { "type": "string", "minLength": 1 },
+              "resource_scope": { "type": "string", "minLength": 1 },
+              "effect": { "enum": ["allow", "allow_observed", "allow_with_evidence_requirement", "require_approval", "deny"] },
+              "enforceability": { "enum": ["enforced", "observed", "unsupported"] }
+            }
+          }
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "privacy": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["context_id", "source", "lifecycle"],
+            "additionalProperties": true,
+            "properties": {
+              "context_id": { "type": "string", "minLength": 1 },
+              "source": { "type": "string", "minLength": 1 },
+              "path": { "type": ["string", "null"] },
+              "lifecycle": {
+                "type": "array",
+                "items": { "enum": ["load", "inject", "distill", "unload", "freeze", "promote"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "evolution": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "candidate_types": {
+          "type": "array",
+          "items": { "enum": ["pattern", "pitfall", "policy_gap", "template_improvement"] }
+        }
+      }
+    }
+  }
+}

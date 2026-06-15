@@ -4,6 +4,15 @@
 
 本文定义 Harness_Next 与云端产品对接时的用户配置项。用户在云端配置工程流程意图，云端保存可编辑草稿并编译为锁定产物；Runtime 只消费锁定产物并回传运行事实。
 
+机器可校验 schema 已落地：
+
+```text
+schemas/cloud-config/project-profile.schema.json
+schemas/cloud-config/harness-spec.schema.json
+schemas/cloud-config/instance-config.schema.json
+schemas/cloud-config/run-request.schema.json
+```
+
 ## 1. 配置分层
 
 | 层 | 用户是否配置 | 云端职责 | Runtime 职责 |
@@ -403,7 +412,20 @@ POST /projects/{project_id}/harness/runs/{run_id}/sync
 
 云端应保存可编辑草稿和索引；Runtime 应保存运行事实。云端同步时不能覆盖 Runtime 的事实链，只能追加索引、镜像和审计记录。
 
-## 15. 编译关系
+## 15. Schema 校验关系
+
+云端保存草稿前应先按对象类型校验：
+
+| 对象 | Schema |
+|---|---|
+| ProjectProfile | `schemas/cloud-config/project-profile.schema.json` |
+| HarnessSpec | `schemas/cloud-config/harness-spec.schema.json` |
+| InstanceConfig | `schemas/cloud-config/instance-config.schema.json` |
+| RunRequest | `schemas/cloud-config/run-request.schema.json` |
+
+Schema 只校验用户配置形状。PackageLock hash、InstanceLock hash、event chain、evidence hash 和 trace privacy 仍由 Runtime 自身校验。
+
+## 16. 编译关系
 
 ```text
 ProjectProfile + HarnessSpec + OrgPolicy

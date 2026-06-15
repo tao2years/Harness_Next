@@ -1,5 +1,42 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：云端配置 JSON Schema
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把云端用户配置契约推进为机器可校验 JSON Schema，覆盖 ProjectProfile、HarnessSpec、InstanceConfig 和 RunRequest。
+
+已完成：
+
+- 新增 `schemas/cloud-config/project-profile.schema.json`。
+- 新增 `schemas/cloud-config/harness-spec.schema.json`。
+- 新增 `schemas/cloud-config/instance-config.schema.json`。
+- 新增 `schemas/cloud-config/run-request.schema.json`。
+- 新增 `test/cloud-config-schema.test.mjs`。
+- 测试确认代表性配置可通过 schema。
+- 测试确认 `ProjectProfile.default_runtime.command` 不接受旧短命令别名，命令入口保持 `codeagentcli`。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-config-json-schema.md
+```
+
+已通过验证：
+
+```text
+node --check test/cloud-config-schema.test.mjs
+node --test test/cloud-config-schema.test.mjs
+```
+
+下一步优先级：
+
+1. 将 Workbench 配置面与云端配置 schema 对齐。
+2. Stage executor resume / recover。
+3. Lifecycle resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：云端用户配置契约
 
 更新时间：2026-06-15
@@ -15,7 +52,7 @@ docs/design/cloud-config-contract.md
 
 下一步优先级：
 
-1. 将云端配置契约转成机器可校验 JSON Schema。
+1. 云端配置 JSON Schema 已在后续增量落地。
 2. 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
 3. 继续 Stage executor resume / recover 与 Lifecycle resume / recover。
 4. 继续 `codeagentcli.execute` adapter 与外部项目真实 dogfood。
