@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "kind": "harness_next.cloud_config_release",
+  "release_id": "ccfg-2026-06-15T14-28-51-995Z",
+  "channel": "latest",
+  "released_at": "2026-06-15T14:28:51.995Z",
+  "actor": "cloud-release",
+  "config_count": 4,
+  "configs": [
+    {
+      "config_type": "project_profile",
+      "title": "ProjectProfile",
+      "config_hash": "1c46f28e2c96fb4cfd9b58beb13e881dd68f7d319942089a0424ccb1d19f6acd",
+      "source": "default",
+      "draft_saved_at": null,
+      "config": {
+        "project_id": "local-project",
+        "name": "Local Project",
+        "primary_repo": {
+          "provider": "local",
+          "url": "D:\\harness_repos\\Harness_Next",
+          "default_branch": "current"
+        },
+        "workspace": {
+          "default_target_paths": [
+            "."
+          ]
+        },
+        "team": {
+          "owners": [
+            "owner"
+          ],
+          "approver_groups": [
+            "maintainers"
+          ]
+        },
+        "default_runtime": {
+          "adapter_id": "codeagentcli",
+          "command": "codeagentcli",
+          "plugin_dir": "D:\\harness_repos\\Harness_Next"
+        },
+        "default_trace": {
+          "provider": "ccrt",
+          "required": false
+        },
+        "default_auto_driver_daemon": {
+          "enabled": true,
+          "interval_ms": 30000,
+          "lock_ttl_ms": 60000,
+          "max_runs": 10,
+          "max_jobs_per_run": 1,
+          "stale_job_ms": 300000,
+          "retry_limit": 2
+        },
+        "default_task_scheduler_daemon": {
+          "enabled": true,
+          "interval_ms": 30000,
+          "lock_ttl_ms": 60000,
+          "max_runs": 10,
+          "max_jobs_per_run": 1,
+          "stale_job_ms": 300000,
+          "retry_limit": 2
+        },
+        "default_policy_set_ids": [
+          "org-default",
+          "repo-safe-mutation"
+        ]
+      }
+    },
+    {
+      "config_type": "harness_spec",
+      "title": "HarnessSpec",
+      "config_hash": "8bf8fe290e7c91f7ed85a474a6283e4794d1b6a7329dbd06652faed6946c9e7c",
+      "source": "default",
+      "draft_saved_at": null,
+      "config": {
+        "schema_version": 1,
+        "package_id": "workbench-lifecycle-flow",
+        "version": "1.0.0",
+        "title": "标准工程交付流程",
+        "description": "面向软件工程生命周期的 Harness 编排",
+        "entry_stage": "design",
+        "stages": [
+          {
+            "stage_id": "design",
+            "title": "设计",
+            "type": "design",
+            "inputs": [
+              "request",
+              "repo_context"
+            ],
+            "outputs": [
+              "design_doc"
+            ],
+            "capabilities": [
+              "codeagentcli.execute"
+            ],
+            "gates": [
+              "design-doc"
+            ],
+            "checkpoint": {
+              "trigger": "after_stage"
+            },
+            "recovery": {
+              "routes": [
+                "collect_required_evidence",
+                "rerun_validation"
+              ]
+            }
+          },
+          {
+            "stage_id": "implementation",
+            "title": "实现",
+            "type": "implementation",
+            "inputs": [
+              "design_doc"
+            ],
+            "outputs": [
+              "implementation_summary",
+              "diff"
+            ],
+            "capabilities": [
+              "codeagentcli.execute"
+            ],
+            "gates": [
+              "tests"
+            ],
+            "checkpoint": {
+              "trigger": "after_stage"
+            },
+            "recovery": {
+              "routes": [
+                "collect_required_evidence",
+                "rerun_validation"
+              ]
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "from": "design",
+            "to": "implementation",
+            "condition": "validation.pass"
+          }
+        ],
+        "gates": [
+          {
+            "gate_id": "design-doc",
+            "title": "设计文档已产出",
+            "required_evidence": [
+              {
+                "kind": "file_artifact",
+                "subject": "design.md"
+              }
+            ]
+          },
+          {
+            "gate_id": "tests",
+            "title": "测试通过",
+            "required_evidence": [
+              {
+                "kind": "command_result",
+                "subject": "npm test"
+              }
+            ]
+          }
+        ],
+        "capability_bindings": [
+          {
+            "capability_id": "codeagentcli.execute",
+            "adapter_id": "codeagentcli",
+            "operation": "execute",
+            "enforceability": "observed"
+          }
+        ],
+        "policy": {
+          "rules": [
+            {
+              "capability": "codeagentcli.execute",
+              "resource_scope": "repo",
+              "effect": "allow_observed",
+              "enforceability": "observed"
+            }
+          ]
+        },
+        "trace": {
+          "provider": "ccrt",
+          "required": false
+        },
+        "context": {
+          "items": []
+        },
+        "evolution": {
+          "candidate_types": [
+            "pattern",
+            "pitfall",
+            "template_improvement"
+          ]
+        },
+        "dependencies": []
+      }
+    },
+    {
+      "config_type": "instance_config",
+      "title": "InstanceConfig",
+      "config_hash": "87e7884323a578e951b1b0ccaa10d646aec0c20d282b8b9ff114a047a694d189",
+      "source": "default",
+      "draft_saved_at": null,
+      "config": {
+        "repo_set": [
+          {
+            "repo_id": "primary",
+            "path": "D:\\harness_repos\\Harness_Next"
+          }
+        ],
+        "target_paths": [
+          "."
+        ],
+        "actors": [
+          {
+            "actor_id": "owner",
+            "role": "owner"
+          }
+        ],
+        "permissions": [
+          {
+            "capability": "codeagentcli.execute",
+            "effect": "allow",
+            "enforceability": "observed"
+          }
+        ],
+        "adapter_bindings": [
+          {
+            "adapter_id": "codeagentcli",
+            "kind": "runtime_host",
+            "operations": [
+              "execute"
+            ]
+          }
+        ],
+        "secret_profile": {
+          "profile_id": "none",
+          "required": false
+        },
+        "policy_overrides": {
+          "rules": []
+        },
+        "delivery_settings": {
+          "mode": "supervised",
+          "auto_advance": true
+        }
+      }
+    },
+    {
+      "config_type": "run_request",
+      "title": "RunRequest",
+      "config_hash": "24dc6b9fea3623f59d3dceaa0474c64b1910a505686f7a259af012ad2bff7172",
+      "source": "default",
+      "draft_saved_at": null,
+      "config": {
+        "request": "按 Harness 编排执行当前工程任务",
+        "spec_ref": {
+          "package_id": "workbench-lifecycle-flow",
+          "version": "1.0.0"
+        },
+        "instance_ref": "project-main",
+        "inputs": {
+          "request": "按 Harness 编排执行当前工程任务"
+        },
+        "execution": {
+          "mode": "supervised",
+          "auto_advance": true,
+          "require_approval_on_risky_action": true,
+          "auto_driver_daemon": {
+            "enabled": true,
+            "interval_ms": 30000,
+            "lock_ttl_ms": 60000,
+            "max_runs": 10,
+            "max_jobs_per_run": 1,
+            "stale_job_ms": 300000,
+            "retry_limit": 2
+          },
+          "task_scheduler_daemon": {
+            "enabled": true,
+            "interval_ms": 30000,
+            "lock_ttl_ms": 60000,
+            "max_runs": 10,
+            "max_jobs_per_run": 1,
+            "stale_job_ms": 300000,
+            "retry_limit": 2
+          }
+        },
+        "trace": {
+          "provider": "ccrt",
+          "required": false
+        }
+      }
+    }
+  ],
+  "release_hash": "3609fb22664257f130c4cf47f80516e527f9bb87b44bc79313e7315e04447e9c"
+}

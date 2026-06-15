@@ -1,20 +1,20 @@
 # Harness_Next 统一验收执行记录
 
-生成时间：2026-06-15T14:24:19.393Z
+生成时间：2026-06-15T14:28:52.927Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
-模式：dry-run
+模式：execute
 
 | Step | Status | Exit | Command |
 | --- | --- | --- | --- |
-| plugin-validate | planned |  | `codeagentcli plugin validate D:\harness_repos\Harness_Next` |
-| npm-test | planned |  | `npm test` |
-| acceptance-plan | planned |  | `npm run acceptance:plan -- --root D:\harness_repos\Harness_Next` |
-| cloud-config-release | planned |  | `npm run cloud-config:release -- --root D:\harness_repos\Harness_Next` |
-| cloud-sync-dry-run | planned |  | `npm run cloud-sync:run -- --root D:\harness_repos\Harness_Next --run-id latest --project-id demo --endpoint http://127.0.0.1:8787/projects/{project_id}/harness/runs/{run_id}/sync --dry-run` |
-| workbench-report | planned |  | `npm run workbench:report -- --root D:\harness_repos\Harness_Next` |
-| acceptance-report | planned |  | `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` |
+| plugin-validate | pass | 0 | `codeagentcli plugin validate D:\harness_repos\Harness_Next` |
+| npm-test | pass | 0 | `npm test` |
+| acceptance-plan | pass | 0 | `npm run acceptance:plan -- --root D:\harness_repos\Harness_Next` |
+| cloud-config-release | pass | 0 | `npm run cloud-config:release -- --root D:\harness_repos\Harness_Next` |
+| cloud-sync-dry-run | pass | 0 | `npm run cloud-sync:run -- --root D:\harness_repos\Harness_Next --run-id latest --project-id demo --endpoint http://127.0.0.1:8787/projects/{project_id}/harness/runs/{run_id}/sync --dry-run` |
+| workbench-report | pass | 0 | `npm run workbench:report -- --root D:\harness_repos\Harness_Next` |
+| acceptance-report | pass | 0 | `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` |
 
 ## 说明
 

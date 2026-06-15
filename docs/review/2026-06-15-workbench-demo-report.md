@@ -1,6 +1,6 @@
 # Harness_Next Workbench 演示报告
 
-生成时间：2026-06-15T14:22:27.033Z
+生成时间：2026-06-15T14:30:19.860Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -43,11 +43,11 @@
 
 | 字段 | 值 |
 | --- | --- |
-| Release 次数 | 0 |
-| 最近 Release | none |
-| Channel | none |
-| Configs | 0 |
-| Hash | none |
+| Release 次数 | 1 |
+| 最近 Release | ccfg-2026-06-15T14-28-51-995Z |
+| Channel | latest |
+| Configs | 4 |
+| Hash | 3609fb22664257f130c4cf47f80516e527f9bb87b44bc79313e7315e04447e9c |
 
 ## Workbench 已具备操作入口
 
