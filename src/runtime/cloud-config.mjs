@@ -199,6 +199,7 @@ function defaultCloudConfigFromProfile(configType, { root = '.', projectProfile,
   const fallbackProfile = defaultProjectProfile(root);
   const runtime = projectProfile.default_runtime ?? fallbackProfile.default_runtime;
   const trace = projectProfile.default_trace ?? fallbackProfile.default_trace;
+  const autoDriverDaemon = projectProfile.default_auto_driver_daemon ?? fallbackProfile.default_auto_driver_daemon;
   const targetPaths = projectProfile.workspace?.default_target_paths?.length
     ? projectProfile.workspace.default_target_paths
     : fallbackProfile.workspace.default_target_paths;
@@ -304,7 +305,8 @@ function defaultCloudConfigFromProfile(configType, { root = '.', projectProfile,
     execution: {
       mode: 'supervised',
       auto_advance: true,
-      require_approval_on_risky_action: true
+      require_approval_on_risky_action: true,
+      auto_driver_daemon: autoDriverDaemon
     },
     trace
   };
@@ -334,6 +336,15 @@ function defaultProjectProfile(root) {
     default_trace: {
       provider: 'ccrt',
       required: false
+    },
+    default_auto_driver_daemon: {
+      enabled: true,
+      interval_ms: 30000,
+      lock_ttl_ms: 60000,
+      max_runs: 10,
+      max_jobs_per_run: 1,
+      stale_job_ms: 300000,
+      retry_limit: 2
     },
     default_policy_set_ids: ['org-default', 'repo-safe-mutation']
   };

@@ -347,3 +347,47 @@ RunRequest
 ```text
 Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution
 ```
+
+## 18. Auto Driver Daemon 托管参数
+
+云端可以在 ProjectProfile 中配置项目级默认 daemon 参数：
+
+```json
+{
+  "default_auto_driver_daemon": {
+    "enabled": true,
+    "interval_ms": 30000,
+    "lock_ttl_ms": 60000,
+    "max_ticks": 1,
+    "max_runs": 10,
+    "max_jobs_per_run": 1,
+    "stale_job_ms": 300000,
+    "retry_limit": 2
+  }
+}
+```
+
+单次运行可以在 RunRequest 中覆盖：
+
+```json
+{
+  "execution": {
+    "mode": "automatic",
+    "auto_advance": true,
+    "auto_driver_daemon": {
+      "interval_ms": 0,
+      "max_ticks": 1,
+      "max_runs": 4,
+      "retry_limit": 1
+    }
+  }
+}
+```
+
+Runtime 生效优先级：
+
+```text
+内置默认 -> ProjectProfile.default_auto_driver_daemon -> RunRequest.execution.auto_driver_daemon -> 显式参数
+```
+
+daemon session 会记录 `config_source`，云端可以用它解释每个字段来自项目默认、运行覆盖还是显式参数。

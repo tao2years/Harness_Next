@@ -4,6 +4,8 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/trace/2026-06-15-auto-driver-daemon-cloud-config.md`
+   Auto Driver Daemon 云端配置来源，记录 ProjectProfile 与 RunRequest 如何驱动 daemon interval、lock TTL、max runs、stale job 和 retry limit。
 2. `docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md`
    Lifecycle Recovery Governance Audit，记录 lifecycle recovery phase 如何进入 Governance Audit coverage、finding 和 Workbench 治理面板。
 2. `docs/trace/2026-06-15-workbench-approval-signal-autofill.md`

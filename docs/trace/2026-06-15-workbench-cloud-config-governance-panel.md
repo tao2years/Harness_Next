@@ -73,5 +73,5 @@ git diff --check
 1. ProjectProfile 的 `default_policy_set_ids` 已在 `docs/trace/2026-06-15-project-profile-default-policy-sets.md` 进入正式策略集审查。
 2. Cloud Config Center 与 Governance Audit finding 已在 `docs/trace/2026-06-15-cloud-config-governance-linkage.md` 建立点击跳转关系。
 3. Stage executor resume / recover。
-4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+4. Auto Driver Daemon 云端配置来源已在后续增量落地。
 5. Lifecycle recover Runtime API 已在后续增量落地。

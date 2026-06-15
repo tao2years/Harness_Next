@@ -95,7 +95,7 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle recover|lifec
 
 ## 后续
 
-- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - Workbench Approval Signal Autofill 已在后续增量落地。
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
 - 用外部项目继续验证 `codeagentcli.execute` adapter 的长任务和恢复链路。

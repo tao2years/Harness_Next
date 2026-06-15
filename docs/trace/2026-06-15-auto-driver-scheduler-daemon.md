@@ -93,5 +93,5 @@ node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 
 - Workbench Approval Signal Autofill 已在后续增量落地。
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
-- 增加云端部署策略配置：daemon interval、lock TTL、max runs、retry limit 的 ProjectProfile / RunRequest 来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - 用外部项目继续验证 `codeagentcli.execute` adapter 的长任务和恢复链路。

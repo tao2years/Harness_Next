@@ -3407,7 +3407,7 @@ function renderRuns(runs, scheduler) {
     ? ' · Auto Scheduler ' + escapeHtml(scheduler.latest.processed_job_count ?? 0) + ' jobs / requeued ' + escapeHtml(scheduler.latest.requeued_job_count ?? 0) + ' / failed stale ' + escapeHtml(scheduler.latest.failed_stale_job_count ?? 0)
     : '';
   const daemonLine = scheduler?.daemon
-    ? ' · Daemon ' + escapeHtml(scheduler.daemon.status ?? 'unknown') + ' ticks ' + escapeHtml(scheduler.daemon.tick_count ?? 0)
+    ? ' · Daemon ' + escapeHtml(scheduler.daemon.status ?? 'unknown') + ' ticks ' + escapeHtml(scheduler.daemon.tick_count ?? 0) + ' interval ' + escapeHtml(scheduler.daemon.interval_ms ?? 'n/a') + ' max runs ' + escapeHtml(scheduler.daemon.max_runs ?? 'n/a')
     : '';
   target.innerHTML = runs.map((run) => {
     const pkg = run.package_ref ? run.package_ref.package_id + '@' + run.package_ref.version : '未知 Package';

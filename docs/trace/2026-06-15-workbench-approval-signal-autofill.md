@@ -66,5 +66,5 @@ node --test test\kernel.test.mjs --test-name-pattern "recordCommandEvidence requ
 ## 后续
 
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
-- 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - `codeagentcli.execute` adapter 与外部项目真实 dogfood。

@@ -19,7 +19,7 @@ import { pullCcrtTraceRows } from './trace-provider.mjs';
 import { loadAdapterRegistry } from './adapter-registry.mjs';
 import { adapterOutputHash, normalizeAdapterResult } from './adapter-result.mjs';
 import { executeAdapterOperation } from './adapter-executor.mjs';
-import { buildCloudConfigCenter } from './cloud-config.mjs';
+import { buildCloudConfigCenter, loadCloudConfig } from './cloud-config.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -5396,31 +5396,77 @@ export async function runAutoDriverScheduler({
 export async function runAutoDriverSchedulerDaemon({
   root,
   actor = 'auto-driver-daemon',
-  intervalMs = 30000,
-  maxTicks = null,
-  lockTtlMs = 60000,
-  maxRuns = 10,
-  maxJobsPerRun = 1,
-  staleJobMs = 300000,
-  retryLimit = 2
+  intervalMs,
+  maxTicks,
+  lockTtlMs,
+  maxRuns,
+  maxJobsPerRun,
+  staleJobMs,
+  retryLimit
 }) {
   await initWorkspace({ root });
   const startedAt = new Date().toISOString();
+  const resolvedConfig = await resolveAutoDriverDaemonConfig({
+    root,
+    overrides: {
+      intervalMs,
+      maxTicks,
+      lockTtlMs,
+      maxRuns,
+      maxJobsPerRun,
+      staleJobMs,
+      retryLimit
+    }
+  });
   const daemonId = `add-${sha256Hex({ actor, started_at: startedAt }).slice(0, 16)}`;
   const schedulerDir = join(harnessPath(root), 'scheduler', 'auto-driver');
   const daemonDir = join(schedulerDir, 'daemon');
   const sessionsDir = join(daemonDir, 'sessions');
   const eventsPath = join(schedulerDir, 'events.jsonl');
   await ensureDir(sessionsDir);
+  if (!resolvedConfig.enabled) {
+    const completedAt = new Date().toISOString();
+    const record = {
+      schema_version: 1,
+      daemon_id: daemonId,
+      status: 'disabled',
+      actor,
+      started_at: startedAt,
+      completed_at: completedAt,
+      interval_ms: resolvedConfig.intervalMs,
+      max_ticks: resolvedConfig.maxTicks,
+      lock_ttl_ms: resolvedConfig.lockTtlMs,
+      max_runs: resolvedConfig.maxRuns,
+      max_jobs_per_run: resolvedConfig.maxJobsPerRun,
+      stale_job_ms: resolvedConfig.staleJobMs,
+      retry_limit: resolvedConfig.retryLimit,
+      config_source: resolvedConfig.config_source,
+      tick_count: 0,
+      ticks: [],
+      error: null
+    };
+    await writeJsonFile(join(sessionsDir, `${daemonId}.json`), record);
+    await writeJsonFile(join(daemonDir, 'latest.json'), record);
+    await appendEvent(eventsPath, {
+      daemon_id: daemonId,
+      type: 'auto_driver.scheduler.daemon_disabled',
+      actor: { actor_id: actor, actor_type: 'system' },
+      result: {
+        status: 'disabled',
+        config_source: resolvedConfig.config_source
+      }
+    });
+    return record;
+  }
   const lock = await acquireAutoDriverSchedulerDaemonLock({
     daemonDir,
     eventsPath,
     daemonId,
     actor,
-    lockTtlMs
+    lockTtlMs: resolvedConfig.lockTtlMs
   });
-  const tickLimit = Number.isInteger(maxTicks) && maxTicks > 0 ? maxTicks : null;
-  const interval = Number.isInteger(intervalMs) && intervalMs >= 0 ? intervalMs : 30000;
+  const tickLimit = resolvedConfig.maxTicks;
+  const interval = resolvedConfig.intervalMs;
   const ticks = [];
   let status = 'completed';
   let error = null;
@@ -5430,9 +5476,15 @@ export async function runAutoDriverSchedulerDaemon({
     actor: { actor_id: actor, actor_type: 'system' },
     result: {
       status: 'running',
+      enabled: resolvedConfig.enabled,
       interval_ms: interval,
       max_ticks: tickLimit,
-      lock_ttl_ms: lockTtlMs,
+      lock_ttl_ms: resolvedConfig.lockTtlMs,
+      max_runs: resolvedConfig.maxRuns,
+      max_jobs_per_run: resolvedConfig.maxJobsPerRun,
+      stale_job_ms: resolvedConfig.staleJobMs,
+      retry_limit: resolvedConfig.retryLimit,
+      config_source: resolvedConfig.config_source,
       lock_expires_at: lock.expires_at
     }
   });
@@ -5442,15 +5494,15 @@ export async function runAutoDriverSchedulerDaemon({
         daemonDir,
         daemonId,
         actor,
-        lockTtlMs
+        lockTtlMs: resolvedConfig.lockTtlMs
       });
       const tick = await runAutoDriverScheduler({
         root,
         actor: `${actor}:tick`,
-        maxRuns,
-        maxJobsPerRun,
-        staleJobMs,
-        retryLimit
+        maxRuns: resolvedConfig.maxRuns,
+        maxJobsPerRun: resolvedConfig.maxJobsPerRun,
+        staleJobMs: resolvedConfig.staleJobMs,
+        retryLimit: resolvedConfig.retryLimit
       });
       ticks.push({
         scheduler_id: tick.scheduler_id,
@@ -5491,9 +5543,15 @@ export async function runAutoDriverSchedulerDaemon({
       actor,
       started_at: startedAt,
       completed_at: completedAt,
+      enabled: resolvedConfig.enabled,
       interval_ms: interval,
       max_ticks: tickLimit,
-      lock_ttl_ms: lockTtlMs,
+      lock_ttl_ms: resolvedConfig.lockTtlMs,
+      max_runs: resolvedConfig.maxRuns,
+      max_jobs_per_run: resolvedConfig.maxJobsPerRun,
+      stale_job_ms: resolvedConfig.staleJobMs,
+      retry_limit: resolvedConfig.retryLimit,
+      config_source: resolvedConfig.config_source,
       tick_count: ticks.length,
       ticks,
       error
@@ -5521,6 +5579,106 @@ export async function runAutoDriverSchedulerDaemon({
     }
     return record;
   }
+}
+
+async function resolveAutoDriverDaemonConfig({ root, overrides = {} }) {
+  const defaults = {
+    enabled: true,
+    intervalMs: 30000,
+    maxTicks: null,
+    lockTtlMs: 60000,
+    maxRuns: 10,
+    maxJobsPerRun: 1,
+    staleJobMs: 300000,
+    retryLimit: 2
+  };
+  const config = { ...defaults };
+  const sources = Object.fromEntries(Object.keys(defaults).map((key) => [key, 'builtin_default']));
+  const projectProfile = await loadOptionalCloudConfig(root, 'project_profile');
+  const projectDaemon = projectProfile?.config?.default_auto_driver_daemon ?? null;
+  applyAutoDriverDaemonConfigLayer({
+    config,
+    sources,
+    layer: projectDaemon,
+    source: projectProfile ? `${projectProfile.source}:project_profile.default_auto_driver_daemon` : null
+  });
+  const runRequest = await loadOptionalCloudConfig(root, 'run_request');
+  const runDaemon = runRequest?.source === 'draft'
+    ? runRequest.config?.execution?.auto_driver_daemon ?? null
+    : null;
+  applyAutoDriverDaemonConfigLayer({
+    config,
+    sources,
+    layer: runDaemon,
+    source: runRequest ? `${runRequest.source}:run_request.execution.auto_driver_daemon` : null
+  });
+  applyAutoDriverDaemonConfigLayer({
+    config,
+    sources,
+    layer: {
+      interval_ms: overrides.intervalMs,
+      max_ticks: overrides.maxTicks,
+      lock_ttl_ms: overrides.lockTtlMs,
+      max_runs: overrides.maxRuns,
+      max_jobs_per_run: overrides.maxJobsPerRun,
+      stale_job_ms: overrides.staleJobMs,
+      retry_limit: overrides.retryLimit
+    },
+    source: 'explicit_argument'
+  });
+  return {
+    ...config,
+    enabled: config.enabled !== false,
+    intervalMs: positiveIntegerOrDefault(config.intervalMs, defaults.intervalMs, { allowZero: true }),
+    maxTicks: positiveIntegerOrNull(config.maxTicks),
+    lockTtlMs: positiveIntegerOrDefault(config.lockTtlMs, defaults.lockTtlMs),
+    maxRuns: positiveIntegerOrDefault(config.maxRuns, defaults.maxRuns),
+    maxJobsPerRun: positiveIntegerOrDefault(config.maxJobsPerRun, defaults.maxJobsPerRun),
+    staleJobMs: positiveIntegerOrDefault(config.staleJobMs, defaults.staleJobMs),
+    retryLimit: positiveIntegerOrDefault(config.retryLimit, defaults.retryLimit),
+    config_source: sources
+  };
+}
+
+async function loadOptionalCloudConfig(root, configType) {
+  try {
+    return await loadCloudConfig({ root, configType });
+  } catch {
+    return null;
+  }
+}
+
+function applyAutoDriverDaemonConfigLayer({ config, sources, layer, source }) {
+  if (!layer || !source) {
+    return;
+  }
+  const mapping = {
+    enabled: 'enabled',
+    interval_ms: 'intervalMs',
+    max_ticks: 'maxTicks',
+    lock_ttl_ms: 'lockTtlMs',
+    max_runs: 'maxRuns',
+    max_jobs_per_run: 'maxJobsPerRun',
+    stale_job_ms: 'staleJobMs',
+    retry_limit: 'retryLimit'
+  };
+  for (const [externalKey, internalKey] of Object.entries(mapping)) {
+    if (layer[externalKey] !== undefined) {
+      config[internalKey] = layer[externalKey];
+      sources[internalKey] = source;
+    }
+  }
+}
+
+function positiveIntegerOrDefault(value, fallback, { allowZero = false } = {}) {
+  if (Number.isInteger(value) && (allowZero ? value >= 0 : value > 0)) {
+    return value;
+  }
+  return fallback;
+}
+
+function positiveIntegerOrNull(value) {
+  return Number.isInteger(value) && value > 0 ? value : null;
 }
 
 async function acquireAutoDriverSchedulerDaemonLock({

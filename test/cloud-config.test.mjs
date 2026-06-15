@@ -80,6 +80,16 @@ test('cloud config defaults derive HarnessSpec InstanceConfig and RunRequest fro
     default_trace: {
       provider: 'ccrt',
       required: true
+    },
+    default_auto_driver_daemon: {
+      enabled: true,
+      interval_ms: 5000,
+      lock_ttl_ms: 45000,
+      max_ticks: 3,
+      max_runs: 7,
+      max_jobs_per_run: 2,
+      stale_job_ms: 120000,
+      retry_limit: 4
     }
   };
 
@@ -119,6 +129,9 @@ test('cloud config defaults derive HarnessSpec InstanceConfig and RunRequest fro
   assert.equal(derivedRunRequest.config.spec_ref.package_id, 'cloud-profile-flow');
   assert.equal(derivedRunRequest.config.spec_ref.version, '2.0.0');
   assert.equal(derivedRunRequest.config.trace.required, true);
+  assert.equal(derivedRunRequest.config.execution.auto_driver_daemon.interval_ms, 5000);
+  assert.equal(derivedRunRequest.config.execution.auto_driver_daemon.max_runs, 7);
+  assert.equal(derivedRunRequest.config.execution.auto_driver_daemon.retry_limit, 4);
 });
 
 test('cloud config validation rejects unsafe ProjectProfile runtime command', async () => {

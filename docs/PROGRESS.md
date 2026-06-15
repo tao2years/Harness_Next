@@ -1,5 +1,44 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Auto Driver Daemon 云端配置来源
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Auto Driver Scheduler Daemon 的托管参数接入云端配置契约。ProjectProfile 可以提供项目级 daemon 默认值，RunRequest 可以对单次运行覆盖，Runtime / CLI 显式参数仍拥有最高优先级。daemon session 会记录最终生效参数和每个字段的来源。
+
+已完成：
+
+- ProjectProfile schema 新增 `default_auto_driver_daemon`。
+- RunRequest schema 新增 `execution.auto_driver_daemon`。
+- 默认 RunRequest 会从 ProjectProfile 推导 daemon 配置。
+- `runAutoDriverSchedulerDaemon()` 启动时解析云端配置并支持 `enabled:false`。
+- daemon session 记录 `config_source`、`max_runs`、`max_jobs_per_run`、`stale_job_ms` 和 `retry_limit`。
+- Workbench snapshot 展示 daemon 生效参数和来源。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-auto-driver-daemon-cloud-config.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs
+node --check src\runtime\cloud-config.mjs
+node --check src\workbench\model.mjs
+node --check src\workbench\server.mjs
+node --test test\cloud-config.test.mjs test\cloud-config-schema.test.mjs
+node --test test\kernel.test.mjs --test-name-pattern "runAutoDriverSchedulerDaemon"
+node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler"
+node --test test\codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+```
+
+下一步优先级：
+1. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+2. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Lifecycle Recovery Governance Audit
 
 更新时间：2026-06-15
@@ -32,7 +71,7 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle recovery phas
 ```
 
 下一步优先级：
-1. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+1. Auto Driver Daemon 云端配置来源已在后续增量落地。
 2. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 3. 默认策略集解析来源展示为更细的来源标签。
 
@@ -70,7 +109,7 @@ node --test test\kernel.test.mjs --test-name-pattern "recordCommandEvidence requ
 
 下一步优先级：
 1. Lifecycle Recovery Governance Audit 已在后续增量落地。
-2. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+2. Auto Driver Daemon 云端配置来源已在后续增量落地。
 3. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 4. 默认策略集解析来源展示为更细的来源标签。
 
@@ -114,7 +153,7 @@ node --test test\workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 下一步优先级：
 1. Workbench Approval Signal Autofill 已在后续增量落地。
 2. Lifecycle Recovery Governance Audit 已在后续增量落地。
-3. 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+3. Auto Driver Daemon 云端配置来源已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
 
@@ -154,7 +193,7 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle recover|lifec
 ```
 
 下一步优先级：
-1. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+1. Auto Driver Daemon 云端配置来源已在后续增量落地。
 2. Workbench Approval Signal Autofill 已在后续增量落地。
 3. Lifecycle Recovery Governance Audit 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
@@ -194,7 +233,7 @@ node --test test/workbench.test.mjs --test-name-pattern "lifecycle detail|lifecy
 
 下一步优先级：
 1. Lifecycle recover Runtime API 已在后续增量落地，后续深化后台托管、审批联动和治理审计。
-2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+2. Auto Driver Daemon 云端配置来源已在后续增量落地。
 3. Workbench Approval Signal Autofill 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -238,7 +277,7 @@ node --test test/workbench.test.mjs --test-name-pattern "Auto Driver scheduler|a
 
 下一步优先级：
 1. Lifecycle phase 级恢复视图已在后续增量落地，下一步是 Runtime API 执行动作。
-2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+2. Auto Driver Daemon 云端配置来源已在后续增量落地。
 3. Workbench Approval Signal Autofill 已在后续增量落地。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -399,7 +438,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|stage executo
 
 下一步优先级：
 1. 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义已在后续增量落地。
-2. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+2. Auto Driver Daemon 云端配置来源已在后续增量落地。
 3. Lifecycle phase 级 resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 5. 默认策略集解析来源展示为更细的来源标签。
@@ -437,7 +476,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|ProjectProfil
 下一步优先级：
 1. 将默认策略集解析来源展示为更细的来源标签。
 2. Stage executor resume / recover。
-3. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+3. Auto Driver Daemon 云端配置来源已在后续增量落地。
 4. Lifecycle recover Runtime API 已在后续增量落地。
 5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -477,7 +516,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|contract publ
 1. Cloud Config Center 与 Governance Audit finding 已在后续增量建立点击跳转关系。
 2. 默认策略集解析结果已在后续增量展示到 Cloud Config Center 的 ProjectProfile 条目。
 3. Stage executor resume / recover。
-4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+4. Auto Driver Daemon 云端配置来源已在后续增量落地。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -513,7 +552,7 @@ node --test test/workbench.test.mjs
 1. ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
 2. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 3. Stage executor resume / recover。
-4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+4. Auto Driver Daemon 云端配置来源已在后续增量落地。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -555,7 +594,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 1. Cloud Config Center 与 Governance Audit finding 已建立点击跳转关系。
 2. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 3. Stage executor resume / recover。
-4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+4. Auto Driver Daemon 云端配置来源已在后续增量落地。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -596,7 +635,7 @@ node --test test/cloud-config.test.mjs
 1. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 2. 将 schema validation finding 纳入 Governance Audit Report。
 3. Stage executor resume / recover。
-4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+4. Auto Driver Daemon 云端配置来源已在后续增量落地。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 
@@ -653,7 +692,7 @@ node --test test/workbench.test.mjs --test-name-pattern "auto-drives automatic|e
 1. 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 2. 将 schema validation finding 纳入发布前治理审查。
 3. Stage executor resume / recover。
-4. Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+4. Auto Driver Daemon 云端配置来源已在后续增量落地。
 5. Lifecycle recover Runtime API 已在后续增量落地。
 6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
 

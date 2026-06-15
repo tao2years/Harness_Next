@@ -450,3 +450,43 @@ Run
 ```
 
 锁定产物必须带 hash。云端 UI 修改用户配置后，应生成新的 draft 或 package version，而不是原地修改已运行的 PackageLock。
+
+## 17. Auto Driver Daemon 配置契约
+
+ProjectProfile 字段：
+
+```yaml
+default_auto_driver_daemon:
+  enabled: true
+  interval_ms: 30000
+  lock_ttl_ms: 60000
+  max_ticks: 1
+  max_runs: 10
+  max_jobs_per_run: 1
+  stale_job_ms: 300000
+  retry_limit: 2
+```
+
+RunRequest 字段：
+
+```yaml
+execution:
+  mode: automatic
+  auto_advance: true
+  auto_driver_daemon:
+    interval_ms: 0
+    max_ticks: 1
+    max_runs: 4
+    retry_limit: 1
+```
+
+Runtime 解析顺序：
+
+```text
+builtin_default
+-> project_profile.default_auto_driver_daemon
+-> run_request.execution.auto_driver_daemon
+-> explicit_argument
+```
+
+`runAutoDriverSchedulerDaemon()` 会将最终参数写入 `.harness/scheduler/auto-driver/daemon/latest.json`，并在 `config_source` 中记录每个字段来源。`enabled: false` 时会写入 disabled session，不获取 daemon lock。

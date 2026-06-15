@@ -111,6 +111,6 @@ node --test test\workbench.test.mjs --test-name-pattern "lifecycle recovery phas
 
 ## 后续
 
-- 将 daemon interval、lock TTL、max runs、retry limit 等托管参数接入云端配置来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - `codeagentcli.execute` adapter 需要外部项目真实 dogfood。
 - 默认策略集解析来源展示为更细的来源标签。

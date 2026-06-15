@@ -808,13 +808,13 @@ export async function runCli(argv = process.argv.slice(2)) {
     return runAutoDriverSchedulerDaemon({
       root: args.root,
       actor: args.actor ?? 'cli-daemon',
-      intervalMs: args.intervalMs ?? 30000,
-      maxTicks: args.maxTicks ?? null,
-      lockTtlMs: args.lockTtlMs ?? 60000,
-      maxRuns: args.maxRuns ?? args.limit ?? 10,
-      maxJobsPerRun: args.maxJobsPerRun ?? 1,
-      staleJobMs: args.staleJobMs ?? 300000,
-      retryLimit: args.retryLimit ?? 2
+      intervalMs: args.intervalMs,
+      maxTicks: args.maxTicks,
+      lockTtlMs: args.lockTtlMs,
+      maxRuns: args.maxRuns ?? args.limit,
+      maxJobsPerRun: args.maxJobsPerRun,
+      staleJobMs: args.staleJobMs,
+      retryLimit: args.retryLimit
     });
   }
   if (command === 'renew-auto-driver-lease') {

@@ -41,6 +41,7 @@ import {
   listEvidence
 } from '../src/runtime/kernel.mjs';
 import { readEvents, validateEventChain } from '../src/runtime/events.mjs';
+import { defaultCloudConfig, saveCloudConfigDraft } from '../src/runtime/cloud-config.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -2295,6 +2296,94 @@ test('runAutoDriverSchedulerDaemon owns a deployment lock and records bounded ti
     () => runAutoDriverSchedulerDaemon({ root, actor: 'daemon-test-2', maxTicks: 1, intervalMs: 0 }),
     /daemon lock is active/
   );
+});
+
+test('runAutoDriverSchedulerDaemon resolves cloud config defaults and run overrides', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-daemon-cloud-'));
+  await saveCloudConfigDraft({
+    root,
+    configType: 'project_profile',
+    actor: 'cloud-admin',
+    config: {
+      ...defaultCloudConfig('project_profile', { root }),
+      default_auto_driver_daemon: {
+        enabled: true,
+        interval_ms: 2500,
+        lock_ttl_ms: 45000,
+        max_runs: 9,
+        max_jobs_per_run: 3,
+        stale_job_ms: 240000,
+        retry_limit: 5
+      }
+    }
+  });
+  await saveCloudConfigDraft({
+    root,
+    configType: 'run_request',
+    actor: 'cloud-user',
+    config: {
+      request: 'cloud daemon config',
+      spec_ref: { package_id: 'cloud-daemon-flow', version: '1.0.0' },
+      instance_ref: 'project-main',
+      inputs: {},
+      execution: {
+        mode: 'automatic',
+        auto_advance: true,
+        require_approval_on_risky_action: true,
+        auto_driver_daemon: {
+          interval_ms: 0,
+          max_ticks: 1,
+          max_runs: 4,
+          retry_limit: 1
+        }
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const daemon = await runAutoDriverSchedulerDaemon({ root, actor: 'cloud-daemon' });
+
+  assert.equal(daemon.status, 'completed');
+  assert.equal(daemon.tick_count, 1);
+  assert.equal(daemon.interval_ms, 0);
+  assert.equal(daemon.lock_ttl_ms, 45000);
+  assert.equal(daemon.max_runs, 4);
+  assert.equal(daemon.max_jobs_per_run, 3);
+  assert.equal(daemon.stale_job_ms, 240000);
+  assert.equal(daemon.retry_limit, 1);
+  assert.equal(daemon.config_source.lockTtlMs, 'draft:project_profile.default_auto_driver_daemon');
+  assert.equal(daemon.config_source.maxRuns, 'draft:run_request.execution.auto_driver_daemon');
+  assert.equal(daemon.config_source.intervalMs, 'draft:run_request.execution.auto_driver_daemon');
+});
+
+test('runAutoDriverSchedulerDaemon records disabled cloud config sessions without taking a lock', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-daemon-disabled-'));
+  await saveCloudConfigDraft({
+    root,
+    configType: 'project_profile',
+    actor: 'cloud-admin',
+    config: {
+      ...defaultCloudConfig('project_profile', { root }),
+      default_auto_driver_daemon: {
+        enabled: false,
+        interval_ms: 0,
+        lock_ttl_ms: 30000,
+        max_runs: 1,
+        max_jobs_per_run: 1,
+        stale_job_ms: 1000,
+        retry_limit: 1
+      }
+    }
+  });
+
+  const daemon = await runAutoDriverSchedulerDaemon({ root, actor: 'cloud-daemon' });
+  const schedulerEvents = await readEvents(join(root, '.harness', 'scheduler', 'auto-driver', 'events.jsonl'));
+
+  assert.equal(daemon.status, 'disabled');
+  assert.equal(daemon.tick_count, 0);
+  assert.equal(daemon.config_source.enabled, 'draft:project_profile.default_auto_driver_daemon');
+  assert.equal(schedulerEvents.some((event) => event.type === 'auto_driver.scheduler.daemon_disabled'), true);
+  assert.equal(existsSync(join(root, '.harness', 'scheduler', 'auto-driver', 'daemon', 'lock.json')), false);
 });
 
 test('Auto Driver scheduler handles stale running jobs and worker heartbeats', async () => {

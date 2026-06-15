@@ -1,5 +1,27 @@
 # Harness_Next 成品系统缺口矩阵
 
+## 最新更新：Auto Driver Daemon 云端配置来源
+
+更新时间：2026-06-15
+
+本轮关闭 daemon 托管参数只能来自 CLI / Runtime 参数的问题：ProjectProfile 和 RunRequest 现在都可以声明 Auto Driver Scheduler Daemon 参数，Runtime 会记录最终生效参数和来源。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-auto-driver-daemon-cloud-config.md
+```
+
+已关闭：
+- ProjectProfile schema 新增 `default_auto_driver_daemon`。
+- RunRequest schema 新增 `execution.auto_driver_daemon`。
+- Runtime daemon 解析云端配置并支持显式参数覆盖。
+- disabled 配置写入 session 且不抢 lock。
+- Workbench snapshot 暴露 daemon 参数与 `config_source`。
+
+仍需深化：
+- `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
+- 默认策略集解析来源展示需要继续细化。
+
 ## 最新更新：Lifecycle Recovery Governance Audit
 
 更新时间：2026-06-15
@@ -18,7 +40,7 @@ docs/trace/2026-06-15-lifecycle-recovery-governance-audit.md
 - Workbench Governance Audit 面板新增 `Lifecycle Recovery Governance`。
 
 仍需深化：
-- daemon 托管参数需要进入云端配置契约。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
 - 默认策略集解析来源展示需要继续细化。
 
@@ -42,7 +64,7 @@ docs/trace/2026-06-15-workbench-approval-signal-autofill.md
 
 仍需深化：
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
-- daemon 托管参数需要进入云端配置契约。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
 
 ## 最新更新：Auto Driver Scheduler Daemon
@@ -67,7 +89,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-daemon.md
 
 仍需深化：
 - Workbench Approval Signal Autofill 已在后续增量落地。
-- daemon 托管参数需要进入云端配置契约。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
 
 ## 最新更新：Lifecycle Recover Runtime API
@@ -91,7 +113,7 @@ docs/trace/2026-06-15-lifecycle-recover-runtime-api.md
 - Lifecycle event ledger 记录恢复事实。
 
 仍需深化：
-- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - Lifecycle Recovery Governance Audit 已在后续增量落地。
 - Workbench Approval Signal Autofill 已在后续增量落地。
 
@@ -183,7 +205,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 发布前治理审查仍需纳入 schema validation finding。
-- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 
 ## 最新更新：云端 InstanceConfig 草稿进入 Instance Wizard
 
@@ -1583,7 +1605,7 @@ docs/trace/2026-06-15-auto-driver-scheduler-heartbeat.md
 - Workbench snapshot 中的 scheduler latest tick 和 queue heartbeat 字段。
 
 剩余缺口更新：
-- Auto Driver Scheduler Daemon 已落地，后续将 daemon 参数接入云端配置来源。
+- Auto Driver Daemon 云端配置来源已在后续增量落地。
 - Lifecycle phase 级 scheduler / heartbeat / stale retry 汇总已在后续增量落地。
 - Workbench Scheduler Console 仍可继续增强。
 

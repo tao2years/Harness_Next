@@ -216,6 +216,11 @@ test('workbench snapshot exposes Auto Driver scheduler and queue heartbeat facts
   assert.equal(snapshot.auto_driver_scheduler.latest.scanned_run_count, 1);
   assert.equal(snapshot.auto_driver_scheduler.daemon.actor, 'snapshot-daemon');
   assert.equal(snapshot.auto_driver_scheduler.daemon.tick_count, 1);
+  assert.equal(snapshot.auto_driver_scheduler.daemon.interval_ms, 0);
+  assert.equal(snapshot.auto_driver_scheduler.daemon.max_runs, 10);
+  assert.equal(snapshot.auto_driver_scheduler.daemon.stale_job_ms, 300000);
+  assert.equal(snapshot.auto_driver_scheduler.daemon.config_source.intervalMs, 'explicit_argument');
+  assert.equal(snapshot.auto_driver_scheduler.daemon.config_source.maxRuns, 'default:project_profile.default_auto_driver_daemon');
   assert.equal(snapshot.auto_driver_scheduler.daemon_lock.status, 'released');
   assert.equal(snapshot.auto_driver_scheduler.event_log.status, 'valid');
   assert.equal(snapshot.runs[0].auto_driver.queue[0].status, 'running');
