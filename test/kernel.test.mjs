@@ -28,6 +28,7 @@ import {
   recordApprovalDecision,
   recordAdapterInvocation,
   recordCommandEvidence,
+  generateGovernanceAuditReport,
   listEvidence
 } from '../src/runtime/kernel.mjs';
 import { readEvents, validateEventChain } from '../src/runtime/events.mjs';
@@ -54,6 +55,47 @@ test('initWorkspace preserves existing Harness index document', async () => {
   const index = await readFile(join(root, '.harness', 'index.md'), 'utf8');
 
   assert.equal(index, '# Existing Harness Index\n');
+});
+
+test('generateGovernanceAuditReport reports invalid cloud config schema findings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-cloud-config-audit-'));
+  await initWorkspace({ root });
+  const cloudConfigDir = join(root, '.harness', 'cloud-config');
+  await mkdir(cloudConfigDir, { recursive: true });
+  await writeFile(
+    join(cloudConfigDir, 'project-profile.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      config_type: 'project_profile',
+      config_hash: 'invalid',
+      saved_at: new Date().toISOString(),
+      actor: 'test',
+      config: {
+        project_id: 'bad-project',
+        name: 'Bad Project',
+        primary_repo: { provider: 'local', url: root },
+        default_runtime: {
+          adapter_id: 'codeagentcli',
+          command: 'invalid-command',
+          plugin_dir: root
+        }
+      }
+    }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const report = await generateGovernanceAuditReport({ root, actor: 'test' });
+  const finding = report.findings.find((item) =>
+    item.reason === 'cloud_config_schema_invalid' &&
+    item.refs?.config_type === 'project_profile'
+  );
+
+  assert.equal(report.coverage.status, 'fail');
+  assert.equal(report.coverage.cloud_config_count, 4);
+  assert.equal(report.coverage.cloud_config_invalid_count, 1);
+  assert.equal(report.cloud_configs.invalid_count, 1);
+  assert.equal(finding.severity, 'error');
+  assert.match(finding.refs.failures.join('\n'), /default_runtime\.command/);
 });
 
 test('compilePackage and createInstance write hash locked control files', async () => {

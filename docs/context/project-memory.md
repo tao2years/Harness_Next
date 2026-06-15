@@ -1,5 +1,31 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端配置校验进入治理审查
+
+更新时间：2026-06-15
+
+Cloud config schema validation 已接入 Governance Audit Report 和发布前治理审查。
+
+追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-config-governance-findings.md
+```
+
+当前事实：
+
+- `generateGovernanceAuditReport()` 会写入 `report.cloud_configs`。
+- Coverage 新增 `cloud_config_count`、`cloud_config_valid_count`、`cloud_config_invalid_count`、`cloud_config_draft_count`、`cloud_config_default_count`、`cloud_config_event_count`。
+- schema invalid 生成 `cloud_config_schema_invalid` error finding。
+- cloud config event log invalid 生成 `cloud_config_event_log_invalid` critical finding。
+- 发布前审查通过 latest Governance Audit Report 消费 cloud config finding，并可阻断 Package 发布。
+
+当前仍待深化：
+
+- Workbench Governance Audit 面板展示 Cloud Config coverage。
+- 配置中心 UI 跳转对应 Governance finding。
+- ProjectProfile `default_policy_set_ids` 接入正式策略集审查。
+
 ## 最新记忆：云端 ProjectProfile 默认值推导
 
 更新时间：2026-06-15

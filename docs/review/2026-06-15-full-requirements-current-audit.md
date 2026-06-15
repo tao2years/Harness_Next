@@ -2,6 +2,29 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：云端配置校验进入治理审查
+
+云端配置 schema validation 已进入 Governance Audit Report 和发布前治理审查：
+
+```text
+docs/trace/2026-06-15-cloud-config-governance-findings.md
+```
+
+已完成：
+
+- Governance Audit Report 新增 `cloud_configs`。
+- Governance coverage 新增 cloud config 总数、有效数、无效数、草稿数、默认数和事件数。
+- cloud config event log 损坏会生成 `cloud_config_event_log_invalid` critical finding。
+- cloud config schema invalid 会生成 `cloud_config_schema_invalid` error finding。
+- Workbench 发布前审查会通过 latest Governance Audit Report 消费 cloud config finding。
+- `/api/changes/publish` 会阻断 cloud config 导致的 failed audit。
+
+因此，云端配置缺口已从“schema 能校验但治理审查不知道配置漂移”缩小为：
+
+- 在 Workbench Governance Audit 面板增加 Cloud Config coverage 明细卡片。
+- 在配置中心 UI 中展示对应 Governance finding 的跳转。
+- 将 ProjectProfile 默认策略集接入发布前治理审查。
+
 ## 最新审计增量：云端 ProjectProfile 默认值推导
 
 配置中心保存的 `ProjectProfile` 已经进入默认值推导链路：

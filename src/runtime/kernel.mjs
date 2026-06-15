@@ -19,6 +19,7 @@ import { pullCcrtTraceRows } from './trace-provider.mjs';
 import { loadAdapterRegistry } from './adapter-registry.mjs';
 import { adapterOutputHash, normalizeAdapterResult } from './adapter-result.mjs';
 import { executeAdapterOperation } from './adapter-executor.mjs';
+import { buildCloudConfigCenter } from './cloud-config.mjs';
 
 export async function initWorkspace({ root }) {
   const harnessRoot = harnessPath(root);
@@ -1840,6 +1841,7 @@ export async function generateGovernanceAuditReport({
   const providerX509Verifications = await collectAnchorProviderX509VerificationAuditReport(harnessRoot);
   const anchorReceiptVerifications = await collectAnchorReceiptVerificationAuditReport(harnessRoot);
   const formalizedEvolutionGovernance = await collectFormalizedEvolutionGovernanceAuditReport(harnessRoot);
+  const cloudConfigs = await collectCloudConfigAuditReport({ root });
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -1858,6 +1860,7 @@ export async function generateGovernanceAuditReport({
     providerX509Verifications,
     anchorReceiptVerifications,
     formalizedEvolutionGovernance,
+    cloudConfigs,
     anchorProviderTrust,
     runs
   }));
@@ -1885,6 +1888,7 @@ export async function generateGovernanceAuditReport({
     anchor_provider_x509_verifications: providerX509Verifications,
     anchor_receipt_verifications: anchorReceiptVerifications,
     formalized_evolution_governance: formalizedEvolutionGovernance,
+    cloud_configs: cloudConfigs,
     instances,
     runs,
     findings,
@@ -1898,6 +1902,7 @@ export async function generateGovernanceAuditReport({
       providerX509Verifications,
       anchorReceiptVerifications,
       formalizedEvolutionGovernance,
+      cloudConfigs,
       anchorProviderTrust,
       instances,
       runs,
@@ -1949,6 +1954,8 @@ export async function generateGovernanceAuditReport({
     latest_report_path: join(reportsDir, 'latest.json'),
     finding_count: findings.length,
     coverage: report.coverage,
+    findings,
+    cloud_configs: report.cloud_configs,
     formalized_evolution_governance: report.formalized_evolution_governance
   };
 }
@@ -9120,6 +9127,36 @@ async function collectFormalizedEvolutionGovernanceAuditReport(harnessRoot) {
   };
 }
 
+async function collectCloudConfigAuditReport({ root }) {
+  const center = await buildCloudConfigCenter({ root });
+  const entries = center.entries.map((entry) => ({
+    config_type: entry.config_type,
+    title: entry.title,
+    schema_file: entry.schema_file,
+    draft_path: entry.draft_path,
+    draft_saved_at: entry.draft_saved_at ?? null,
+    draft_actor: entry.draft_actor ?? null,
+    config_hash: entry.config_hash,
+    source: entry.draft_saved_at ? 'draft' : 'default',
+    validation: {
+      ok: entry.validation?.ok === true,
+      failure_count: entry.validation?.failures?.length ?? 0,
+      failures: entry.validation?.failures ?? []
+    }
+  }));
+  return {
+    storage_root: center.storage_root,
+    schema_root: center.schema_root,
+    event_log: center.event_log,
+    config_count: entries.length,
+    valid_count: entries.filter((entry) => entry.validation.ok).length,
+    invalid_count: entries.filter((entry) => !entry.validation.ok).length,
+    draft_count: entries.filter((entry) => entry.source === 'draft').length,
+    default_count: entries.filter((entry) => entry.source === 'default').length,
+    entries
+  };
+}
+
 async function readFormalizedEvolutionGovernanceRecords({ dir, kind, idField }) {
   const records = [];
   for (const fileName of await listFileNames(dir)) {
@@ -10437,6 +10474,7 @@ function summarizeAuditFindings({
   providerX509Verifications,
   anchorReceiptVerifications,
   formalizedEvolutionGovernance,
+  cloudConfigs,
   anchorProviderTrust,
   runs
 }) {
@@ -10596,6 +10634,35 @@ function summarizeAuditFindings({
           target_path: record.target_path,
           target_hash: record.target_hash,
           missing_fields: record.missing_fields
+        }
+      });
+    }
+  }
+  if (cloudConfigs?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'cloud_config.event_log',
+      reason: 'cloud_config_event_log_invalid',
+      detail: cloudConfigs.event_log.failures?.[0]?.message ?? 'Cloud config event log validation failed',
+      refs: {
+        event_log_path: cloudConfigs.event_log.path ?? null,
+        latest_event_hash: cloudConfigs.event_log.latest_event_hash ?? null
+      }
+    });
+  }
+  for (const entry of cloudConfigs?.entries ?? []) {
+    if (!entry.validation.ok) {
+      findings.push({
+        severity: 'error',
+        subject: `cloud_config.${entry.config_type}`,
+        reason: 'cloud_config_schema_invalid',
+        detail: `${entry.title} failed schema validation`,
+        refs: {
+          config_type: entry.config_type,
+          schema_file: entry.schema_file,
+          draft_path: entry.draft_path,
+          config_hash: entry.config_hash,
+          failures: entry.validation.failures
         }
       });
     }
@@ -11211,6 +11278,7 @@ function summarizeAuditReportCoverage({
   providerX509Verifications = { verification_count: 0, verified_count: 0, failed_count: 0, event_log: { event_count: 0 } },
   anchorReceiptVerifications = { verification_count: 0, verified_count: 0, failed_count: 0, inclusion_verified_count: 0, inclusion_failed_count: 0, event_log: { event_count: 0 } },
   formalizedEvolutionGovernance = { rule_count: 0, policy_count: 0, template_count: 0, active_rule_count: 0, active_policy_count: 0, active_template_count: 0, record_count: 0, policy_rule_count: 0, malformed_count: 0 },
+  cloudConfigs = { config_count: 0, valid_count: 0, invalid_count: 0, draft_count: 0, default_count: 0, event_log: { event_count: 0 } },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -11279,6 +11347,12 @@ function summarizeAuditReportCoverage({
     formalized_evolution_active_template_count: formalizedEvolutionGovernance.active_template_count ?? 0,
     formalized_evolution_policy_rule_count: formalizedEvolutionGovernance.policy_rule_count ?? 0,
     formalized_evolution_malformed_count: formalizedEvolutionGovernance.malformed_count ?? 0,
+    cloud_config_count: cloudConfigs.config_count ?? 0,
+    cloud_config_valid_count: cloudConfigs.valid_count ?? 0,
+    cloud_config_invalid_count: cloudConfigs.invalid_count ?? 0,
+    cloud_config_draft_count: cloudConfigs.draft_count ?? 0,
+    cloud_config_default_count: cloudConfigs.default_count ?? 0,
+    cloud_config_event_count: cloudConfigs.event_log?.event_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,

@@ -1878,6 +1878,29 @@ test('workbench contract publication governance review blocks failed audit state
     '--target-path',
     'docs/readme.md'
   ]);
+  const cloudConfigDir = join(root, '.harness', 'cloud-config');
+  await mkdir(cloudConfigDir, { recursive: true });
+  await writeFile(
+    join(cloudConfigDir, 'project-profile.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      config_type: 'project_profile',
+      config_hash: 'invalid',
+      saved_at: new Date().toISOString(),
+      actor: 'workbench-test',
+      config: {
+        project_id: 'bad-project',
+        name: 'Bad Project',
+        primary_repo: { provider: 'local', url: root },
+        default_runtime: {
+          adapter_id: 'codeagentcli',
+          command: 'invalid-command',
+          plugin_dir: root
+        }
+      }
+    }, null, 2)}\n`,
+    'utf8'
+  );
   const auditReport = await runCli([
     'audit',
     'report',
@@ -1947,6 +1970,7 @@ test('workbench contract publication governance review blocks failed audit state
     assert.equal(review.publish_allowed, false);
     assert.equal(review.checks.audit_report.report_id, auditReport.report_id);
     assert.equal(review.checks.audit_findings.some((finding) => finding.finding_id && finding.subject === 'policy_violation'), true);
+    assert.equal(review.checks.audit_findings.some((finding) => finding.finding_id && finding.subject === 'cloud_config.project_profile'), true);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_anchor_missing'), true);
     assert.equal(review.findings.some((finding) => finding.reason === 'audit_report_failed'), true);
     assert.equal(publishResponse.status, 400);
@@ -1956,6 +1980,7 @@ test('workbench contract publication governance review blocks failed audit state
     assert.equal(snapshot.changes[0].publish_review.status, 'fail');
     assert.equal(snapshot.changes[0].publish_review.publish_allowed, false);
     assert.equal(snapshot.changes[0].publish_review.audit_findings.some((finding) => finding.finding_id && finding.subject === 'policy_violation'), true);
+    assert.equal(snapshot.changes[0].publish_review.audit_findings.some((finding) => finding.finding_id && finding.subject === 'cloud_config.project_profile'), true);
     assert.equal(snapshot.packages.some((pkg) => pkg.package_id === 'review-block-flow'), false);
   } finally {
     await close(server);

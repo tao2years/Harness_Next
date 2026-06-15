@@ -21,6 +21,27 @@
 - schema validation finding 仍需进入 Governance Audit Report。
 - Workbench 配置中心需要展示默认值来源。
 
+## 最新更新：云端配置校验进入治理审查
+
+更新时间：2026-06-15
+
+本轮关闭 cloud config schema validation 只停留在配置保存 API、不进入治理审查的问题：Governance Audit Report 现在会收集 cloud config validation 结果，并把非法草稿转成 finding；发布前审查会消费该 failed audit 并阻断 Package 发布。
+
+已完成：
+
+- Governance Audit Report 新增 `cloud_configs`。
+- Coverage 新增 cloud config 总数、有效数、无效数、草稿数、默认数和事件数。
+- 非法 cloud config 草稿生成 `cloud_config_schema_invalid`。
+- cloud config event log 损坏生成 `cloud_config_event_log_invalid`。
+- 发布前审查可看到 `cloud_config.project_profile` 等 audit finding。
+- Workbench 发布接口继续按 failed review 阻断发布。
+
+剩余缺口更新：
+
+- Workbench Governance Audit 面板需要展示 Cloud Config coverage。
+- 配置中心 UI 需要关联对应 Governance finding。
+- ProjectProfile 默认策略集仍需接入发布前治理审查。
+
 ## 最新更新：云端 RunRequest 草稿启动 Run
 
 更新时间：2026-06-15

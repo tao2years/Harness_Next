@@ -1,5 +1,47 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：云端配置校验进入治理审查
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把云端配置 schema validation 接入 Governance Audit Report 和发布前治理审查：即使非法配置草稿绕过保存 API 写入，治理报告也会生成 finding，并让发布前审查阻断 Package 发布。
+
+已完成：
+
+- Governance Audit Report 新增 `cloud_configs`。
+- Governance coverage 新增 cloud config 总数、有效数、无效数、草稿数、默认数和事件数。
+- cloud config event log 损坏会生成 `cloud_config_event_log_invalid` critical finding。
+- cloud config schema invalid 会生成 `cloud_config_schema_invalid` error finding。
+- `generateGovernanceAuditReport()` 返回摘要新增 `findings` 和 `cloud_configs`。
+- Workbench 发布前审查会通过 latest Governance Audit Report 消费 cloud config finding。
+- 发布前审查失败后 `/api/changes/publish` 会继续阻断发布。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-cloud-config-governance-findings.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check test/kernel.test.mjs
+node --check test/workbench.test.mjs
+node --test test/kernel.test.mjs --test-name-pattern "cloud config schema findings|generateGovernanceAuditReport"
+node --test test/workbench.test.mjs --test-name-pattern "contract publication governance review blocks failed audit state|governance audit|app shell"
+```
+
+下一步优先级：
+
+1. 在 Workbench Governance Audit 面板增加 Cloud Config coverage 明细卡片。
+2. 将 ProjectProfile 默认策略集接入发布前治理审查。
+3. Stage executor resume / recover。
+4. Auto Driver 长任务后台队列、租约和暂停恢复。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：云端 ProjectProfile 默认值推导
 
 更新时间：2026-06-15
