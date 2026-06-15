@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮继续补 Workbench Cloud Config Pull 回执可视化；提交后以最新远端分支为准。
+当前工作区状态：本轮继续补成品级验收计划生成器；提交后以最新远端分支为准。
 
 ## 总体判断
 
@@ -27,6 +27,7 @@
 | `progress_table.md` | 唯一进度入口，查看模块状态、完成度、证据、剩余时间。 |
 | `docs/review/2026-06-15-harness-next-requirement-implementation-matrix.md` | 完整需求-实现对照表，查看成品需求、当前证据、缺口和验收方式。 |
 | `docs/review/2026-06-15-moco-dogfood-acceptance-report.md` | MOCO 外部项目 dogfood 复跑验收报告，记录 run、evidence、trace correlation 和剩余缺口。 |
+| `docs/review/2026-06-15-harness-next-acceptance-plan.md` | 成品级验收计划，固化统一验证步骤、命令和产物位置。 |
 | `docs/design/harness-next-product-architecture.md` | 产品与架构设计主文档。 |
 | `docs/review/2026-06-15-full-requirements-current-audit.md` | 历史完整需求审计与增量记录。 |
 
@@ -55,7 +56,7 @@
 | MOCO / 外部项目 dogfood | 部分完成 | 84% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成 | 成品级全链路验收仍缺严格 correlation 对齐和 Workbench 真实演示报告 | 3-6 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 65% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation；已从真实 ccrt REST provider 拉取 session trace 到 MOCO run | 用 `CCRT_TARGET=codeagentcli` 新发起长任务并按同一 correlation 精确归档 | 4-8 小时 |
 | 云端对接 | 未完成 | 65% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 receiver、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护已成形；Workbench 可触发 Cloud Config Pull / Run Cloud Sync 并展示两类回执状态 | 真实云端 API 服务端、鉴权、配置版本/发布策略、审计回传闭环仍未完成 | 8-16 小时 |
-| 成品级验收包 | 部分完成 | 45% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；MOCO 已生成成品验收摘要；Workbench blocked run 已具备补证据预填入口 | 仍缺统一多场景汇总命令、Workbench 操作闭环演示、严格 trace correlation 对齐 | 6-12 小时 |
+| 成品级验收包 | 部分完成 | 55% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；`npm run acceptance:plan` 可生成中文验收计划；MOCO 已生成成品验收摘要；Workbench blocked run 已具备补证据预填入口 | 仍缺实际统一验收执行、Workbench 操作闭环演示、严格 trace correlation 对齐 | 4-10 小时 |
 
 ## 已推送 checkpoint
 
