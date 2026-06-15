@@ -1,5 +1,30 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Stage Executor Resume
+
+更新时间：2026-06-15
+
+Runtime Stage Executor 已经具备 blocked validation 恢复闭环。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-stage-executor-resume.md
+```
+
+当前事实：
+- `executeCurrentStage()` 会写入 stage execution 最新指针。
+- `resumeCurrentStageExecution()` 可以读取 latest 或指定 execution id 作为恢复来源。
+- `run resume-stage` 已进入 CLI。
+- Workbench 已新增 `POST /api/runs/resume-stage` 和 `Resume Stage` 操作。
+- Resume 会合并上次输入和新输入。
+- 已成功产生 evidence / invocation 的 capability 会标记为 `reused`，避免重复执行。
+- 已验证 blocked validation -> 补 evidence -> resume -> completed 的链路。
+
+当前仍待深化：
+- 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义需要单独明确。
+- Auto Driver 需要后台队列、租约、暂停和自动 resume。
+- Lifecycle 需要 phase 级 resume / recover。
+
 ## 最新记忆：Cloud Config Center 与治理审计联动
 
 更新时间：2026-06-15

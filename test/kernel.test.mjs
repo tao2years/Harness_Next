@@ -24,6 +24,7 @@ import {
   validateRunById,
   recoverRun,
   executeCurrentStage,
+  resumeCurrentStageExecution,
   executeRunAutoDriver,
   recordApprovalDecision,
   recordAdapterInvocation,
@@ -1450,6 +1451,93 @@ test('executeCurrentStage uses RunRequest inputs and auto advance defaults', asy
   assert.equal(execution.inputs['ci.run_check'].check, 'unit');
   assert.equal(state.status, 'validated');
   assert.equal(state.current_stage, 'implementation');
+});
+
+test('resumeCurrentStageExecution revalidates a blocked stage after evidence is supplied', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-resume-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'stage-resume-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: []
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'command_result', subject: 'tests', status: 'success' }]
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'stage resume validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-stage-resume',
+    request: 'stage resume validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const firstExecution = await executeCurrentStage({
+    root,
+    runId: 'run-stage-resume'
+  });
+  assert.equal(firstExecution.status, 'blocked');
+  assert.equal(firstExecution.capabilities.length, 0);
+  assert.equal(firstExecution.validation.status, 'fail');
+
+  await recordCommandEvidence({
+    root,
+    runId: 'run-stage-resume',
+    command: 'npm test',
+    subject: 'tests',
+    exitCode: 0,
+    stdout: 'stage resume evidence supplied'
+  });
+  const resumedExecution = await resumeCurrentStageExecution({
+    root,
+    runId: 'run-stage-resume'
+  });
+  const state = await statusRun({ root, runId: 'run-stage-resume' });
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-stage-resume', 'events.jsonl'));
+  const latestPointer = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-stage-resume', 'executions', 'stages', 'latest.json'), 'utf8')
+  );
+
+  assert.equal(resumedExecution.resumed_from.execution_id, firstExecution.execution_id);
+  assert.equal(resumedExecution.input_source.resumed_from_execution_id, firstExecution.execution_id);
+  assert.equal(resumedExecution.capabilities.length, 0);
+  assert.equal(resumedExecution.validation.status, 'pass');
+  assert.equal(resumedExecution.status, 'completed');
+  assert.equal(state.status, 'completed');
+  assert.equal(latestPointer.execution_id, resumedExecution.execution_id);
+  assert.equal(events.some((event) => event.type === 'stage.execution.resumed'), true);
 });
 
 test('executeRunAutoDriver runs automatic RunRequest stages until completion', async () => {

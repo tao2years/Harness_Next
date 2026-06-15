@@ -1382,3 +1382,25 @@ docs/trace/2026-06-15-cloud-config-governance-linkage.md
 仍需深化：
 - 默认策略集解析来源展示为更细的来源标签。
 - 配置中心可继续增强字段级 schema / governance 双重定位。
+# 最新更新：Stage Executor Resume
+
+本轮关闭 Stage Executor 只能一次性执行、缺少恢复入口的首个关键缺口：Runtime 现在会为 stage execution 写入 latest pointer，并可从 blocked validation 恢复。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-stage-executor-resume.md
+```
+
+已关闭：
+- stage execution latest pointer。
+- Runtime `resumeCurrentStageExecution()`。
+- CLI `run resume-stage`。
+- Workbench `POST /api/runs/resume-stage`。
+- Workbench Run 操作区 `Resume Stage`。
+- blocked validation -> 补 evidence -> resume -> completed 验证链路。
+
+剩余缺口更新：
+- Stage executor resume / recover 已完成 blocked validation 首段闭环。
+- `require_approval` wait / resume 仍需调整内部 Hook Gateway 语义。
+- Auto Driver 长任务队列、租约、暂停和自动 resume 仍需深化。
+- Lifecycle phase 级 resume / recover 仍需深化。

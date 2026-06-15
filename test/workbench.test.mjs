@@ -245,6 +245,8 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(app, /name="instance_id"/);
     assert.match(app, /Run 操作/);
     assert.match(app, /name="run_id"/);
+    assert.match(app, /Resume Stage/);
+    assert.match(appScript, /api\/runs\/resume-stage/);
     assert.match(app, /Stage 图谱/);
     assert.match(app, /id="stage-graphs"/);
     assert.match(app, /id="governance-audit"/);
@@ -3085,6 +3087,112 @@ test('workbench server executes the current stage through runtime stage executor
       'after_stage'
     ]);
     assert.equal(snapshot.runs[0].run_id, 'run-stage-executor');
+    assert.equal(snapshot.runs[0].status, 'completed');
+  } finally {
+    await close(server);
+  }
+});
+
+test('workbench server resumes a blocked stage execution after evidence is supplied', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-workbench-stage-resume-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'workbench-stage-resume',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['tests'],
+          capabilities: []
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'tests',
+          required_evidence: [{ kind: 'command_result', subject: 'tests', status: 'success' }]
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'bash_command',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          }
+        ]
+      }
+    }
+  });
+  await runCli(['package', 'publish', '--root', root, '--package-lock', compiled.packageLockPath, '--channel', 'latest']);
+  const installed = await runCli([
+    'package',
+    'install',
+    '--root',
+    root,
+    '--package-id',
+    'workbench-stage-resume',
+    '--version',
+    'latest',
+    '--request',
+    'install for stage resume'
+  ]);
+  await runCli([
+    'run',
+    'start',
+    '--root',
+    root,
+    '--run-id',
+    'run-stage-resume',
+    '--instance-lock',
+    installed.instanceLockPath,
+    '--request',
+    'resume from workbench'
+  ]);
+  const server = createWorkbenchServer({ root });
+  await listen(server);
+  const port = server.address().port;
+  try {
+    const blockedResponse = await fetch(`http://127.0.0.1:${port}/api/runs/execute-stage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-stage-resume' })
+    });
+    const blocked = await blockedResponse.json();
+    const evidenceResponse = await fetch(`http://127.0.0.1:${port}/api/evidence/command-result`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        run_id: 'run-stage-resume',
+        subject: 'tests',
+        command: 'npm test',
+        exit_code: 0,
+        stdout: 'resume evidence ok'
+      })
+    });
+    const resumeResponse = await fetch(`http://127.0.0.1:${port}/api/runs/resume-stage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 'run-stage-resume' })
+    });
+    const resumed = await resumeResponse.json();
+    const snapshot = await (await fetch(`http://127.0.0.1:${port}/api/snapshot`)).json();
+
+    assert.equal(blockedResponse.status, 200);
+    assert.equal(blocked.status, 'blocked');
+    assert.equal(blocked.validation.status, 'fail');
+    assert.equal(evidenceResponse.status, 201);
+    assert.equal(resumeResponse.status, 200);
+    assert.equal(resumed.resumed_from.execution_id, blocked.execution_id);
+    assert.equal(resumed.validation.status, 'pass');
+    assert.equal(resumed.status, 'completed');
     assert.equal(snapshot.runs[0].status, 'completed');
   } finally {
     await close(server);

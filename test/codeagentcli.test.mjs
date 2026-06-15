@@ -149,6 +149,28 @@ test('parseCliArgs dispatches supported harness commands', () => {
     actor: 'codeagentcli',
     autoAdvance: false
   });
+  assert.deepEqual(parseCliArgs([
+    'run',
+    'resume-stage',
+    '--root',
+    'D:/repo',
+    '--run-id',
+    'run-1',
+    '--execution-id',
+    'stage-exec-1',
+    '--input-json',
+    '{"default":{"command":"node"}}',
+    '--actor',
+    'codeagentcli'
+  ]), {
+    command: 'resume-stage',
+    subcommand: 'resume-stage',
+    root: 'D:/repo',
+    runId: 'run-1',
+    executionId: 'stage-exec-1',
+    inputJson: '{"default":{"command":"node"}}',
+    actor: 'codeagentcli'
+  });
   assert.deepEqual(parseCliArgs(['compile', '--root', 'D:/repo']), {
     command: 'compile',
     root: 'D:/repo'

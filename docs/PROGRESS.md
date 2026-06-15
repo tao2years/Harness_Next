@@ -1,5 +1,47 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Stage Executor Resume
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Runtime Stage Executor 从一次性执行推进到可恢复执行。stage execution 现在会留下最新指针；当 stage 因 validation 缺 evidence 被阻断后，可以补充 evidence，再从上一次 execution 恢复并继续 validation / advance。
+
+已完成：
+
+- `executeCurrentStage()` 写入 `.harness/runs/{run_id}/executions/stages/latest.json`。
+- 每个 stage 写入 `{stage_id}.latest.json`，便于后续按 stage 定位恢复来源。
+- 新增 `resumeCurrentStageExecution()` Runtime API。
+- 新增 CLI 子命令 `run resume-stage`，支持 `--execution-id`，默认使用 `latest`。
+- 新增 Workbench API `POST /api/runs/resume-stage`。
+- Workbench Run 操作区新增 `Resume Stage` 动作。
+- Resume 会复用上次执行输入，并把已经成功产生 evidence / invocation 的 capability 标记为 `reused`，避免重复执行。
+- 当前已验证 blocked validation -> 补 evidence -> resume -> completed 的闭环。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-stage-executor-resume.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check scripts/harness-next.mjs
+node --check src/workbench/server.mjs
+node --test test/kernel.test.mjs --test-name-pattern "resumeCurrentStageExecution|executeCurrentStage uses|executeRunAutoDriver"
+node --test test/codeagentcli.test.mjs --test-name-pattern "parseCliArgs"
+node --test test/workbench.test.mjs --test-name-pattern "app shell|stage executor|stage resume"
+```
+
+下一步优先级：
+1. 明确内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义。
+2. Auto Driver 长任务后台队列、租约和暂停恢复。
+3. Lifecycle phase 级 resume / recover。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+5. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Cloud Config Center 与治理审计联动
 
 更新时间：2026-06-15

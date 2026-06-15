@@ -41,6 +41,7 @@ import {
   recoverRun,
   executeRecovery,
   executeCurrentStage,
+  resumeCurrentStageExecution,
   distillContext,
   governPromotedContext,
   unloadContext,
@@ -64,7 +65,7 @@ export function parseCliArgs(argv) {
     root: process.cwd()
   };
   let args = rest;
-  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage'].includes(args[0])) {
+  if (command === 'run' && ['start', 'status', 'validate', 'recover', 'advance', 'execute-stage', 'resume-stage'].includes(args[0])) {
     parsed.subcommand = args[0];
     args = args.slice(1);
     if (parsed.subcommand !== 'start') {
@@ -88,6 +89,9 @@ export function parseCliArgs(argv) {
       index += 1;
     } else if (token === '--run-id') {
       parsed.runId = requireOptionValue(args, index, token);
+      index += 1;
+    } else if (token === '--execution-id') {
+      parsed.executionId = requireOptionValue(args, index, token);
       index += 1;
     } else if (token === '--lifecycle-id') {
       parsed.lifecycleId = requireOptionValue(args, index, token);
@@ -684,6 +688,16 @@ export async function runCli(argv = process.argv.slice(2)) {
     return executeCurrentStage({
       root: args.root,
       runId: args.runId ?? 'latest',
+      inputs: args.inputJson ? JSON.parse(args.inputJson) : {},
+      autoAdvance: args.autoAdvance ?? true,
+      actor: args.actor ?? 'cli'
+    });
+  }
+  if (command === 'resume-stage') {
+    return resumeCurrentStageExecution({
+      root: args.root,
+      runId: args.runId ?? 'latest',
+      executionId: args.executionId ?? 'latest',
       inputs: args.inputJson ? JSON.parse(args.inputJson) : {},
       autoAdvance: args.autoAdvance ?? true,
       actor: args.actor ?? 'cli'

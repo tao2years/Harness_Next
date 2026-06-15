@@ -404,9 +404,9 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Stage executor resume / recover：让 blocked / failed / approval_required 执行可恢复。
-2. Lifecycle resume / recover：让生命周期启动链路可恢复。
-3. Workbench 配置面 schema 对齐：让 ProjectProfile / HarnessSpec / InstanceConfig / RunRequest 可视化编辑时即时校验。
+1. Hook Gateway approval wait / resume：明确内部 `require_approval` 不应被误归类为普通阻断的运行语义。
+2. Auto Driver 后台队列、租约和暂停恢复：让自动驱动具备长任务控制能力。
+3. Lifecycle resume / recover：让生命周期启动链路可按 phase 恢复。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。
 # 最新审计增量：ProjectProfile 默认策略集治理审查
@@ -448,3 +448,26 @@ docs/trace/2026-06-15-cloud-config-governance-linkage.md
 
 - 默认策略集解析来源展示为更细的来源标签。
 - 字段级 schema / governance 双重定位仍可继续增强。
+
+# 最新审计增量：Stage Executor Resume
+
+Stage Executor 已经从一次性执行推进到首段可恢复执行链路：
+
+```text
+docs/trace/2026-06-15-stage-executor-resume.md
+```
+
+已关闭的缺口：
+
+- stage execution 写入 latest pointer。
+- Runtime 新增 `resumeCurrentStageExecution()`。
+- CLI 新增 `run resume-stage`。
+- Workbench 新增 `POST /api/runs/resume-stage` 和 `Resume Stage` 操作。
+- blocked validation 可以在补齐 evidence 后 resume，并继续 validation / advance。
+- resume 记录 `stage.execution.resumed`，并保留 `resumed_from` 来源。
+
+剩余缺口：
+
+- `require_approval` 在内部 Hook Gateway `before_capability` slot 的 wait / resume 语义仍需单独明确。
+- Auto Driver 仍需后台队列、租约、暂停和自动 resume。
+- Lifecycle 仍需 phase 级 resume / recover。

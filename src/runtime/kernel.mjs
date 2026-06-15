@@ -4148,7 +4148,8 @@ export async function executeCurrentStage({
   runId,
   inputs = {},
   autoAdvance = null,
-  actor = 'runtime'
+  actor = 'runtime',
+  resumeFromExecutionId = null
 }) {
   const resolvedRunId = await resolveRunId(root, runId ?? 'latest');
   const runDir = runPath(root, resolvedRunId);
@@ -4161,9 +4162,18 @@ export async function executeCurrentStage({
     throw new Error(`Run does not have a current stage: ${resolvedRunId}`);
   }
   const capabilityRefs = capabilityRefsForStage(packageLock, currentStage);
+  const resumeContext = resumeFromExecutionId
+    ? await loadStageExecutionResumeContext({
+        runDir,
+        runId: resolvedRunId,
+        stageId: currentStage,
+        executionId: resumeFromExecutionId
+      })
+    : null;
   const explicitInputs = normalizeStageExecutionInputs(inputs);
   const runRequestInputs = normalizeStageExecutionInputs(runRequestFacts?.inputs ?? {});
-  const normalizedInputs = mergeStageExecutionInputs(runRequestInputs, explicitInputs);
+  const resumedInputs = normalizeStageExecutionInputs(resumeContext?.record?.inputs ?? {});
+  const normalizedInputs = mergeStageExecutionInputs(runRequestInputs, resumedInputs, explicitInputs);
   const effectiveAutoAdvance = resolveStageAutoAdvance(autoAdvance, runRequestFacts);
   const startedAt = new Date().toISOString();
   const executionId = `stage-exec-${sha256Hex({
@@ -4171,7 +4181,8 @@ export async function executeCurrentStage({
     stage_id: currentStage,
     started_at: startedAt,
     inputs: normalizedInputs,
-    run_request_hash: runRequestFacts?.run_request_hash ?? null
+    run_request_hash: runRequestFacts?.run_request_hash ?? null,
+    resumed_from_execution_id: resumeContext?.record?.execution_id ?? null
   }).slice(0, 16)}`;
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
@@ -4182,9 +4193,25 @@ export async function executeCurrentStage({
       status: 'running',
       execution_id: executionId,
       capability_count: capabilityRefs.length,
-      capabilities: capabilityRefs
+      capabilities: capabilityRefs,
+      resumed_from_execution_id: resumeContext?.record?.execution_id ?? null
     }
   });
+  if (resumeContext) {
+    await appendEvent(eventsPath, {
+      run_id: resolvedRunId,
+      type: 'stage.execution.resumed',
+      stage_id: currentStage,
+      actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+      result: {
+        status: 'running',
+        execution_id: executionId,
+        resumed_from_execution_id: resumeContext.record.execution_id,
+        previous_status: resumeContext.record.status,
+        reusable_capability_count: resumeContext.record.capabilities?.filter(isReusableStageCapability).length ?? 0
+      }
+    });
+  }
 
   const hookResults = [];
   const beforeStageHook = await recordRuntimeHookGatewayEvent({
@@ -4206,10 +4233,21 @@ export async function executeCurrentStage({
   const capabilityResults = [];
   let executionStatus = beforeStageHook.status === 'blocked' ? 'blocked' : 'completed';
   if (executionStatus !== 'blocked') {
-    for (const capability of capabilityRefs) {
+    for (let capabilityIndex = 0; capabilityIndex < capabilityRefs.length; capabilityIndex += 1) {
+      const capability = capabilityRefs[capabilityIndex];
       const binding = resolveCapabilityBinding(packageLock, capability);
       const input = inputForCapability(normalizedInputs, capability, binding);
       const subject = subjectForCapability(packageLock, currentStage, capability, binding);
+      const previousCapability = resumeContext?.record?.capabilities?.[capabilityIndex] ?? null;
+      if (isReusableStageCapability(previousCapability)) {
+        capabilityResults.push({
+          ...previousCapability,
+          status: 'reused',
+          previous_status: previousCapability.status,
+          resumed_from_execution_id: resumeContext.record.execution_id
+        });
+        continue;
+      }
       const beforeCapabilityHook = await recordRuntimeHookGatewayEvent({
         root,
         runId: resolvedRunId,
@@ -4349,8 +4387,17 @@ export async function executeCurrentStage({
     input_source: {
       run_request_hash: runRequestFacts?.run_request_hash ?? null,
       run_request_input_keys: Object.keys(runRequestInputs).sort(),
-      explicit_input_keys: Object.keys(explicitInputs).sort()
+      explicit_input_keys: Object.keys(explicitInputs).sort(),
+      resumed_from_execution_id: resumeContext?.record?.execution_id ?? null,
+      resumed_input_keys: Object.keys(resumedInputs).sort()
     },
+    resumed_from: resumeContext
+      ? {
+          execution_id: resumeContext.record.execution_id,
+          status: resumeContext.record.status,
+          stage_id: resumeContext.record.stage_id
+        }
+      : null,
     inputs: normalizedInputs,
     hooks: hookResults,
     capabilities: capabilityResults,
@@ -4359,6 +4406,11 @@ export async function executeCurrentStage({
   };
   const executionPath = join(runDir, 'executions', 'stages', `${executionId}.json`);
   await writeJsonFile(executionPath, executionRecord);
+  await writeStageExecutionLatestPointers({
+    runDir,
+    executionRecord,
+    executionPath
+  });
   await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: 'stage.execution.completed',
@@ -4370,11 +4422,30 @@ export async function executeCurrentStage({
       execution_path: executionPath,
       capability_count: capabilityResults.length,
       validation_status: validation?.status ?? null,
-      advance_status: advance?.status ?? null
+      advance_status: advance?.status ?? null,
+      resumed_from_execution_id: resumeContext?.record?.execution_id ?? null
     }
   });
   await writeState(runDir);
   return executionRecord;
+}
+
+export async function resumeCurrentStageExecution({
+  root,
+  runId = 'latest',
+  executionId = 'latest',
+  inputs = {},
+  autoAdvance = null,
+  actor = 'runtime'
+}) {
+  return executeCurrentStage({
+    root,
+    runId,
+    inputs,
+    autoAdvance,
+    actor,
+    resumeFromExecutionId: executionId
+  });
 }
 
 export async function executeRunAutoDriver({
@@ -7212,11 +7283,11 @@ function normalizeStageExecutionInputs(inputs) {
   return structuredClone(inputs);
 }
 
-function mergeStageExecutionInputs(runRequestInputs, explicitInputs) {
-  return {
-    ...normalizeStageExecutionInputs(runRequestInputs),
-    ...normalizeStageExecutionInputs(explicitInputs)
-  };
+function mergeStageExecutionInputs(...sources) {
+  return sources.reduce((merged, source) => ({
+    ...merged,
+    ...normalizeStageExecutionInputs(source)
+  }), {});
 }
 
 function resolveStageAutoAdvance(autoAdvance, runRequestFacts) {
@@ -7240,6 +7311,68 @@ function inputForCapability(inputs, capability, binding) {
     return candidate && typeof candidate === 'object' && !Array.isArray(candidate);
   });
   return selected ? structuredClone(selected) : {};
+}
+
+async function loadStageExecutionResumeContext({ runDir, runId, stageId, executionId }) {
+  const record = await readStageExecutionRecord(runDir, executionId);
+  if (!record) {
+    throw new Error(`Stage execution not found: ${executionId}`);
+  }
+  if (record.run_id !== runId) {
+    throw new Error(`Stage execution belongs to a different run: ${record.run_id}`);
+  }
+  if (record.stage_id !== stageId) {
+    throw new Error(`Stage execution belongs to a different stage: ${record.stage_id}`);
+  }
+  if (!['blocked', 'approval_required', 'validated'].includes(record.status)) {
+    throw new Error(`Stage execution is not resumable: ${record.status}`);
+  }
+  return { record };
+}
+
+async function readStageExecutionRecord(runDir, executionId = 'latest') {
+  const stagesDir = join(runDir, 'executions', 'stages');
+  if (!executionId || executionId === 'latest') {
+    const latest = await readJsonFile(join(stagesDir, 'latest.json'), null);
+    if (!latest) {
+      return null;
+    }
+    if (latest.execution_path) {
+      return readJsonFile(latest.execution_path, null);
+    }
+    executionId = latest.execution_id;
+  }
+  if (!executionId) {
+    return null;
+  }
+  return readJsonFile(join(stagesDir, `${safeIdSegment(executionId, 'stage execution id')}.json`), null);
+}
+
+async function writeStageExecutionLatestPointers({ runDir, executionRecord, executionPath }) {
+  const pointer = {
+    schema_version: 1,
+    run_id: executionRecord.run_id,
+    stage_id: executionRecord.stage_id,
+    execution_id: executionRecord.execution_id,
+    status: executionRecord.status,
+    execution_path: executionPath,
+    updated_at: executionRecord.completed_at
+  };
+  await writeJsonFile(join(runDir, 'executions', 'stages', 'latest.json'), pointer);
+  await writeJsonFile(
+    join(runDir, 'executions', 'stages', `${safeIdSegment(executionRecord.stage_id, 'stage id')}.latest.json`),
+    pointer
+  );
+}
+
+function isReusableStageCapability(capability) {
+  if (!capability || typeof capability !== 'object') {
+    return false;
+  }
+  if (['blocked', 'approval_required', 'rejected', 'failed'].includes(capability.status)) {
+    return false;
+  }
+  return Boolean(capability.evidence_id || capability.invocation_id);
 }
 
 function subjectForCapability(packageLock, currentStage, capability, binding) {
