@@ -6,9 +6,9 @@
 
 远端目标分支：`codex/auto-drive-cloud-run-requests`
 
-最新已推送提交：`bea2cf2 feat: schedule parallel ready tasks`
+最新已推送提交：`e8396ad feat: show task dag readiness in workbench`
 
-当前工作区状态：有未提交改动，主要是 `Workbench Task DAG Readiness`，已通过目标测试、全量测试、`codeagentcli plugin validate .` 和 `git diff --check`。
+当前工作区状态：干净，无未提交改动。
 
 ## 总体判断
 
@@ -16,9 +16,18 @@
 | --- | --- | --- |
 | 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，但云端对接、真实项目 dogfood、Workbench 操作闭环仍未完整。 |
 | 可运行性 | 部分完成 | 本地 plugin、CLI、Runtime、Workbench、测试链路可运行；还不是完整生产级系统。 |
-| 代码验证 | 持续通过 | 最近全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过。 |
+| 代码验证 | 持续通过 | `e8396ad` 前最近全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过。 |
 | 文档语言 | 已纠正为中文 | 进度、审计、trace、记忆文档已按中文维护。 |
 | 可追溯性 | 部分完成 | trace 文档和 git checkpoint 持续增加；还需要把 dogfood trace、云端请求、失败恢复过程纳入统一索引。 |
+
+## 关键文档入口
+
+| 文档 | 用途 |
+| --- | --- |
+| `progress_table.md` | 唯一进度入口，查看模块状态、完成度、证据、剩余时间。 |
+| `docs/review/2026-06-15-harness-next-requirement-implementation-matrix.md` | 完整需求-实现对照表，查看成品需求、当前证据、缺口和验收方式。 |
+| `docs/design/harness-next-product-architecture.md` | 产品与架构设计主文档。 |
+| `docs/review/2026-06-15-full-requirements-current-audit.md` | 历史完整需求审计与增量记录。 |
 
 ## 模块进度
 
@@ -40,7 +49,7 @@
 | Governance Audit | 已提交 | 75% | cloud config、provider trust、task scheduler、lifecycle recovery audit 测试 | 审计报告 UX、风险分级策略、云端归档 | 8-16 小时 |
 | Workbench 总览 | 已提交 | 65% | packages、runs、context、trace、audit、scheduler 等页面测试 | 信息架构压缩、真实操作路径打磨 | 12-24 小时 |
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
-| Workbench Task DAG Readiness | 已实现待提交 | 75% | 当前未提交改动，目标测试和全量测试已通过 | 提交 checkpoint；增加节点点击联动和恢复入口 | 4-8 小时 |
+| Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
 | codeagentcli plugin 装配 | 已提交 | 80% | `codeagentcli plugin validate .` 通过 | 在真实项目中持续 dogfood，补真实 adapter 执行报告 | 6-12 小时 |
 | MOCO / 外部项目 dogfood | 未完成 | 10% | 目前主要是单元/集成测试，未形成完整 MOCO 验收报告 | clone / run / trace / recovery / evidence 全链路验收 | 8-16 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 35% | trace pull / REST import 有测试 | 用 `CCRT_TARGET=codeagentcli` 跑真实 Harness 任务并归档 query trace | 8-16 小时 |
@@ -51,6 +60,7 @@
 
 | 提交 | 内容 | 验证 |
 | --- | --- | --- |
+| `e8396ad` | Workbench 展示 Task DAG Readiness，并新增本进度总表 | `npm test` 234 通过，plugin validate 通过 |
 | `bea2cf2` | Task Scheduler 支持并行 ready task 预算化续队 | `npm test` 233 通过，plugin validate 通过 |
 | `681a3ca` | Workbench Lifecycle Detail 展示 task queue / lease 明细 | `npm test` 232 通过，plugin validate 通过 |
 | `552c7f0` | Workbench 展示 Task Scheduler Governance | `npm test` 231 通过，plugin validate 通过 |
@@ -60,13 +70,7 @@
 
 ## 当前未提交改动
 
-| 改动 | 状态 | 验证 |
-| --- | --- | --- |
-| `runs[].task_graph` | 已实现待提交 | `node --check src/workbench/model.mjs` 通过 |
-| Lifecycle Detail `Task DAG Readiness` | 已实现待提交 | `node --check src/workbench/server.mjs` 通过 |
-| acceptance 失败与下游依赖阻塞回归测试 | 已实现待提交 | `node --test test/workbench.test.mjs --test-name-pattern "Task DAG|task DAG|task runtime detail|server serves the app shell|lifecycle detail"` 通过 |
-| 中文 trace / progress / memory / audit 更新 | 已实现待提交 | `git diff --check` 通过 |
-| 全量验证 | 已完成 | `npm test` 234 通过；`codeagentcli plugin validate .` 通过 |
+无。
 
 ## 为什么跑了很久还没有“最终结果”
 
@@ -81,9 +85,8 @@
 
 | 顺序 | 任务 | 目标 | 预估 |
 | --- | --- | --- | --- |
-| 1 | 提交当前 Workbench Task DAG Readiness checkpoint | 保住当前已验证结果 | 0.5 小时 |
+| 1 | 完整需求-实现对照表 | 把所有成品诉求、当前证据、缺口、验收方式收束到一份中文文档 | 2-4 小时 |
 | 2 | 补 Task graph 与 trace / evidence / event detail 节点联动 | 让 Workbench 可排障而不是只展示 | 4-8 小时 |
 | 3 | 做 MOCO 真实项目 dogfood | 证明 codeagentcli plugin 在真实仓库可跑 | 8-16 小时 |
 | 4 | 产出 dogfood 验收报告 | 记录 query、trace、evidence、recovery、失败与修复 | 4-8 小时 |
 | 5 | 云端 API contract 对接设计与第一版实现 | 让用户配置从云端进入本地 Runtime | 24-40 小时 |
-

@@ -1,0 +1,133 @@
+# Harness_Next 完整需求-实现对照表
+
+更新时间：2026-06-15
+
+进度入口：`progress_table.md`
+
+最新已推送提交：`e8396ad feat: show task dag readiness in workbench`
+
+## 一句话定位
+
+Harness_Next 是面向软件工程生命周期的 Agentic Runtime 控制平面。
+
+它不是普通 workflow builder，也不是普通 agent orchestrator。用户配置工程流程意图：模板、阶段、转移、输入输出、验收标准、能力绑定和少量策略选择。平台把这些意图编译成 Harness Package，并补齐治理能力：Context、Policy、Hook Gateway、Checkpoint、Evidence、Recovery、Trace、Evolution。
+
+核心链路：
+
+```text
+Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -> Evolution
+```
+
+## 当前总体状态
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| 成品系统 | 未完成 | 核心 Runtime 主链已经成形，但云端对接、真实项目 dogfood、Workbench 操作闭环、成品级验收包仍未完成。 |
+| 本地可运行 Runtime | 部分完成 | CLI、plugin、Runtime、Workbench、测试链路可运行。 |
+| 可验证证据 | 部分完成 | 单元与集成测试覆盖较多，但真实项目端到端验收还不足。 |
+| 文档体系 | 部分完成 | 已有中文设计、trace、progress、审计文档；需要收敛为稳定阅读结构。 |
+
+## 需求-实现对照
+
+| 编号 | 成品需求 | 当前状态 | 当前证据 | 缺口 | 验收方式 | 预计补齐 |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | 用户可以用 HarnessSpec 描述工程流程意图 | 部分完成 | `src/runtime/assembler.mjs`、`compilePackage`、schema 测试 | 云端字段、版本迁移、复杂 schema 兼容还不足 | 用云端下发 HarnessSpec 编译并生成 PackageLock | 4-8 小时 |
+| R2 | Spec 编译成确定性 Harness Package | 已完成基础版 | package lock hash、compile tests | 企业级包签名、远端 registry 策略还需强化 | 同 spec 多次编译 hash 一致，非法引用失败 | 2-4 小时维护 |
+| R3 | Package 可发布、安装、依赖解析 | 部分完成 | package registry、dependency graph、template registry 测试 | 远端 registry、组织级权限、回滚审计还未完整 | 发布、安装、依赖循环、兼容性、回滚全链路测试 | 8-16 小时 |
+| R4 | Instance 固化运行环境、权限、adapter 绑定 | 部分完成 | `createInstance`、instance wizard 测试 | 云端实例配置同步、租户隔离、密钥策略未完整 | 云端 InstanceConfig 下发后可启动 run | 8-16 小时 |
+| R5 | RunRequest 表达单次运行输入与执行策略 | 部分完成 | Cloud Config defaults、run request tests | 云端 run request lifecycle、冲突处理、审批策略未完整 | 云端 RunRequest 驱动本地 run，并有审计记录 | 8-16 小时 |
+| R6 | Runtime Kernel 驱动 stage / task / gate / transition | 部分完成 | startRun、executeCurrentStage、validate、advance 测试 | 长事务恢复、失败注入矩阵、真实项目验证不足 | 样例项目从 start 到 completed，全程生成事实 | 12-24 小时 |
+| R7 | Task DAG 支持约束、验收、确认、并行 ready set | 部分完成偏高 | task DAG、constraint、acceptance、parallel ready tests | task 级重试、优先级、资源池、恢复动作未完整 | 分叉 DAG、失败 DAG、恢复 DAG 都能稳定通过 | 8-16 小时 |
+| R8 | Task Queue / Worker / Lease 支持并发安全 | 部分完成偏高 | lease guard、heartbeat、stale retry、duplicate skip tests | 多 worker 压测、进程崩溃恢复、lease 清理策略 | 多 worker 同时跑不重复执行同一 task | 6-12 小时 |
+| R9 | Scheduler / Daemon 可托管推进任务 | 部分完成 | task scheduler daemon、same tick、parallel ready tests | per-stage / per-capability 预算、优先级、资源池 | 配置不同预算后 scheduler 行为符合预期 | 8-16 小时 |
+| R10 | Policy 决策控制能力调用 | 部分完成 | policy decision、command deny、adapter deny tests | 团队策略包、细粒度资源 scope、云端策略下发 | 云端策略变更能影响本地执行并生成 evidence | 8-16 小时 |
+| R11 | Hook Gateway 统一接入 Agent 客户端事件 | 部分完成 | hook bridge、CodeAgentCLI hook tests | 更多 hook 类型、真实 codeagentcli 长任务 dogfood | codeagentcli 执行期间 hook 全部进入事件链 | 6-12 小时 |
+| R12 | Evidence 记录可验证事实 | 部分完成 | command/file/adapter evidence tests | 证据 schema 收敛、证据补齐操作入口、远端归档 | Workbench 能定位缺失证据并补齐 | 8-16 小时 |
+| R13 | Checkpoint 支持可恢复运行 | 部分完成 | checkpoint、artifact restore、recovery tests | 复杂 checkpoint replay、跨进程恢复、恢复策略模板 | 人为破坏 artifact 后可恢复并继续 run | 8-16 小时 |
+| R14 | Recovery 从诊断到计划到执行 | 部分完成 | recoverRun、recoverLifecycleRun tests | Workbench 一键恢复、task 级恢复动作、审批联动 | UI 上触发恢复并产生完整证据链 | 8-16 小时 |
+| R15 | Trace 接入 ccrt / LLM Router / codeagentcli | 部分完成 | trace import JSONL / SQLite / REST tests | 真实 ccrt + codeagentcli 任务联调不足 | 用 `CCRT_TARGET=codeagentcli` 运行真实任务并导入 trace | 8-16 小时 |
+| R16 | Evolution 从运行经验沉淀规则、模板、策略 | 部分完成 | evolution candidates、review、promote、governance extraction tests | 自动化 lesson pipeline、人工 review UX 未完整 | 失败 run 产出 lesson，经 review 后变为规则/模板 | 12-24 小时 |
+| R17 | Governance Audit 汇总治理事实 | 部分完成 | cloud config、provider trust、task scheduler、lifecycle recovery audit tests | 审计报告 UX、归档、风险等级策略未完整 | 一键生成审计报告并可追溯到所有证据 | 8-16 小时 |
+| R18 | Workbench 展示运行态与治理态 | 部分完成 | Run、Lifecycle、Task Runtime、Task DAG、Audit、Trace Graph UI tests | 操作闭环不足，信息架构需收敛 | 从一个失败 run 点击到证据、trace、event、恢复动作 | 12-24 小时 |
+| R19 | codeagentcli plugin 可装配运行 | 部分完成偏高 | `codeagentcli plugin validate .`，plugin tests | 真实仓库长任务 dogfood、失败恢复报告不足 | 在 MOCO 中用 plugin 跑完整 Harness 任务 | 8-16 小时 |
+| R20 | 云端对接配置、鉴权、同步、审计回传 | 未完成 | 本地 Cloud Config schema 和 Workbench 草稿 | 云端 API contract、鉴权、冲突处理、同步状态、回传机制 | 模拟云端 API 下发配置，本地执行后回传状态 | 24-40 小时 |
+| R21 | 真实项目 dogfood 验收 | 未完成 | 仅有若干 dogfood trace 文档和 smoke 测试 | MOCO 全链路运行报告缺失 | MOCO run 产生 Package、Run、Evidence、Trace、Recovery、Report | 8-16 小时 |
+| R22 | 成品级验收包 | 未完成 | 单元/集成测试多，但验收脚本缺失 | 固定验收脚本、样例项目、验收报告、演示路径 | 一条命令生成完整验收包 | 12-24 小时 |
+
+## 已完成能力清单
+
+- HarnessSpec / PackageLock 编译基础链路。
+- Package Registry / Template Registry / Instance / Run 基础运行链路。
+- Cloud Config 本地配置中心雏形：ProjectProfile、HarnessSpec、InstanceConfig、RunRequest。
+- Runtime Kernel：startRun、validate、advance、checkpoint、evidence、recovery。
+- Policy / Hook Gateway 基础治理。
+- Evidence、Trace、Checkpoint、Recovery、Evolution 基础事实链。
+- Task DAG Runtime：constraints、acceptance、confirmation。
+- Task Queue / Worker / Lease / Heartbeat / stale retry。
+- Task Scheduler / Daemon / 同 tick 消费 / 并行 ready task 预算。
+- Governance Audit：cloud config、provider trust、task scheduler、lifecycle recovery。
+- Workbench：Run、Lifecycle、Task Runtime、Task DAG Readiness、Audit、Trace Graph 等基础可视化。
+- `codeagentcli plugin validate .` 通过。
+- 最近全量测试：`npm test` 234 通过。
+
+## 核心未完成能力清单
+
+- 云端真实对接：配置下发、鉴权、同步、冲突处理、审计回传。
+- 真实项目 dogfood：MOCO 全链路运行、trace、evidence、recovery、报告。
+- ccrt / LLM Router 与 codeagentcli 的真实任务联调。
+- Workbench 操作闭环：失败后补证据、恢复、重试、跳转 trace / evidence / event。
+- 成品级验收包：固定验收脚本、样例项目、验收报告、失败恢复演示。
+- 更完整的权限、策略、多租户、远端 registry 设计。
+- 文档需要收敛成稳定阅读结构。
+
+## 后续展开方式
+
+### 第一阶段：收敛验收视图
+
+目标：让项目状态一眼可验收。
+
+- `progress_table.md` 作为唯一进度入口。
+- 本文档作为完整需求对照入口。
+- 补一个固定验收命令列表。
+- 每次提交后同步最新 commit、测试结果、未完成项。
+
+预计：2-4 小时。
+
+### 第二阶段：真实 dogfood 验收
+
+目标：证明 Harness_Next 不是只在测试里可用。
+
+- 准备 MOCO 或固定样例仓库。
+- 使用 `codeagentcli --plugin-dir ...` 执行真实 Harness 任务。
+- 如果可用，设置 `CCRT_TARGET=codeagentcli` 导入 trace。
+- 产出 dogfood 验收报告。
+
+预计：12-24 小时。
+
+### 第三阶段：Workbench 操作闭环
+
+目标：用户看到失败后能直接处理。
+
+- Task graph 节点联动 trace / evidence / event detail。
+- acceptance / constraint 失败补证据入口。
+- recovery / retry 操作入口。
+- 操作结果写回 Evidence、Recovery、Trace。
+
+预计：12-24 小时。
+
+### 第四阶段：云端对接
+
+目标：让云端配置成为 Harness_Next 的真实入口。
+
+- Cloud API contract。
+- 鉴权与租户模型。
+- 配置版本、冲突、草稿、发布。
+- 本地 Runtime 拉取配置。
+- 本地执行状态、审计报告、证据摘要回传。
+
+预计：24-40 小时。
+
+## 当前建议
+
+不要继续无限追加零散功能。下一步应优先做真实 dogfood 验收，因为它能暴露当前系统是否真的能服务一个外部项目；同时把 Workbench 操作闭环作为演示可用性的第二优先级。
+
