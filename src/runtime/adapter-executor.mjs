@@ -8,9 +8,9 @@ import { sha256Hex } from '../core/hash.mjs';
 const execFileAsync = promisify(execFile);
 const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-export async function executeAdapterOperation({ root, adapterId, operation, input = {} }) {
+export async function executeAdapterOperation({ root, adapterId, operation, input = {}, context = null }) {
   try {
-    const output = await executeKnownAdapterOperation({ root, adapterId, operation, input });
+    const output = await executeKnownAdapterOperation({ root, adapterId, operation, input, context });
     return {
       status: 'success',
       output,
@@ -29,7 +29,7 @@ export async function executeAdapterOperation({ root, adapterId, operation, inpu
   }
 }
 
-async function executeKnownAdapterOperation({ root, adapterId, operation, input }) {
+async function executeKnownAdapterOperation({ root, adapterId, operation, input, context }) {
   if (adapterId === 'git' && operation === 'commit') {
     return executeGitCommit({ root, input });
   }
@@ -37,7 +37,7 @@ async function executeKnownAdapterOperation({ root, adapterId, operation, input 
     return executeCiRunCheck({ root, input });
   }
   if (adapterId === 'codeagentcli' && operation === 'execute') {
-    return executeCodeAgentCliExecute({ root, input });
+    return executeCodeAgentCliExecute({ root, input, context });
   }
   if (adapterId === 'mcp' && operation === 'invoke') {
     return executeMcpInvoke({ root, input });
@@ -107,7 +107,7 @@ async function executeCiRunCheck({ root, input }) {
   }
 }
 
-async function executeCodeAgentCliExecute({ root, input }) {
+async function executeCodeAgentCliExecute({ root, input, context }) {
   const prompt = stringOrDefault(input.prompt ?? input.request ?? input.query, null);
   if (!prompt) {
     throw new Error('codeagentcli execute requires input.prompt');
@@ -134,19 +134,24 @@ async function executeCodeAgentCliExecute({ root, input }) {
     args.push(...input.passthrough_args.map((arg) => String(arg)));
   }
   const timeoutMs = Number.isInteger(input.timeout_ms) && input.timeout_ms > 0 ? input.timeout_ms : 30 * 60 * 1000;
+  const traceCorrelation = buildCodeAgentCliTraceCorrelation({ input, prompt, context });
   const started = Date.now();
   try {
     const result = await execFileAsync(command, args, {
       cwd,
       timeout: timeoutMs,
       maxBuffer: 10 * 1024 * 1024,
-      env: mergeEnv(input.env, input.capture_hooks === true ? {} : { HARNESS_HOOK_BRIDGE_DISABLED: '1' })
+      env: mergeEnv(input.env, {
+        ...(input.capture_hooks === true ? {} : { HARNESS_HOOK_BRIDGE_DISABLED: '1' }),
+        ...traceCorrelation.env
+      })
     });
     return {
       command,
       cwd,
       plugin_dir: pluginDir,
       prompt_hash: sha256Hex(prompt),
+      trace_correlation: traceCorrelation.summary,
       output_format: input.output_format === false ? 'raw' : stringOrDefault(input.output_format, 'json'),
       conclusion: 'success',
       exit_code: 0,
@@ -160,6 +165,7 @@ async function executeCodeAgentCliExecute({ root, input }) {
       cwd,
       plugin_dir: pluginDir,
       prompt_hash: sha256Hex(prompt),
+      trace_correlation: traceCorrelation.summary,
       output_format: input.output_format === false ? 'raw' : stringOrDefault(input.output_format, 'json'),
       conclusion: error.killed ? 'timeout' : 'failed',
       exit_code: Number.isInteger(error.code) ? error.code : 1,
@@ -186,6 +192,54 @@ function resolveExecutionCwd(root, requestedCwd) {
 
 function resolvePluginDir(pluginDir) {
   return resolve(pluginDir ? String(pluginDir) : SOURCE_ROOT);
+}
+
+function buildCodeAgentCliTraceCorrelation({ input, prompt, context }) {
+  const correlation = context?.correlation ?? {};
+  const provider = stringOrDefault(input.trace_provider ?? input.traceProvider ?? input.trace?.provider, 'ccrt');
+  const sessionId = stringOrDefault(
+    input.ccrt_session_id ?? input.trace_session_id ?? input.session_id ?? input.trace?.session_id,
+    null
+  );
+  const traceId = stringOrDefault(input.ccrt_trace_id ?? input.trace_id ?? input.trace?.trace_id, null);
+  const ccrtTarget = stringOrDefault(input.ccrt_target ?? input.trace?.target, null);
+  const promptHash = sha256Hex(prompt);
+  const summary = {
+    provider,
+    correlation_id: correlation.correlation_id ?? null,
+    run_id: context?.run_id ?? null,
+    stage_id: context?.stage_id ?? null,
+    adapter_id: correlation.adapter_id ?? 'codeagentcli',
+    operation: correlation.operation ?? 'execute',
+    capability: correlation.capability ?? 'codeagentcli.execute',
+    subject: correlation.subject ?? null,
+    prompt_hash: promptHash,
+    session_id: sessionId,
+    trace_id: traceId,
+    target: ccrtTarget
+  };
+  const metadata = Object.fromEntries(
+    Object.entries(summary).filter(([, value]) => value !== null && value !== undefined && value !== '')
+  );
+  return {
+    summary: metadata,
+    env: {
+      HARNESS_TRACE_PROVIDER: provider,
+      HARNESS_TRACE_CORRELATION_ID: correlation.correlation_id ?? '',
+      HARNESS_TRACE_RUN_ID: context?.run_id ?? '',
+      HARNESS_TRACE_STAGE_ID: context?.stage_id ?? '',
+      HARNESS_TRACE_ADAPTER_ID: correlation.adapter_id ?? 'codeagentcli',
+      HARNESS_TRACE_OPERATION: correlation.operation ?? 'execute',
+      HARNESS_TRACE_CAPABILITY: correlation.capability ?? 'codeagentcli.execute',
+      HARNESS_TRACE_SUBJECT: correlation.subject ?? '',
+      HARNESS_TRACE_PROMPT_HASH: promptHash,
+      CCRT_CORRELATION_ID: correlation.correlation_id ?? '',
+      ...(sessionId ? { CCRT_SESSION_ID: sessionId } : {}),
+      ...(traceId ? { CCRT_TRACE_ID: traceId } : {}),
+      ...(ccrtTarget ? { CCRT_TARGET: ccrtTarget } : {}),
+      HARNESS_TRACE_METADATA_JSON: JSON.stringify(metadata)
+    }
+  };
 }
 
 function mergeEnv(env, defaults = {}) {

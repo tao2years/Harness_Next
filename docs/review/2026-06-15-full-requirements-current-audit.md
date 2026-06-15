@@ -21,7 +21,7 @@ docs/trace/2026-06-15-cloud-policy-source-finding-linkage.md
 剩余缺口：
 
 - package policy snapshot 来源已补充 registry event hash 与 audit anchor 引用。
-- `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联仍需深化。
+- `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联已落地，见 `docs/trace/2026-06-15-codeagentcli-ccrt-query-correlation.md`。
 - 长任务超时、真实模型调用失败和恢复链路仍需专项验证。
 
 ## 最新审计增量：CodeAgentCLI Execute Dogfood Smoke
@@ -44,7 +44,7 @@ docs/trace/2026-06-15-codeagentcli-execute-dogfood-smoke.md
 
 剩余缺口：
 
-- `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联仍需深化。
+- `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联已落地，见 `docs/trace/2026-06-15-codeagentcli-ccrt-query-correlation.md`。
 - 长任务超时、真实模型调用失败和恢复链路仍需专项验证。
 - Workbench Adapter invoke 表单仍可进一步按 manifest 自动生成 `codeagentcli.execute` 输入字段。
 

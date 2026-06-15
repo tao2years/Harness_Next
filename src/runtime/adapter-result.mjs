@@ -61,6 +61,9 @@ function normalizeKnownAdapterResult(base, output) {
       refs: [
         ...(output.conclusion ? [{ kind: 'host_conclusion', value: String(output.conclusion) }] : []),
         ...(output.prompt_hash ? [{ kind: 'prompt_hash', value: String(output.prompt_hash) }] : []),
+        ...(output.trace_correlation?.correlation_id ? [{ kind: 'trace_correlation_id', value: String(output.trace_correlation.correlation_id) }] : []),
+        ...(output.trace_correlation?.session_id ? [{ kind: 'ccrt_session_id', value: String(output.trace_correlation.session_id) }] : []),
+        ...(output.trace_correlation?.trace_id ? [{ kind: 'ccrt_trace_id', value: String(output.trace_correlation.trace_id) }] : []),
         ...(output.command ? [{ kind: 'runtime_command', value: String(output.command) }] : []),
         ...(output.output_format ? [{ kind: 'output_format', value: String(output.output_format) }] : []),
         ...(output.plugin_dir ? [{ kind: 'plugin_dir_hash', value: sha256Hex(String(output.plugin_dir)) }] : [])

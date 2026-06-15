@@ -4353,20 +4353,6 @@ export async function recordAdapterInvocation({
     };
   }
 
-  let finalStatus = status;
-  let finalOutput = output;
-  let finalError = error;
-  if (executeAdapter) {
-    const executed = await executeAdapterOperation({
-      root,
-      adapterId,
-      operation,
-      input
-    });
-    finalStatus = executed.status;
-    finalOutput = executed.output;
-    finalError = executed.error;
-  }
   const correlation = createAdapterCorrelation({
     runId: resolvedRunId,
     stageId: currentStage,
@@ -4375,6 +4361,25 @@ export async function recordAdapterInvocation({
     capability,
     subject
   });
+  let finalStatus = status;
+  let finalOutput = output;
+  let finalError = error;
+  if (executeAdapter) {
+    const executed = await executeAdapterOperation({
+      root,
+      adapterId,
+      operation,
+      input,
+      context: {
+        run_id: resolvedRunId,
+        stage_id: currentStage,
+        correlation
+      }
+    });
+    finalStatus = executed.status;
+    finalOutput = executed.output;
+    finalError = executed.error;
+  }
 
   const invocation = createAdapterInvocationRecord({
     runId: resolvedRunId,

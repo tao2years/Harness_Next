@@ -1474,7 +1474,16 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
     wrapperPath,
     [
       'const args = process.argv.slice(2);',
-      'console.log(JSON.stringify({ adapter: "codeagentcli", args, hookBridgeDisabled: process.env.HARNESS_HOOK_BRIDGE_DISABLED ?? null }));'
+      'console.log(JSON.stringify({',
+      '  adapter: "codeagentcli",',
+      '  args,',
+      '  hookBridgeDisabled: process.env.HARNESS_HOOK_BRIDGE_DISABLED ?? null,',
+      '  ccrtCorrelationId: process.env.CCRT_CORRELATION_ID ?? null,',
+      '  harnessTraceCorrelationId: process.env.HARNESS_TRACE_CORRELATION_ID ?? null,',
+      '  harnessTraceProvider: process.env.HARNESS_TRACE_PROVIDER ?? null,',
+      '  ccrtSessionId: process.env.CCRT_SESSION_ID ?? null,',
+      '  harnessTraceMetadata: JSON.parse(process.env.HARNESS_TRACE_METADATA_JSON ?? "{}")',
+      '}));'
     ].join('\n'),
     'utf8'
   );
@@ -1563,6 +1572,8 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
       plugin_dir: root,
       prompt: '/harness-next:harness run start --root . --request "adapter smoke"',
       output_format: 'json',
+      trace_provider: 'ccrt',
+      ccrt_session_id: 'session-codeagentcli-adapter',
       timeout_ms: 10000
     })
   ]);
@@ -1575,12 +1586,71 @@ test('adapter invoke CLI can execute a codeagentcli runtime host adapter', async
   assert.equal(result.record.payload.normalized_result.summary, 'codeagentcli success');
   assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'prompt_hash'), true);
   assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'plugin_dir_hash'), true);
+  assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'trace_correlation_id'), true);
+  assert.equal(result.record.payload.normalized_result.refs.some((ref) => ref.kind === 'ccrt_session_id' && ref.value === 'session-codeagentcli-adapter'), true);
   assert.equal(result.record.payload.normalized_result.metrics.exit_code, 0);
+  assert.equal(result.invocation.output.trace_correlation.correlation_id, result.record.payload.correlation.correlation_id);
+  assert.equal(result.invocation.output.trace_correlation.session_id, 'session-codeagentcli-adapter');
   assert.equal(hostArgs.includes('--plugin-dir'), true);
   assert.equal(hostArgs.includes('-p'), true);
   assert.equal(hostArgs.includes('--output-format'), true);
   assert.equal(hostArgs.includes('/harness-next:harness run start --root . --request "adapter smoke"'), true);
   assert.equal(hostOutput.hookBridgeDisabled, '1');
+  assert.equal(hostOutput.ccrtCorrelationId, result.record.payload.correlation.correlation_id);
+  assert.equal(hostOutput.harnessTraceCorrelationId, result.record.payload.correlation.correlation_id);
+  assert.equal(hostOutput.harnessTraceProvider, 'ccrt');
+  assert.equal(hostOutput.ccrtSessionId, 'session-codeagentcli-adapter');
+  assert.equal(hostOutput.harnessTraceMetadata.correlation_id, result.record.payload.correlation.correlation_id);
+  const tracePath = join(root, 'codeagentcli-ccrt-trace.jsonl');
+  await writeFile(
+    tracePath,
+    `${JSON.stringify({
+      id: 'codeagentcli-query-1',
+      session_id: hostOutput.ccrtSessionId,
+      agent: 'codeagentcli',
+      protocol: 'anthropic',
+      timestamp: 1781315080000,
+      request_method: 'POST',
+      request_path: '/v1/messages',
+      request_body: JSON.stringify({
+        model: 'claude-sonnet-4',
+        tools: [{ name: 'Bash' }],
+        correlation_id: hostOutput.ccrtCorrelationId,
+        prompt_hash: result.invocation.output.prompt_hash
+      }),
+      response_status: 200,
+      response_body: JSON.stringify({ model: 'claude-sonnet-4', usage: { input_tokens: 11, output_tokens: 5 } }),
+      duration_ms: 120,
+      model: 'claude-sonnet-4',
+      tokens_input: 11,
+      tokens_output: 5,
+      correlation_id: hostOutput.ccrtCorrelationId,
+      adapter_id: 'codeagentcli',
+      operation: 'execute',
+      capability: 'codeagentcli.execute',
+      subject: 'codeagentcli execute'
+    })}\n`,
+    'utf8'
+  );
+  const imported = await runCli([
+    'trace',
+    'import',
+    '--root',
+    root,
+    '--run-id',
+    'latest',
+    '--provider',
+    'ccrt',
+    '--path',
+    tracePath,
+    '--label',
+    'CodeAgentCLI ccrt query correlation'
+  ]);
+  const traceBundle = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-fixed', 'traces', `${imported.trace_id}.json`), 'utf8'));
+  assert.equal(traceBundle.records[0].source_id, 'codeagentcli-query-1');
+  assert.equal(traceBundle.records[0].session_id, 'session-codeagentcli-adapter');
+  assert.equal(traceBundle.records[0].correlation.correlation_id, result.record.payload.correlation.correlation_id);
+  assert.equal(traceBundle.records[0].correlation.adapter_id, 'codeagentcli');
   assert.equal(report.status, 'pass');
 });
 

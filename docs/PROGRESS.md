@@ -1,5 +1,42 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：CodeAgentCLI 与 CCRT Query 级关联
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 `codeagentcli.execute` 与 ccrt trace provider 的关联从“导入 trace 后按手工 correlation 匹配”推进为“Runtime 在启动子进程前生成 correlation，并注入到 codeagentcli / ccrt 环境”。后续通过 ccrt 透传的模型 query 可以带上同一个 `correlation_id`，再由 `trace import` 或 `trace pull` 回流到 Harness，与 `adapter_result` Evidence、Trace Detail 和 Trace Graph 形成 query 级闭环。
+
+已完成：
+
+- `recordAdapterInvocation()` 在真实 adapter 执行前创建 correlation。
+- `executeAdapterOperation()` 支持接收运行上下文。
+- `codeagentcli.execute` 子进程注入 `HARNESS_TRACE_*`、`CCRT_CORRELATION_ID`、可选 `CCRT_SESSION_ID`、`CCRT_TRACE_ID` 和 `CCRT_TARGET`。
+- `codeagentcli.execute` 输出新增 `trace_correlation` 摘要，只保存 prompt hash 和结构化元数据，不保存 raw prompt。
+- `codeagentcli_execute` normalized refs 新增 `trace_correlation_id`、`ccrt_session_id` 和 `ccrt_trace_id`。
+- 测试覆盖 fake codeagentcli 子进程读取环境变量、ccrt JSONL 导入、trace record 与 adapter Evidence 使用同一 correlation。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-codeagentcli-ccrt-query-correlation.md
+```
+
+已通过验证：
+
+```text
+node --check src\runtime\kernel.mjs
+node --check src\runtime\adapter-executor.mjs
+node --check src\runtime\adapter-result.mjs
+node --test test\kernel.test.mjs --test-name-pattern "codeagentcli runtime host adapter"
+node --test test\trace-import.test.mjs test\workbench.test.mjs --test-name-pattern "trace import|adapter evidence with trace records"
+node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|codeagentcli"
+```
+
+下一步优先级：
+
+1. 验证 `codeagentcli.execute` 长任务超时、真实模型失败和恢复链路。
+
 ## 最新增量：Package Policy Snapshot 来源追踪
 
 更新时间：2026-06-15
@@ -34,7 +71,7 @@ node --test test\workbench.test.mjs --test-name-pattern "snapshot summarizes|def
 
 下一步优先级：
 
-1. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+1. `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联已在后续增量落地。
 2. 验证 `codeagentcli.execute` 长任务超时、真实模型失败和恢复链路。
 
 ## 最新增量：Cloud Config 默认策略集来源审计联动
@@ -67,7 +104,7 @@ node --test test\workbench.test.mjs --test-name-pattern "default policy set"
 ```
 
 下一步优先级：
-1. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+1. `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联已在后续增量落地。
 2. 验证 `codeagentcli.execute` 长任务超时、真实模型失败和恢复链路。
 
 ## 最新增量：CodeAgentCLI Execute Dogfood Smoke
@@ -103,7 +140,7 @@ node --test test\codeagentcli.test.mjs --test-name-pattern "dogfood|package scri
 
 下一步优先级：
 1. package policy snapshot 来源补充 registry event hash 与 audit anchor 引用已在后续增量落地。
-2. 将 `codeagentcli.execute` 与 ccrt trace provider 做真实 query 级关联。
+2. `codeagentcli.execute` 与 ccrt trace provider 的真实 query 级关联已在后续增量落地。
 3. 验证 `codeagentcli.execute` 长任务超时、真实模型失败和恢复链路。
 
 ## 最新增量：MOCO CodeAgentCLI Execute 外部项目验证
