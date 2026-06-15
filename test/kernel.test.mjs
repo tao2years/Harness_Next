@@ -604,6 +604,46 @@ test('startRun writes events, checkpoint and readable status projection', async 
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-fixed', 'artifacts')), true);
 });
 
+test('startRun captures RunRequest inputs execution and trace as run facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-run-request-'));
+  await initWorkspace({ root });
+
+  const run = await startRun({
+    root,
+    runId: 'run-request-facts',
+    request: 'run request fact validation',
+    runRequest: {
+      request: 'run request fact validation',
+      spec_ref: { package_id: 'refactor-standard', version: '1.0.0' },
+      instance_ref: 'project-main',
+      inputs: {
+        request: 'run request fact validation',
+        'ci.run_check': { check: 'unit' }
+      },
+      execution: {
+        mode: 'supervised',
+        auto_advance: true,
+        require_approval_on_risky_action: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  const facts = JSON.parse(await readFile(join(run.runDir, 'run.request.json'), 'utf8'));
+  const runRecord = JSON.parse(await readFile(join(run.runDir, 'run.json'), 'utf8'));
+  const events = await readEvents(join(run.runDir, 'events.jsonl'));
+  const captured = events.find((event) => event.type === 'run.request.captured');
+
+  assert.match(facts.run_request_hash, /^[a-f0-9]{64}$/);
+  assert.equal(runRecord.run_request_hash, facts.run_request_hash);
+  assert.deepEqual(facts.inputs['ci.run_check'], { check: 'unit' });
+  assert.equal(facts.execution.mode, 'supervised');
+  assert.equal(facts.trace.provider, 'ccrt');
+  assert.equal(captured.result.run_request_hash, facts.run_request_hash);
+  assert.deepEqual(captured.result.input_keys, ['ci.run_check', 'request']);
+  assert.equal(captured.result.execution_mode, 'supervised');
+  assert.equal(captured.result.trace_provider, 'ccrt');
+});
+
 test('statusRun resolves latest run pointer', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-latest-'));
   await initWorkspace({ root });

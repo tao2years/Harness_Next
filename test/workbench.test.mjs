@@ -2373,7 +2373,17 @@ test('workbench run start can use the saved cloud RunRequest draft', async () =>
             package_id: 'cloud-run-request-flow',
             version: '1.0.0'
           },
-          instance_ref: instance.instanceId
+          instance_ref: instance.instanceId,
+          inputs: {
+            request: '使用云端 RunRequest 草稿启动',
+            'ci.run_check': { check: 'unit' }
+          },
+          execution: {
+            mode: 'supervised',
+            auto_advance: true,
+            require_approval_on_risky_action: true
+          },
+          trace: { provider: 'ccrt', required: false }
         }
       })
     });
@@ -2395,6 +2405,11 @@ test('workbench run start can use the saved cloud RunRequest draft', async () =>
     assert.equal(run.runId, 'run-cloud-request');
     assert.equal(snapshot.runs[0].run_id, 'run-cloud-request');
     assert.equal(snapshot.runs[0].request, '使用云端 RunRequest 草稿启动');
+    assert.match(snapshot.runs[0].run_request.run_request_hash, /^[a-f0-9]{64}$/);
+    assert.deepEqual(snapshot.runs[0].run_request.input_keys, ['ci.run_check', 'request']);
+    assert.equal(snapshot.runs[0].run_request.execution.mode, 'supervised');
+    assert.equal(snapshot.runs[0].run_request.execution.auto_advance, true);
+    assert.equal(snapshot.runs[0].run_request.trace.provider, 'ccrt');
   } finally {
     await close(server);
   }

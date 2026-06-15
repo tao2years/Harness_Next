@@ -1781,6 +1781,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
   const runs = [];
   for (const runId of runIds) {
     const run = await readJsonFile(join(harnessRoot, 'runs', runId, 'run.json'), null);
+    const runRequest = await readJsonFile(join(harnessRoot, 'runs', runId, 'run.request.json'), null);
     const state = await readJsonFile(join(harnessRoot, 'runs', runId, 'state.json'), null);
     const instance = await readJsonFile(join(harnessRoot, 'runs', runId, 'instance.lock.json'), null);
     const packageLock = await readJsonFile(join(harnessRoot, 'runs', runId, 'package.lock.json'), null);
@@ -1795,6 +1796,7 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
       evidence_count: evidenceByRun.get(runId)?.length ?? 0,
       trace_count: tracesByRun.get(runId)?.length ?? 0,
       package_hash: run?.package_hash ?? packageLock?.package_hash ?? null,
+      run_request: summarizeRunRequestFacts(runRequest),
       package_ref: instance?.package_ref ?? null,
       instance_hash: run?.instance_hash ?? instance?.instance_hash ?? null,
       registry_ref: instance?.registry_ref ?? null,
@@ -1808,6 +1810,21 @@ async function readRuns(harnessRoot, evidence = [], traces = []) {
     });
   }
   return runs.sort((a, b) => a.run_id.localeCompare(b.run_id));
+}
+
+function summarizeRunRequestFacts(runRequest) {
+  if (!runRequest) {
+    return null;
+  }
+  return {
+    run_request_hash: runRequest.run_request_hash ?? null,
+    source: runRequest.source ?? null,
+    spec_ref: runRequest.spec_ref ?? null,
+    instance_ref: runRequest.instance_ref ?? null,
+    input_keys: Object.keys(runRequest.inputs ?? {}).sort(),
+    execution: runRequest.execution ?? null,
+    trace: runRequest.trace ?? null
+  };
 }
 
 async function readRunHookGateway(runDir) {

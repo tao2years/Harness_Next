@@ -2746,7 +2746,8 @@ export async function startRun({
   runId = `run-${new Date().toISOString().replace(/[:.]/g, '-')}`,
   request = 'Harness run',
   packageLockPath = null,
-  instanceLockPath = null
+  instanceLockPath = null,
+  runRequest = null
 }) {
   runId = safeIdSegment(runId, 'run id');
   await initWorkspace({ root });
@@ -2770,6 +2771,7 @@ export async function startRun({
 
   const packageLock = await readJsonFile(packageLockPath);
   const instanceLock = await readJsonFile(instanceLockPath);
+  const runRequestFacts = normalizeRunRequestFacts({ runRequest, request, packageLock, instanceLock });
   const entryStage = packageLock.runtime_plan?.entry_stage ?? 'implementation';
   const runDir = join(harnessPath(root), 'runs', runId);
   await ensureDir(runDir);
@@ -2783,13 +2785,22 @@ export async function startRun({
   await ensureDir(join(runDir, 'context'));
   await copyFile(packageLockPath, join(runDir, 'package.lock.json'));
   await copyFile(instanceLockPath, join(runDir, 'instance.lock.json'));
-  await writeJsonFile(join(runDir, 'run.json'), {
+  const runRecord = {
     schema_version: 1,
     run_id: runId,
     request,
     package_hash: packageLock.package_hash,
     instance_hash: instanceLock.instance_hash
-  });
+  };
+  if (runRequestFacts) {
+    runRecord.run_request_hash = runRequestFacts.run_request_hash;
+    runRecord.execution = runRequestFacts.execution;
+    runRecord.trace = runRequestFacts.trace;
+  }
+  await writeJsonFile(join(runDir, 'run.json'), runRecord);
+  if (runRequestFacts) {
+    await writeJsonFile(join(runDir, 'run.request.json'), runRequestFacts);
+  }
   await writeTextFile(
     join(runDir, 'config.yaml'),
     [
@@ -2798,6 +2809,7 @@ export async function startRun({
       `request: ${JSON.stringify(request)}`,
       `package_hash: ${JSON.stringify(packageLock.package_hash)}`,
       `instance_hash: ${JSON.stringify(instanceLock.instance_hash)}`,
+      ...(runRequestFacts ? [`run_request_hash: ${JSON.stringify(runRequestFacts.run_request_hash)}`] : []),
       'authority: "events.jsonl"'
     ].join('\n') + '\n'
   );
@@ -2809,6 +2821,20 @@ export async function startRun({
     actor: { actor_id: 'runtime', actor_type: 'system' },
     result: { status: 'running' }
   });
+  if (runRequestFacts) {
+    await appendEvent(eventsPath, {
+      run_id: runId,
+      type: 'run.request.captured',
+      actor: { actor_id: 'runtime', actor_type: 'system' },
+      result: {
+        status: 'captured',
+        run_request_hash: runRequestFacts.run_request_hash,
+        input_keys: Object.keys(runRequestFacts.inputs ?? {}).sort(),
+        execution_mode: runRequestFacts.execution?.mode ?? null,
+        trace_provider: runRequestFacts.trace?.provider ?? null
+      }
+    });
+  }
   await materializeContextPlan({
     root,
     runDir,
@@ -2855,6 +2881,33 @@ export async function startRun({
   });
 
   return { runId, runDir, packageLockPath, instanceLockPath };
+}
+
+function normalizeRunRequestFacts({ runRequest, request, packageLock, instanceLock }) {
+  if (!runRequest || typeof runRequest !== 'object' || Array.isArray(runRequest)) {
+    return null;
+  }
+  const normalized = {
+    schema_version: 1,
+    source: runRequest.source ?? 'run_request',
+    request: String(runRequest.request ?? request ?? ''),
+    spec_ref: runRequest.spec_ref ?? {
+      package_id: packageLock.package_id,
+      version: packageLock.version
+    },
+    instance_ref: String(runRequest.instance_ref ?? instanceLock.instance_id ?? ''),
+    inputs: isPlainObject(runRequest.inputs) ? structuredClone(runRequest.inputs) : {},
+    execution: isPlainObject(runRequest.execution)
+      ? structuredClone(runRequest.execution)
+      : { mode: 'manual', auto_advance: false },
+    trace: isPlainObject(runRequest.trace)
+      ? structuredClone(runRequest.trace)
+      : packageLock.trace_plan ?? { provider: 'manual', required: false }
+  };
+  return {
+    ...normalized,
+    run_request_hash: sha256Hex(normalized)
+  };
 }
 
 async function materializeContextPlan({ root, runDir, runId, eventsPath, stageId, contextPlan }) {

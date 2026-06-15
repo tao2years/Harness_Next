@@ -4,7 +4,7 @@
 
 ## 最新审计增量：云端 RunRequest 草稿启动 Run
 
-配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路：
+配置中心保存的 `RunRequest` 草稿已经可以进入 Run 启动链路，并写入 Runtime run facts：
 
 ```text
 docs/trace/2026-06-15-cloud-run-request-to-run.md
@@ -15,12 +15,17 @@ docs/trace/2026-06-15-cloud-run-request-to-run.md
 - `POST /api/runs/start` 支持 `run_request_source: "cloud_config"`。
 - Run start 读取 `RunRequest.request`。
 - Run start 读取 `RunRequest.instance_ref` 作为 Instance ID。
+- Runtime 写入 `.harness/runs/{run_id}/run.request.json`。
+- Runtime 追加 `run.request.captured` 事件。
+- `RunRequest.spec_ref`、`inputs`、`execution`、`trace` 进入运行事实。
+- Workbench snapshot 展示 `run_request` 摘要。
 - Workbench “启动 Run”表单可使用 RunRequest 草稿启动。
 - 测试覆盖 cloud `RunRequest` 到 Runtime Run。
 
-因此，云端配置缺口已从“InstanceConfig 可生成 InstanceLock 但 RunRequest 仍未启动运行”缩小为：
+因此，云端配置缺口已从“RunRequest 已启动但输入、执行策略和 trace 未进入事实链”缩小为：
 
-- 将 `RunRequest.inputs`、`execution`、`trace` 写入 Runtime run facts。
+- 将 `RunRequest.execution.auto_advance` 接入 Stage Executor 调度策略。
+- 将 `RunRequest.inputs` 接入 Stage input resolver / capability invocation。
 - 将 ProjectProfile 默认 runtime / trace / policy 接入配置中心默认值推导。
 - 将 schema validation finding 纳入发布前治理审查。
 

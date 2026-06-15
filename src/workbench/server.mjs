@@ -384,7 +384,8 @@ export function createWorkbenchServer({ root }) {
           root,
           runId: body.run_id || undefined,
           request: runRequest?.request ?? body.request ?? 'Workbench run',
-          instanceLockPath: join(root, '.harness', 'instances', instanceId, 'instance.lock.json')
+          instanceLockPath: join(root, '.harness', 'instances', instanceId, 'instance.lock.json'),
+          runRequest
         });
         sendJson(response, 201, run);
         return;
