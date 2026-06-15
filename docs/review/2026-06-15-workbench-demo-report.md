@@ -1,6 +1,6 @@
 # Harness_Next Workbench 演示报告
 
-生成时间：2026-06-15T14:30:19.860Z
+生成时间：2026-06-15T14:36:06.296Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -25,7 +25,7 @@
 | Run | 状态 | Stage | Evidence | Trace | Cloud Sync | Validation |
 | --- | --- | --- | ---: | ---: | --- | --- |
 | adversarial-20260613 | complete | none | 0 | 0 | none | none |
-| dev-20260613 | validated | implementation | 1 | 1 | none | pass |
+| dev-20260613 | validated | implementation | 1 | 1 | synced | pass |
 | research-20260613 | unknown | none | 0 | 0 | none | none |
 
 ## 云端配置 Pull
@@ -43,11 +43,11 @@
 
 | 字段 | 值 |
 | --- | --- |
-| Release 次数 | 1 |
-| 最近 Release | ccfg-2026-06-15T14-28-51-995Z |
+| Release 次数 | 3 |
+| 最近 Release | ccfg-2026-06-15T14-35-02-741Z |
 | Channel | latest |
 | Configs | 4 |
-| Hash | 3609fb22664257f130c4cf47f80516e527f9bb87b44bc79313e7315e04447e9c |
+| Hash | 488d274c09c2b860899afdc685d50647e5837ecabade5a5eb77053ca5e914b99 |
 
 ## Workbench 已具备操作入口
 

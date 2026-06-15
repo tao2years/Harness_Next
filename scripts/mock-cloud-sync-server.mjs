@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ensureDir, readJsonFile, writeJsonFile } from '../src/core/fs.mjs';
 
 function parseArgs(argv) {
@@ -173,7 +174,7 @@ function usage() {
   ].join('\n');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   startMockCloudSyncServer(parseArgs(process.argv.slice(2)))
     .then((result) => {
       if (result.help) {

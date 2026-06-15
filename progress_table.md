@@ -14,7 +14,7 @@
 
 | 维度 | 当前状态 | 说明 |
 | --- | --- | --- |
-| 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，codeagentcli.execute 已做过真实 MOCO dogfood；云端对接、完整成品验收包、Workbench 操作闭环仍未完整。 |
+| 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，codeagentcli.execute 已做过真实 MOCO dogfood；本地 mock 云端同步已进入统一验收并通过；真实云端服务端、完整成品验收包、Workbench 操作闭环仍未完整。 |
 | 可运行性 | 部分完成 | 本地 plugin、CLI、Runtime、Workbench、测试链路可运行；还不是完整生产级系统。 |
 | 代码验证 | 持续通过 | 本轮全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过；MOCO dogfood 复跑通过。 |
 | 文档语言 | 已纠正为中文 | 进度、审计、trace、记忆文档已按中文维护。 |
@@ -58,8 +58,8 @@
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |
 | MOCO / 外部项目 dogfood | 部分完成 | 84% | `docs/trace/2026-06-15-moco-codeagentcli-execute-dogfood.md`；`docs/review/2026-06-15-moco-dogfood-acceptance-report.md`；真实复跑 `run-codeagentcli-acceptance-pack-20260615` 通过；验收报告、recovery demo、ccrt REST trace pull、cloud sync JSON、Workbench Run action strip 已生成 | 成品级全链路验收仍缺严格 correlation 对齐和 Workbench 真实演示报告 | 3-6 小时 |
 | ccrt / LLM Router 联调 | 部分完成 | 65% | trace pull / REST import 有测试；`codeagentcli.execute` 已注入 CCRT correlation；已从真实 ccrt REST provider 拉取 session trace 到 MOCO run | 用 `CCRT_TARGET=codeagentcli` 新发起长任务并按同一 correlation 精确归档 | 4-8 小时 |
-| 云端对接 | 未完成 | 82% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 config/sync receiver、mock bearer token 鉴权、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护、`npm run cloud-config:release` 本地 release 发布已成形；Workbench 可触发 Cloud Config Pull / Release / Run Cloud Sync 并展示回执状态 | 真实云端 API 服务端、组织级鉴权、云端 release 生命周期、审计回传闭环仍未完成 | 4-8 小时 |
-| 成品级验收包 | 部分完成 | 80% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；`npm run acceptance:plan` 可生成中文验收计划；`npm run acceptance:report` 可汇总现有验收产物并覆盖 Cloud Config Release；`npm run workbench:report` 可汇总 Workbench 演示面并覆盖 Pull / Release / Sync；`npm run acceptance:run -- --execute` 已执行并通过 7 个步骤；MOCO 已生成成品验收摘要 | 仍缺真实 Workbench 操作录制、严格 trace correlation 对齐、多场景 dogfood 汇总 | 2-4 小时 |
+| 云端对接 | 未完成 | 86% | 本地 Cloud Config schema、Workbench 草稿、dogfood cloud sync JSON 首版契约、`npm run cloud-sync:run` 回传客户端、`npm run cloud-sync:mock` 本地 config/sync receiver、mock bearer token 鉴权、`npm run cloud-config:pull` 配置拉取客户端和 hash 冲突保护、`npm run cloud-config:release` 本地 release 发布已成形；Workbench 可触发 Cloud Config Pull / Release / Run Cloud Sync 并展示回执状态；统一验收已启动本地 mock cloud 并真实 POST 回传 run 摘要，产出本地回执和 mock 接收记录 | 真实云端 API 服务端、组织级鉴权、云端 release 生命周期、审计回传闭环仍未完成 | 4-8 小时 |
+| 成品级验收包 | 部分完成 | 84% | `scripts/dogfood-codeagentcli-execute.mjs` 已支持 Markdown 报告、cloud sync JSON、recovery demo；`npm run acceptance:plan` 可生成中文验收计划；`npm run acceptance:report` 可汇总现有验收产物并覆盖 Cloud Config Release / Cloud Sync / Mock Cloud；`npm run workbench:report` 可汇总 Workbench 演示面并覆盖 Pull / Release / Sync；`npm run acceptance:run -- --execute` 已执行并通过 8 个步骤，其中 Cloud Sync 已真实 POST 到本地 mock cloud；MOCO 已生成成品验收摘要 | 仍缺真实 Workbench 操作录制、严格 trace correlation 对齐、多场景 dogfood 汇总 | 2-4 小时 |
 
 ## 已推送 checkpoint
 

@@ -4,9 +4,9 @@
 
 ## 目标
 
-项目需要最终按大阶段统一验收，而不是每个小改动后碎片化跑测试 / dogfood。
+项目按大阶段统一验收，而不是每个小改动后碎片化跑测试 / dogfood。
 
-本轮新增统一验收 runner，默认 dry-run，只生成执行计划；只有显式传入 `--execute` 才会真正运行命令。
+`npm run acceptance:run` 默认只生成 dry-run 计划；显式传入 `--execute` 才执行完整验收序列。
 
 ## 实现范围
 
@@ -20,30 +20,27 @@ progress_table.md
 docs/review/2026-06-15-harness-next-requirement-implementation-matrix.md
 ```
 
-新增命令：
+命令：
 
 ```powershell
 npm run acceptance:run -- --root D:\harness_repos\Harness_Next
-```
-
-实际执行：
-
-```powershell
 npm run acceptance:run -- --root D:\harness_repos\Harness_Next --execute
 ```
 
-## 计划步骤
+## Execute 步骤
 
+- 启动本地 mock cloud receiver。
 - `codeagentcli plugin validate`
 - `npm test`
 - `npm run acceptance:plan`
 - `npm run cloud-config:release`
-- `npm run cloud-sync:run -- --dry-run`
+- `npm run cloud-sync:run` 真实 POST 到本地 mock cloud receiver。
 - `npm run workbench:report`
 - `npm run acceptance:report`
+- 关闭本地 mock cloud receiver。
 
 ## 当前边界
 
-- 默认 dry-run，不执行命令。
-- 真实 MOCO dogfood 和 ccrt 长任务未纳入默认执行，避免无界耗时；仍需大阶段单独跑。
-- 本轮没有执行验收，只生成 dry-run 计划。
+- 默认 dry-run 仍不执行命令。
+- execute 模式已经覆盖本地 mock 云端接收，不再使用 Cloud Sync dry-run。
+- 真实 MOCO dogfood 和 ccrt 长任务仍不纳入默认验收序列，避免单次验收无界耗时；它们需要作为大阶段独立验收运行并写入报告。

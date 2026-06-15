@@ -1,6 +1,6 @@
 # Harness_Next 成品级验收报告
 
-生成时间：2026-06-15T14:30:19.816Z
+生成时间：2026-06-15T14:36:47.232Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -14,11 +14,11 @@
 | Run 状态 | validated |
 | Validation | pass |
 | Validation failures | 0 |
-| Cloud Sync 回执 | 0 |
+| Cloud Sync 回执 | 1 |
 | Cloud Config Pull 回执 | 0 |
-| Cloud Config Release | 1 |
-| 最新 Release | ccfg-2026-06-15T14-28-51-995Z |
-| Mock Cloud 接收记录 | 0 |
+| Cloud Config Release | 3 |
+| 最新 Release | ccfg-2026-06-15T14-35-02-741Z |
+| Mock Cloud 接收记录 | 1 |
 | Dogfood 报告 | 0 |
 
 ## Dogfood 报告
@@ -27,7 +27,7 @@
 
 ## 进度摘要
 
-| 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，codeagentcli.execute 已做过真实 MOCO dogfood；云端对接、完整成品验收包、Workbench 操作闭环仍未完整。 |
+| 完整目标 | 未完成 | 目标是完整 Agentic Runtime 控制平面，不是普通 MVP；当前核心 Runtime 主链已成形，codeagentcli.execute 已做过真实 MOCO dogfood；本地 mock 云端同步已进入统一验收并通过；真实云端服务端、完整成品验收包、Workbench 操作闭环仍未完整。 |
 | 可运行性 | 部分完成 | 本地 plugin、CLI、Runtime、Workbench、测试链路可运行；还不是完整生产级系统。 |
 | 代码验证 | 持续通过 | 本轮全量 `npm test` 为 234 个测试通过；`codeagentcli plugin validate .` 通过；MOCO dogfood 复跑通过。 |
 | 文档语言 | 已纠正为中文 | 进度、审计、trace、记忆文档已按中文维护。 |

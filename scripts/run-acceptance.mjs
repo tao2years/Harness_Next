@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureParentDir } from '../src/core/fs.mjs';
+import { startMockCloudSyncServer } from './mock-cloud-sync-server.mjs';
 
 function parseArgs(argv) {
   const args = {
@@ -37,15 +38,36 @@ export async function runAcceptance(options = {}) {
   const output = resolve(options.output ?? join(root, 'docs', 'review', '2026-06-15-harness-next-acceptance-run.md'));
   const steps = acceptanceSteps({ root, projectId: options.projectId ?? 'demo', runId: options.runId ?? 'latest', mockPort: options.mockPort ?? 8787 });
   const results = [];
-  for (const step of steps) {
-    if (!options.execute) {
-      results.push({ ...step, status: 'planned' });
-      continue;
+  let mockCloud = null;
+  try {
+    for (const step of steps) {
+      if (!options.execute) {
+        results.push({ ...step, status: 'planned' });
+        continue;
+      }
+      if (step.id === 'mock-cloud-server') {
+        const startedAt = new Date().toISOString();
+        mockCloud = await startMockCloudSyncServer({ root, port: options.mockPort ?? 8787 });
+        results.push({
+          ...step,
+          status: 'pass',
+          started_at: startedAt,
+          completed_at: new Date().toISOString(),
+          exit_code: 0,
+          stdout_tail: JSON.stringify({ endpoint: mockCloud.endpoint, store_root: mockCloud.store_root }, null, 2),
+          stderr_tail: ''
+        });
+      } else {
+        results.push(await runStep(step, root));
+      }
+      const latest = results.at(-1);
+      if (latest.status !== 'pass') {
+        break;
+      }
     }
-    results.push(await runStep(step, root));
-    const latest = results.at(-1);
-    if (latest.status !== 'pass') {
-      break;
+  } finally {
+    if (mockCloud?.server) {
+      await new Promise((resolveClose) => mockCloud.server.close(resolveClose));
     }
   }
   await ensureParentDir(output);
@@ -60,6 +82,12 @@ export async function runAcceptance(options = {}) {
 function acceptanceSteps({ root, projectId, runId, mockPort }) {
   const endpoint = `http://127.0.0.1:${mockPort}/projects/{project_id}/harness/runs/{run_id}/sync`;
   return [
+    {
+      id: 'mock-cloud-server',
+      title: 'start local mock cloud receiver',
+      command: 'internal',
+      args: [`listen:${mockPort}`]
+    },
     {
       id: 'plugin-validate',
       title: 'codeagentcli plugin validate',
@@ -85,10 +113,10 @@ function acceptanceSteps({ root, projectId, runId, mockPort }) {
       args: ['run', 'cloud-config:release', '--', '--root', root]
     },
     {
-      id: 'cloud-sync-dry-run',
-      title: 'cloud sync dry run',
+      id: 'cloud-sync-mock',
+      title: 'cloud sync to local mock receiver',
       command: 'npm',
-      args: ['run', 'cloud-sync:run', '--', '--root', root, '--run-id', runId, '--project-id', projectId, '--endpoint', endpoint, '--dry-run']
+      args: ['run', 'cloud-sync:run', '--', '--root', root, '--run-id', runId, '--project-id', projectId, '--endpoint', endpoint]
     },
     {
       id: 'workbench-report',
