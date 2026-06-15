@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Task 并发 Lease 冲突控制
+
+更新时间：2026-06-15
+
+Task Worker 已经用 task lease 保护同一 task 的并发执行。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-task-concurrency-lease-guard.md
+```
+
+当前事实：
+- `runTaskWorker()` 执行 pending job 前会检查同 `stage_id + task_id` active lease。
+- 未过期 active lease 会阻止第二个 worker 执行，job 标记为 `blocked`。
+- 冲突阻断写入 `task.worker.blocked`。
+- 过期 active lease 会被标记为 `expired`，写入 `task.lease_expired`。
+- 已完成 task 被重复 queue 时，job 标记为 `skipped`，写入 `task.worker.skipped`。
+- 完成态判断复用同 stage 最新 execution record。
+
+当前仍待深化：
+- Governance Audit 需要覆盖 task lease conflict、expired lease 和重复完成 skip。
+- Workbench UI 需要展示 task lease conflict、expired lease、skip 和 worker ownership。
+- Scheduler tick 可进一步支持同一 tick 内循环消费自动续队 task。
+
 ## 最新记忆：Task Scheduler Daemon 云端配置来源
 
 更新时间：2026-06-15
@@ -23,9 +47,9 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 - Workbench snapshot 暴露 `task_scheduler.latest`、`task_scheduler.daemon`、`task_scheduler.daemon_lock` 和 `task_scheduler.event_log`。
 
 当前仍待深化：
-- Task queue 并发 DAG 执行需要跨 worker lease 冲突控制。
 - Workbench UI 需要渲染 task scheduler daemon 与 DAG 推进明细。
 - Governance Audit 需要覆盖 task scheduler stale failure / daemon failure。
+- Scheduler tick 可进一步支持同一 tick 内循环消费自动续队 task。
 
 ## 最新记忆：Auto Driver Daemon 云端配置来源
 

@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task 并发 Lease 冲突控制
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Worker 从“记录 lease”推进为“用 lease 保护并发执行”。同一 run / stage / task 现在不会被多个 worker 同时执行；过期 active lease 会被标记 expired 后允许继续；已经完成的 task 被重复入队时会跳过执行并记录事实。
+
+已完成：
+
+- `runTaskWorker()` 在启动 job 前检查同 `stage_id + task_id` 的 active lease。
+- 未过期 active lease 会阻止 worker 执行，job 标记为 `blocked`。
+- 冲突阻断写入 `task.worker.blocked` 事件，并记录 `conflicting_lease_id` 与 `conflicting_worker`。
+- 过期 active lease 会被标记为 `expired`，写入 `task.lease_expired`，随后允许当前 job 获取新 lease。
+- 已完成 task 被重复 queue 时，job 标记为 `skipped`，写入 `task.worker.skipped`。
+- 重复完成保护复用同 stage 最新 execution record 的 task 完成事实。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-concurrency-lease-guard.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --test test/kernel.test.mjs --test-name-pattern "task lease|runTaskWorker|Task scheduler"
+```
+
+下一步优先级：
+1. Governance Audit 覆盖 task scheduler stale failure / daemon failure / lease conflict。
+2. Workbench UI 展示 task queue、lease conflict、skip 与 expired lease。
+3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
+
 ## 最新增量：Task Scheduler Daemon 与云端配置
 
 更新时间：2026-06-15
@@ -35,9 +67,9 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench snapshot expo
 ```
 
 下一步优先级：
-1. Task queue 的并发 DAG lease 冲突控制。
-2. Workbench UI 显示 task scheduler daemon 与 DAG 推进明细。
-3. Task scheduler daemon 与 lifecycle recovery / governance audit 的联动。
+1. Workbench UI 显示 task scheduler daemon 与 DAG 推进明细。
+2. Task scheduler daemon 与 lifecycle recovery / governance audit 的联动。
+3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
 
 ## 最新增量：Task Scheduler Next-Action Auto Enqueue
 
@@ -101,8 +133,8 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskWorker|runTaskSched
 
 下一步优先级：
 1. Workbench 展示 task scoped execution、task queue、lease 和 DAG 进度。
-2. Task queue 的并发 DAG lease 冲突控制。
-3. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
+2. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
+3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
 
 ## 最新增量：Task Scheduler Worker / Lease / Stale Retry
 
@@ -134,9 +166,9 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 ```
 
 下一步优先级：
-1. Task queue 的并发 DAG lease 冲突控制。
-2. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
-3. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
+1. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
+2. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
+3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
 
 ## 最新增量：Task 后置验收 Evaluator
 

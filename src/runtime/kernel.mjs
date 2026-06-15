@@ -5594,6 +5594,71 @@ export async function runTaskWorker({
   const results = [];
   for (const job of jobs) {
     const startedAt = new Date().toISOString();
+    const completedTask = await completedTaskResultForJob({ runDir, job });
+    if (completedTask) {
+      const skippedJob = {
+        ...job,
+        status: 'skipped',
+        skipped_at: startedAt,
+        updated_at: startedAt,
+        reason: 'task_already_completed',
+        reused_from_execution_id: completedTask.reused_from_execution_id ?? null
+      };
+      await writeTaskQueueJob({ runDir, job: skippedJob });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'task.worker.skipped',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'skipped',
+          job_id: job.job_id,
+          reason: 'task_already_completed',
+          reused_from_execution_id: completedTask.reused_from_execution_id ?? null
+        }
+      });
+      results.push({ job: skippedJob, skipped: true });
+      await writeState(runDir);
+      continue;
+    }
+    const activeLease = await assertTaskLeaseAvailable({
+      runDir,
+      eventsPath,
+      runId: resolvedRunId,
+      actor,
+      stageId: job.stage_id,
+      taskId: job.task_id
+    });
+    if (activeLease) {
+      const blockedJob = {
+        ...job,
+        status: 'blocked',
+        blocked_at: startedAt,
+        updated_at: startedAt,
+        reason: 'task_active_lease_exists',
+        conflicting_lease_id: activeLease.lease_id,
+        conflicting_worker: activeLease.acquired_by ?? null
+      };
+      await writeTaskQueueJob({ runDir, job: blockedJob });
+      await appendEvent(eventsPath, {
+        run_id: resolvedRunId,
+        type: 'task.worker.blocked',
+        stage_id: job.stage_id,
+        task_id: job.task_id,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'blocked',
+          job_id: job.job_id,
+          reason: 'task_active_lease_exists',
+          conflicting_lease_id: activeLease.lease_id,
+          conflicting_worker: activeLease.acquired_by ?? null
+        }
+      });
+      results.push({ job: blockedJob, blocked: true });
+      await writeState(runDir);
+      continue;
+    }
     const runningJob = {
       ...job,
       status: 'running',
@@ -7009,6 +7074,12 @@ async function readLatestTaskLease(runDir) {
   return readJsonFile(join(runDir, 'executions', 'tasks', 'leases', 'latest.json'), null);
 }
 
+async function readTaskLeases(runDir) {
+  return (await readJsonFilesInDir(join(runDir, 'executions', 'tasks', 'leases')))
+    .filter((lease) => lease.lease_id)
+    .sort((a, b) => String(a.acquired_at ?? '').localeCompare(String(b.acquired_at ?? '')));
+}
+
 async function assertAutoDriverLeaseAvailable({ runDir, eventsPath, runId, actor }) {
   const latestLease = await readLatestAutoDriverLease(runDir);
   if (!latestLease || latestLease.status !== 'active') {
@@ -7040,6 +7111,45 @@ async function assertAutoDriverLeaseAvailable({ runDir, eventsPath, runId, actor
     return;
   }
   throw new Error(`Auto Driver active lease already exists: ${latestLease.lease_id}`);
+}
+
+async function assertTaskLeaseAvailable({ runDir, eventsPath, runId, actor, stageId, taskId }) {
+  const activeLeases = (await readTaskLeases(runDir)).filter((lease) =>
+    lease.status === 'active'
+    && lease.stage_id === stageId
+    && lease.task_id === taskId
+  );
+  for (const lease of activeLeases) {
+    const expiresAt = Date.parse(lease.expires_at ?? '');
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+      const expiredAt = new Date().toISOString();
+      await writeTaskLease({
+        runDir,
+        lease: {
+          ...lease,
+          status: 'expired',
+          expired_at: expiredAt,
+          updated_at: expiredAt
+        }
+      });
+      await appendEvent(eventsPath, {
+        run_id: runId,
+        type: 'task.lease_expired',
+        stage_id: stageId,
+        task_id: taskId,
+        actor: { actor_id: actor, actor_type: 'system' },
+        result: {
+          status: 'expired',
+          job_id: lease.job_id,
+          lease_id: lease.lease_id,
+          lease_expires_at: lease.expires_at
+        }
+      });
+      continue;
+    }
+    return lease;
+  }
+  return null;
 }
 
 async function writeAutoDriverLease({ runDir, lease }) {
@@ -10644,6 +10754,22 @@ function reusablePriorTaskResults(priorExecution, targetTaskIds) {
       status: 'completed',
       reused_from_execution_id: priorExecution.execution_id
     }));
+}
+
+async function completedTaskResultForJob({ runDir, job }) {
+  const priorExecution = await readLatestStageExecutionRecordForStage(runDir, job.stage_id);
+  if (!priorExecution || !Array.isArray(priorExecution.tasks)) {
+    return null;
+  }
+  const task = priorExecution.tasks.find((candidate) =>
+    candidate?.task_id === job.task_id && candidate.status === 'completed'
+  );
+  return task
+    ? {
+        ...structuredClone(task),
+        reused_from_execution_id: priorExecution.execution_id
+      }
+    : null;
 }
 
 async function writeStageExecutionLatestPointers({ runDir, executionRecord, executionPath }) {

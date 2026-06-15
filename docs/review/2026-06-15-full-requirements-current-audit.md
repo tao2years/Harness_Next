@@ -2,6 +2,27 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task 并发 Lease 冲突控制
+
+Task Worker 已从记录 lease 推进为使用 lease 保护同 task 并发执行：
+
+```text
+docs/trace/2026-06-15-task-concurrency-lease-guard.md
+```
+
+已关闭的缺口：
+
+- 同一 run / stage / task 的未过期 active lease 会阻止第二个 worker 执行。
+- 过期 active lease 会被标记为 expired，并允许后续 worker 继续。
+- 重复入队的已完成 task 会被跳过，避免重复执行 adapter。
+- lease conflict、expired lease、duplicate skip 都会写入事件链。
+
+仍未完成的执行引擎成品缺口：
+
+- Governance Audit 尚未覆盖 task scheduler stale failure / daemon failure / lease conflict。
+- Workbench UI 尚未展示 task lease conflict、skip 与 expired lease。
+- Scheduler tick 尚未在同一 tick 内循环消费自动续队 task 到 `maxJobsPerRun` 上限。
+
 ## 最新审计增量：Task Scheduler Daemon 与云端配置
 
 Task Scheduler 已从手动 tick 推进为可托管 daemon：
@@ -21,7 +42,6 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 
 仍未完成的执行引擎成品缺口：
 
-- Task queue 并发 DAG 执行仍缺少跨 worker task lease 冲突控制。
 - Workbench UI 尚未把 task scheduler daemon 明细渲染到运行页。
 - Governance Audit 尚未把 task scheduler stale failure / daemon failure 纳入覆盖矩阵。
 
@@ -64,8 +84,8 @@ docs/trace/2026-06-15-task-scoped-executor.md
 
 仍未完成的执行引擎成品缺口：
 
-- Task scoped execution 当前仍串行复用 stage execution record，尚未实现多 worker 并发 DAG lease 冲突控制。
 - Workbench 尚未展示 task scope 执行记录与 DAG 进度。
+- Governance Audit 尚未覆盖 task scheduler lease conflict。
 
 ## 最新审计增量：Task Scheduler Worker / Lease / Stale Retry
 
@@ -86,7 +106,6 @@ docs/trace/2026-06-15-task-scheduler-worker-lease.md
 
 仍未完成的执行引擎成品缺口：
 
-- Task queue 并发 DAG 执行仍缺少跨 worker task lease 冲突控制。
 - Workbench 尚未展示 task queue、task lease、scheduler session 与 stale retry 明细。
 - Governance Audit 尚未覆盖 task scheduler daemon / stale worker failure。
 

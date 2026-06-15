@@ -3851,6 +3851,144 @@ test('Task scheduler handles stale running jobs, heartbeats, and lease renewal',
   assert.equal(heartbeatEvents.some((event) => event.type === 'task.lease_renewed'), true);
 });
 
+test('runTaskWorker protects active task leases and skips completed task duplicates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-lease-protect-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-lease-protect-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          tasks: [{ task_id: 'run-ci', capabilities: ['ci.run_check'] }]
+        }
+      ],
+      gates: [{ gate_id: 'ci-check', required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }] }],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({ root, packageLockPath: compiled.packageLockPath, request: 'task lease protection' });
+  await startRun({
+    root,
+    runId: 'run-task-lease-protect',
+    request: 'task lease protection',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task lease protection',
+      inputs: {
+        'ci.run_check': {
+          check: 'lease',
+          command: process.execPath,
+          args: ['-e', 'console.log("lease-protect")']
+        }
+      },
+      execution: { mode: 'automatic', auto_advance: true },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  const blockedJob = await enqueueTaskExecution({
+    root,
+    runId: 'run-task-lease-protect',
+    taskId: 'run-ci',
+    actor: 'lease-test'
+  });
+  const leaseDir = join(root, '.harness', 'runs', 'run-task-lease-protect', 'executions', 'tasks', 'leases');
+  await mkdir(leaseDir, { recursive: true });
+  const activeLease = {
+    schema_version: 1,
+    lease_id: 'tdl-conflict',
+    job_id: 'tdj-conflict',
+    run_id: 'run-task-lease-protect',
+    stage_id: 'implementation',
+    task_id: 'run-ci',
+    status: 'active',
+    acquired_by: 'worker-a',
+    acquired_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 60000).toISOString()
+  };
+  await writeFile(join(leaseDir, 'tdl-conflict.json'), `${JSON.stringify(activeLease, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'latest.json'), `${JSON.stringify(activeLease, null, 2)}\n`, 'utf8');
+
+  const blockedWorker = await runTaskWorker({
+    root,
+    runId: 'run-task-lease-protect',
+    actor: 'worker-b'
+  });
+  const blockedRecord = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-task-lease-protect', 'executions', 'tasks', 'queue', `${blockedJob.job_id}.json`), 'utf8')
+  );
+  const blockedEvents = await readEvents(join(root, '.harness', 'runs', 'run-task-lease-protect', 'events.jsonl'));
+
+  assert.equal(blockedWorker.results[0].job.status, 'blocked');
+  assert.equal(blockedRecord.reason, 'task_active_lease_exists');
+  assert.equal(blockedEvents.some((event) => event.type === 'task.worker.blocked'), true);
+
+  const executableJob = await enqueueTaskExecution({
+    root,
+    runId: 'run-task-lease-protect',
+    taskId: 'run-ci',
+    actor: 'lease-test'
+  });
+  const expiredLease = {
+    ...activeLease,
+    lease_id: 'tdl-expired',
+    status: 'active',
+    expires_at: new Date(Date.now() - 1000).toISOString()
+  };
+  await writeFile(join(leaseDir, 'tdl-conflict.json'), `${JSON.stringify({ ...activeLease, status: 'released' }, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'tdl-expired.json'), `${JSON.stringify(expiredLease, null, 2)}\n`, 'utf8');
+  await writeFile(join(leaseDir, 'latest.json'), `${JSON.stringify(expiredLease, null, 2)}\n`, 'utf8');
+
+  const completedWorker = await runTaskWorker({
+    root,
+    runId: 'run-task-lease-protect',
+    actor: 'worker-c'
+  });
+  const executableRecord = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-task-lease-protect', 'executions', 'tasks', 'queue', `${executableJob.job_id}.json`), 'utf8')
+  );
+  const expiredRecord = JSON.parse(await readFile(join(leaseDir, 'tdl-expired.json'), 'utf8'));
+  const completedEvents = await readEvents(join(root, '.harness', 'runs', 'run-task-lease-protect', 'events.jsonl'));
+
+  assert.equal(completedWorker.results[0].job.status, 'completed');
+  assert.equal(executableRecord.status, 'completed');
+  assert.equal(expiredRecord.status, 'expired');
+  assert.equal(completedEvents.some((event) => event.type === 'task.lease_expired'), true);
+  assert.equal((await statusRun({ root, runId: 'run-task-lease-protect' })).status, 'completed');
+
+  const duplicateJob = await enqueueTaskExecution({
+    root,
+    runId: 'run-task-lease-protect',
+    taskId: 'run-ci',
+    actor: 'lease-test'
+  });
+  const skippedWorker = await runTaskWorker({
+    root,
+    runId: 'run-task-lease-protect',
+    actor: 'worker-d'
+  });
+  const duplicateRecord = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-task-lease-protect', 'executions', 'tasks', 'queue', `${duplicateJob.job_id}.json`), 'utf8')
+  );
+  const skippedEvents = await readEvents(join(root, '.harness', 'runs', 'run-task-lease-protect', 'events.jsonl'));
+
+  assert.equal(skippedWorker.results[0].job.status, 'skipped');
+  assert.equal(duplicateRecord.reason, 'task_already_completed');
+  assert.equal(skippedEvents.some((event) => event.type === 'task.worker.skipped'), true);
+});
+
 test('executeRunAutoDriver protects active leases and renews them', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-lease-protect-'));
   const run = await startRun({
