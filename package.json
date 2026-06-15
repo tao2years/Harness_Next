@@ -13,6 +13,7 @@
     "cloud-config:release": "node scripts/cloud-config-release.mjs",
     "acceptance:plan": "node scripts/generate-acceptance-plan.mjs",
     "acceptance:report": "node scripts/generate-acceptance-report.mjs",
+    "acceptance:run": "node scripts/run-acceptance.mjs",
     "workbench:report": "node scripts/generate-workbench-demo-report.mjs"
   },
   "engines": {
