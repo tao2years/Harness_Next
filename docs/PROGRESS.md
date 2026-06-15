@@ -1,5 +1,38 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scoped Executor
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Worker 从“消费 task queue 后推进整个 current stage”推进为“只执行队列指定 task”。Runtime 新增 task scope 执行语义：指定 task 执行完成后，如果同一 stage 仍有未完成任务，则不会触发整段 validation / advance，而是把 `next-action.json` 指向下一个可执行 task；只有所有 task 都完成后才进入 stage 验证与推进。
+
+已完成：
+
+- `executeCurrentStage()` 支持 `taskId` / `taskIds` scope，默认行为保持 stage 全量执行。
+- 新增 `executeCurrentStageTask()`，作为指定 task 的内核运行入口。
+- Task Worker 改为调用 `executeCurrentStageTask()`，队列里的 `task_id` 会真实约束执行范围。
+- 指定 task 执行会复用同 stage 最近执行记录里的已完成前置 task，支持 DAG 分步推进。
+- `next-action.json` 在 task scope 部分完成时输出 `execute_task`，指向下一个满足前置依赖的 task。
+- Stage validation / advance 延迟到当前 stage 所有 task 完成后触发。
+- 测试覆盖两节点 DAG：第一次 worker 只执行 `prepare`，第二次 worker 执行 `verify` 后 run 才完成。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-scoped-executor.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --test test/kernel.test.mjs --test-name-pattern "runTaskWorker|runTaskScheduler|Task scheduler"
+```
+
+下一步优先级：
+1. Task Scheduler 根据 `next-action.json` 自动 enqueue 下一个可执行 task。
+2. Task Scheduler daemon 化，并接入云端 ProjectProfile / RunRequest 默认调度参数。
+3. Workbench 展示 task scoped execution、task queue、lease 和 DAG 进度。
+
 ## 最新增量：Task Scheduler Worker / Lease / Stale Retry
 
 更新时间：2026-06-15

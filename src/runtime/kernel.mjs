@@ -4502,7 +4502,9 @@ export async function executeCurrentStage({
   inputs = {},
   autoAdvance = null,
   actor = 'runtime',
-  resumeFromExecutionId = null
+  resumeFromExecutionId = null,
+  taskId = null,
+  taskIds = null
 }) {
   const resolvedRunId = await resolveRunId(root, runId ?? 'latest');
   const runDir = runPath(root, resolvedRunId);
@@ -4515,7 +4517,20 @@ export async function executeCurrentStage({
     throw new Error(`Run does not have a current stage: ${resolvedRunId}`);
   }
   const stageTasks = taskPlanForStage(packageLock, currentStage);
-  const capabilityRefs = stageTasks.flatMap((task) => task.capability_refs);
+  const targetTaskIds = normalizeTargetTaskIds({ taskId, taskIds });
+  const scopedStageTasks = targetTaskIds
+    ? stageTasks.filter((task) => targetTaskIds.has(task.task_id))
+    : stageTasks;
+  if (targetTaskIds && scopedStageTasks.length !== targetTaskIds.size) {
+    const knownTaskIds = new Set(stageTasks.map((task) => task.task_id));
+    const missingTaskIds = [...targetTaskIds].filter((id) => !knownTaskIds.has(id));
+    throw new Error(`Task not found in stage ${currentStage}: ${missingTaskIds.join(', ')}`);
+  }
+  const priorExecution = targetTaskIds ? await readLatestStageExecutionRecordForStage(runDir, currentStage) : null;
+  const priorTaskResults = targetTaskIds
+    ? reusablePriorTaskResults(priorExecution, targetTaskIds)
+    : [];
+  const capabilityRefs = scopedStageTasks.flatMap((task) => task.capability_refs);
   const resumeContext = resumeFromExecutionId
     ? await loadStageExecutionResumeContext({
         runDir,
@@ -4548,6 +4563,7 @@ export async function executeCurrentStage({
       execution_id: executionId,
       capability_count: capabilityRefs.length,
       capabilities: capabilityRefs,
+      task_scope: targetTaskIds ? [...targetTaskIds] : null,
       resumed_from_execution_id: resumeContext?.record?.execution_id ?? null
     }
   });
@@ -4568,7 +4584,7 @@ export async function executeCurrentStage({
   }
 
   const hookResults = [];
-  const taskResults = [];
+  const taskResults = [...priorTaskResults];
   const beforeStageHook = await recordRuntimeHookGatewayEvent({
     root,
     runId: resolvedRunId,
@@ -4590,6 +4606,10 @@ export async function executeCurrentStage({
   if (executionStatus !== 'blocked') {
     let capabilityIndex = 0;
     for (const task of stageTasks) {
+      if (targetTaskIds && !targetTaskIds.has(task.task_id)) {
+        capabilityIndex += task.capability_refs.length;
+        continue;
+      }
       const unmetPreviousTasks = task.previous_tasks.filter(
         (taskId) => !taskResults.some((result) => result.task_id === taskId && result.status === 'completed')
       );
@@ -4696,92 +4716,70 @@ export async function executeCurrentStage({
       const taskCapabilityResults = [];
       let taskStatus = 'completed';
       for (const capability of task.capability_refs) {
-      const binding = resolveCapabilityBinding(packageLock, capability);
-      const input = inputForCapability(normalizedInputs, capability, binding);
-      const subject = subjectForCapability(packageLock, currentStage, capability, binding);
-      const previousCapability = resumeContext?.record?.capabilities?.[capabilityIndex] ?? null;
-      if (isReusableStageCapability(previousCapability)) {
-        capabilityResults.push({
-          ...previousCapability,
-          status: 'reused',
-          previous_status: previousCapability.status,
-          resumed_from_execution_id: resumeContext.record.execution_id
-        });
-        taskCapabilityResults.push(capabilityResults.at(-1));
-        capabilityIndex += 1;
-        continue;
-      }
-      const beforeCapabilityHook = await recordRuntimeHookGatewayEvent({
-        root,
-        runId: resolvedRunId,
-        stageId: currentStage,
-        internalSlot: 'before_capability',
-        eventType: 'hook.before_capability',
-        capability,
-        actor,
-        raw: {
-          execution_id: executionId,
-          stage_id: currentStage,
-          capability,
-          adapter_id: binding.adapter_id,
-          operation: binding.operation,
-          subject
+        const binding = resolveCapabilityBinding(packageLock, capability);
+        const input = inputForCapability(normalizedInputs, capability, binding);
+        const subject = subjectForCapability(packageLock, currentStage, capability, binding);
+        const previousCapability = resumeContext?.record?.capabilities?.[capabilityIndex] ?? null;
+        if (isReusableStageCapability(previousCapability)) {
+          capabilityResults.push({
+            ...previousCapability,
+            status: 'reused',
+            previous_status: previousCapability.status,
+            resumed_from_execution_id: resumeContext.record.execution_id
+          });
+          taskCapabilityResults.push(capabilityResults.at(-1));
+          capabilityIndex += 1;
+          continue;
         }
-      });
-      hookResults.push(summarizeHookGatewayExecutionResult(beforeCapabilityHook));
-      if (beforeCapabilityHook.status === 'blocked') {
-        capabilityResults.push({
+        const beforeCapabilityHook = await recordRuntimeHookGatewayEvent({
+          root,
+          runId: resolvedRunId,
+          stageId: currentStage,
+          internalSlot: 'before_capability',
+          eventType: 'hook.before_capability',
           capability,
-          adapter_id: binding.adapter_id,
-          operation: binding.operation,
-          subject,
-          status: 'blocked',
-          reason: 'before_capability_hook_blocked',
-          before_hook_event_id: beforeCapabilityHook.hook_event_id,
-          evidence_id: null,
-          invocation_id: null,
-          approval_id: null,
-          policy_decision_id: beforeCapabilityHook.policy?.policy_decision_id ?? null
+          actor,
+          raw: {
+            execution_id: executionId,
+            stage_id: currentStage,
+            capability,
+            adapter_id: binding.adapter_id,
+            operation: binding.operation,
+            subject
+          }
         });
-        taskCapabilityResults.push(capabilityResults.at(-1));
-        executionStatus = 'blocked';
-        taskStatus = 'blocked';
-        break;
-      }
-      const result = await recordAdapterInvocation({
-        root,
-        runId: resolvedRunId,
-        adapterId: binding.adapter_id,
-        operation: binding.operation,
-        capability,
-        subject,
-        status: 'requested',
-        executeAdapter: true,
-        input
-      });
-      capabilityResults.push({
-        capability,
-        adapter_id: binding.adapter_id,
-        operation: binding.operation,
-        subject,
-        status: result.status,
-        evidence_id: result.record?.evidence_id ?? null,
-        invocation_id: result.invocation?.invocation_id ?? null,
-        approval_id: result.approval?.approval_id ?? null,
-        policy_decision_id: result.policy?.policy_decision_id ?? null
-      });
-      taskCapabilityResults.push(capabilityResults.at(-1));
-      const afterCapabilityHook = await recordRuntimeHookGatewayEvent({
-        root,
-        runId: resolvedRunId,
-        stageId: currentStage,
-        internalSlot: 'after_capability',
-        eventType: 'hook.after_capability',
-        capability,
-        actor,
-        raw: {
-          execution_id: executionId,
-          stage_id: currentStage,
+        hookResults.push(summarizeHookGatewayExecutionResult(beforeCapabilityHook));
+        if (beforeCapabilityHook.status === 'blocked') {
+          capabilityResults.push({
+            capability,
+            adapter_id: binding.adapter_id,
+            operation: binding.operation,
+            subject,
+            status: 'blocked',
+            reason: 'before_capability_hook_blocked',
+            before_hook_event_id: beforeCapabilityHook.hook_event_id,
+            evidence_id: null,
+            invocation_id: null,
+            approval_id: null,
+            policy_decision_id: beforeCapabilityHook.policy?.policy_decision_id ?? null
+          });
+          taskCapabilityResults.push(capabilityResults.at(-1));
+          executionStatus = 'blocked';
+          taskStatus = 'blocked';
+          break;
+        }
+        const result = await recordAdapterInvocation({
+          root,
+          runId: resolvedRunId,
+          adapterId: binding.adapter_id,
+          operation: binding.operation,
+          capability,
+          subject,
+          status: 'requested',
+          executeAdapter: true,
+          input
+        });
+        capabilityResults.push({
           capability,
           adapter_id: binding.adapter_id,
           operation: binding.operation,
@@ -4789,26 +4787,48 @@ export async function executeCurrentStage({
           status: result.status,
           evidence_id: result.record?.evidence_id ?? null,
           invocation_id: result.invocation?.invocation_id ?? null,
+          approval_id: result.approval?.approval_id ?? null,
           policy_decision_id: result.policy?.policy_decision_id ?? null
+        });
+        taskCapabilityResults.push(capabilityResults.at(-1));
+        const afterCapabilityHook = await recordRuntimeHookGatewayEvent({
+          root,
+          runId: resolvedRunId,
+          stageId: currentStage,
+          internalSlot: 'after_capability',
+          eventType: 'hook.after_capability',
+          capability,
+          actor,
+          raw: {
+            execution_id: executionId,
+            stage_id: currentStage,
+            capability,
+            adapter_id: binding.adapter_id,
+            operation: binding.operation,
+            subject,
+            status: result.status,
+            evidence_id: result.record?.evidence_id ?? null,
+            invocation_id: result.invocation?.invocation_id ?? null,
+            policy_decision_id: result.policy?.policy_decision_id ?? null
+          }
+        });
+        hookResults.push(summarizeHookGatewayExecutionResult(afterCapabilityHook));
+        if (['blocked', 'approval_required', 'rejected'].includes(result.status)) {
+          executionStatus = result.status === 'approval_required' ? 'approval_required' : 'blocked';
+          taskStatus = executionStatus;
+          break;
         }
-      });
-      hookResults.push(summarizeHookGatewayExecutionResult(afterCapabilityHook));
-      if (['blocked', 'approval_required', 'rejected'].includes(result.status)) {
-        executionStatus = result.status === 'approval_required' ? 'approval_required' : 'blocked';
-        taskStatus = executionStatus;
-        break;
-      }
-      if (!['valid', 'success'].includes(result.status)) {
-        executionStatus = 'blocked';
-        taskStatus = 'failed';
-        break;
-      }
-      if (afterCapabilityHook.status === 'blocked') {
-        executionStatus = 'blocked';
-        taskStatus = 'blocked';
-        break;
-      }
-      capabilityIndex += 1;
+        if (!['valid', 'success'].includes(result.status)) {
+          executionStatus = 'blocked';
+          taskStatus = 'failed';
+          break;
+        }
+        if (afterCapabilityHook.status === 'blocked') {
+          executionStatus = 'blocked';
+          taskStatus = 'blocked';
+          break;
+        }
+        capabilityIndex += 1;
       }
       if (taskStatus === 'completed' && task.need_confirm && !taskConfirmationApproved(normalizedInputs, task.task_id)) {
         taskStatus = 'needs_confirmation';
@@ -4912,7 +4932,13 @@ export async function executeCurrentStage({
 
   let validation = null;
   let advance = null;
-  if (!['blocked', 'approval_required'].includes(executionStatus)) {
+  const pendingStageTasks = stageTasks.filter(
+    (task) => !taskResults.some((result) => result.task_id === task.task_id && result.status === 'completed')
+  );
+  if (targetTaskIds && !['blocked', 'approval_required'].includes(executionStatus) && pendingStageTasks.length > 0) {
+    executionStatus = 'task_completed';
+  }
+  if (!['blocked', 'approval_required', 'task_completed'].includes(executionStatus)) {
     await writeState(runDir);
     validation = await validateRunById({ root, runId: resolvedRunId });
     if (validation.status !== 'pass') {
@@ -4957,6 +4983,8 @@ export async function executeCurrentStage({
     started_at: startedAt,
     completed_at: completedAt,
     auto_advance: Boolean(effectiveAutoAdvance),
+    task_scope: targetTaskIds ? [...targetTaskIds] : null,
+    pending_task_ids: pendingStageTasks.map((task) => task.task_id),
     input_source: {
       run_request_hash: runRequestFacts?.run_request_hash ?? null,
       run_request_input_keys: Object.keys(runRequestInputs).sort(),
@@ -4995,6 +5023,7 @@ export async function executeCurrentStage({
       execution_id: executionId,
       execution_path: executionPath,
       capability_count: capabilityResults.length,
+      task_scope: targetTaskIds ? [...targetTaskIds] : null,
       validation_status: validation?.status ?? null,
       advance_status: advance?.status ?? null,
       resumed_from_execution_id: resumeContext?.record?.execution_id ?? null
@@ -5012,10 +5041,34 @@ export async function executeCurrentStage({
       executionStatus,
       taskResults,
       validation,
-      advance
+      advance,
+      pendingStageTasks
     })
   });
   return executionRecord;
+}
+
+export async function executeCurrentStageTask({
+  root,
+  runId = 'latest',
+  taskId,
+  inputs = {},
+  autoAdvance = null,
+  actor = 'runtime',
+  resumeFromExecutionId = null
+}) {
+  if (typeof taskId !== 'string' || taskId.trim() === '') {
+    throw new Error('Task id is required');
+  }
+  return executeCurrentStage({
+    root,
+    runId,
+    inputs,
+    autoAdvance,
+    actor,
+    resumeFromExecutionId,
+    taskId
+  });
 }
 
 export async function resumeCurrentStageExecution({
@@ -5589,9 +5642,10 @@ export async function runTaskWorker({
       }
     });
     try {
-      const execution = await executeCurrentStage({
+      const execution = await executeCurrentStageTask({
         root,
         runId: resolvedRunId,
+        taskId: job.task_id,
         actor,
         autoAdvance: true
       });
@@ -9704,6 +9758,18 @@ function firstTaskForStage(packageLock, currentStage) {
   return taskPlanForStage(packageLock, currentStage)[0] ?? null;
 }
 
+function normalizeTargetTaskIds({ taskId, taskIds }) {
+  const values = [];
+  if (typeof taskId === 'string' && taskId.trim() !== '') {
+    values.push(taskId.trim());
+  }
+  if (Array.isArray(taskIds)) {
+    values.push(...taskIds.map((id) => String(id ?? '').trim()).filter(Boolean));
+  }
+  const unique = [...new Set(values)];
+  return unique.length > 0 ? new Set(unique) : null;
+}
+
 function firstRunnableTaskId(stageTasks) {
   const firstRootTask = stageTasks.find((task) => task.previous_tasks.length === 0);
   return firstRootTask?.task_id ?? stageTasks[0]?.task_id ?? null;
@@ -9898,7 +9964,7 @@ async function writeNextActionProjection({ runDir, runId, status, stageId, actio
   });
 }
 
-function nextActionForStageExecution({ packageLock, stageId, executionStatus, taskResults, validation, advance }) {
+function nextActionForStageExecution({ packageLock, stageId, executionStatus, taskResults, validation, advance, pendingStageTasks = [] }) {
   const failedTask = taskResults.find((task) => task.status !== 'completed');
   if (failedTask?.status === 'needs_confirmation') {
     return {
@@ -9941,6 +10007,18 @@ function nextActionForStageExecution({ packageLock, stageId, executionStatus, ta
       stage_id: stageId,
       failures: validation.failures ?? [],
       allowed_actions: ['evidence command-result', 'evidence file-artifact', 'run validate', 'run recover', 'status']
+    };
+  }
+  if (executionStatus === 'task_completed') {
+    const completedTaskIds = new Set(taskResults.filter((task) => task.status === 'completed').map((task) => task.task_id));
+    const nextTask = pendingStageTasks.find((task) =>
+      task.previous_tasks.every((previousTaskId) => completedTaskIds.has(previousTaskId))
+    ) ?? pendingStageTasks[0] ?? null;
+    return {
+      type: 'execute_task',
+      stage_id: stageId,
+      task_id: nextTask?.task_id ?? null,
+      allowed_actions: ['run queue-task', 'run task-worker', 'execute-stage', 'status']
     };
   }
   if (advance?.current_stage) {
@@ -10144,6 +10222,36 @@ async function readStageExecutionRecord(runDir, executionId = 'latest') {
     return null;
   }
   return readJsonFile(join(stagesDir, `${safeIdSegment(executionId, 'stage execution id')}.json`), null);
+}
+
+async function readLatestStageExecutionRecordForStage(runDir, stageId) {
+  const pointer = await readJsonFile(
+    join(runDir, 'executions', 'stages', `${safeIdSegment(stageId, 'stage id')}.latest.json`),
+    null
+  );
+  if (!pointer) {
+    return null;
+  }
+  if (pointer.execution_path) {
+    return readJsonFile(pointer.execution_path, null);
+  }
+  if (pointer.execution_id) {
+    return readStageExecutionRecord(runDir, pointer.execution_id);
+  }
+  return null;
+}
+
+function reusablePriorTaskResults(priorExecution, targetTaskIds) {
+  if (!priorExecution || !Array.isArray(priorExecution.tasks)) {
+    return [];
+  }
+  return priorExecution.tasks
+    .filter((task) => task?.status === 'completed' && !targetTaskIds.has(String(task.task_id)))
+    .map((task) => ({
+      ...structuredClone(task),
+      status: 'completed',
+      reused_from_execution_id: priorExecution.execution_id
+    }));
 }
 
 async function writeStageExecutionLatestPointers({ runDir, executionRecord, executionPath }) {

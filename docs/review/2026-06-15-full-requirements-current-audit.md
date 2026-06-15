@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task Scoped Executor
+
+Task Worker 已从 stage 包装层推进为指定 task 执行入口：
+
+```text
+docs/trace/2026-06-15-task-scoped-executor.md
+```
+
+已关闭的缺口：
+
+- Task Worker 不再无条件推进整个 current stage。
+- Queue job 的 `task_id` 已真实约束 Runtime 执行范围。
+- 同一 stage 内的前置 task 完成事实可被后续 task scope 执行复用。
+- Stage validation / advance 已延迟到全部 task 完成后触发。
+- `next-action.json` 可以在 task scope 部分完成后指向下一个可执行 task。
+
+仍未完成的执行引擎成品缺口：
+
+- Task Scheduler 尚未根据 `next-action.json` 自动 enqueue 后续 task。
+- Task scoped execution 当前仍串行复用 stage execution record，尚未实现多 worker 并发 DAG lease 冲突控制。
+- Workbench 尚未展示 task scope 执行记录与 DAG 进度。
+
 ## 最新审计增量：Task Scheduler Worker / Lease / Stale Retry
 
 Task 级调度执行面已进入 Runtime 主链：

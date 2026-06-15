@@ -2876,6 +2876,119 @@ test('runTaskWorker processes queued task jobs with leases', async () => {
   assert.equal(events.some((event) => event.type === 'task.lease_released'), true);
 });
 
+test('runTaskWorker executes only the queued task and advances after the DAG is complete', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-worker-scoped-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-worker-scoped-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['scoped-gate'],
+          tasks: [
+            { task_id: 'prepare', capabilities: ['ci.prepare'] },
+            { task_id: 'verify', previous_tasks: ['prepare'], capabilities: ['ci.verify'] }
+          ]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'scoped-gate',
+          required_evidence: [
+            { kind: 'adapter_result', subject: 'ci.prepare' },
+            { kind: 'adapter_result', subject: 'ci.verify' }
+          ]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.prepare', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' },
+        { capability_id: 'ci.verify', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.prepare', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.verify', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'task worker scoped validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-task-worker-scoped',
+    request: 'task worker scoped validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task worker scoped validation',
+      spec_ref: { package_id: 'task-worker-scoped-flow', version: '1.0.0' },
+      instance_ref: instance.instanceId,
+      inputs: {
+        'ci.prepare': {
+          check: 'prepare',
+          command: process.execPath,
+          args: ['-e', 'console.log("prepare-only")']
+        },
+        'ci.verify': {
+          check: 'verify',
+          command: process.execPath,
+          args: ['-e', 'console.log("verify-only")']
+        }
+      },
+      execution: {
+        mode: 'automatic',
+        auto_advance: true
+      },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+
+  const prepareJob = await enqueueTaskExecution({
+    root,
+    runId: 'run-task-worker-scoped',
+    taskId: 'prepare',
+    actor: 'scheduler'
+  });
+  const firstWorker = await runTaskWorker({ root, runId: 'run-task-worker-scoped', actor: 'task-worker-1' });
+  const firstExecution = firstWorker.results[0].execution;
+  const firstNextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-task-worker-scoped', 'next-action.json'), 'utf8'));
+  const prepareJobRecord = JSON.parse(
+    await readFile(join(root, '.harness', 'runs', 'run-task-worker-scoped', 'executions', 'tasks', 'queue', `${prepareJob.job_id}.json`), 'utf8')
+  );
+
+  assert.equal(firstExecution.status, 'task_completed');
+  assert.deepEqual(firstExecution.tasks.map((task) => [task.task_id, task.status]), [['prepare', 'completed']]);
+  assert.deepEqual(firstExecution.capabilities.map((item) => item.capability), ['ci.prepare']);
+  assert.equal(prepareJobRecord.execution_status, 'task_completed');
+  assert.equal(firstNextAction.next_action.type, 'execute_task');
+  assert.equal(firstNextAction.next_action.task_id, 'verify');
+  assert.equal((await statusRun({ root, runId: 'run-task-worker-scoped' })).status, 'running');
+
+  await enqueueTaskExecution({
+    root,
+    runId: 'run-task-worker-scoped',
+    taskId: 'verify',
+    actor: 'scheduler'
+  });
+  const secondWorker = await runTaskWorker({ root, runId: 'run-task-worker-scoped', actor: 'task-worker-2' });
+  const secondExecution = secondWorker.results[0].execution;
+
+  assert.equal(secondExecution.status, 'completed');
+  assert.deepEqual(secondExecution.tasks.map((task) => [task.task_id, task.status]), [
+    ['prepare', 'completed'],
+    ['verify', 'completed']
+  ]);
+  assert.deepEqual(secondExecution.capabilities.map((item) => item.capability), ['ci.verify']);
+  assert.equal((await statusRun({ root, runId: 'run-task-worker-scoped' })).status, 'completed');
+});
+
 test('runTaskScheduler processes queued task jobs across runs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-scheduler-'));
   const compiled = await compilePackage({

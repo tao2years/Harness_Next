@@ -63,7 +63,7 @@ harness-next run task-scheduler [--max-runs 10] [--max-jobs-per-run 1] [--stale-
 
 Task job 会记录 `run_id`、`stage_id`、`task_id`、`mode`、`worker`、`attempt_count`、`heartbeat_at`、`execution_status` 与 `result_path`。
 
-Task worker 从 pending queue 中取任务，创建 active task lease，调用现有 `executeCurrentStage()` 推进当前 stage 的 task DAG，并在完成、阻塞、暂停或失败后写回 job 与 lease。当前实现优先保证事实链和恢复链闭合；下一步会把 executor 从 stage 粒度拆成只执行指定 task 的粒度。
+Task worker 从 pending queue 中取任务，创建 active task lease，调用 `executeCurrentStageTask()` 执行 queue job 指定的 task，并在完成、阻塞、暂停或失败后写回 job 与 lease。指定 task 完成但 stage 仍有后续 task 时，execution 状态为 `task_completed`，`next-action.json` 会指向下一个可执行 task。
 
 Task scheduler 会扫描所有 run 的 task queue，先 reconcile stale running job，再调用 worker 消费 pending job。超过 `staleJobMs` 且达到 `retryLimit` 的 job 会进入 failed，并写入 `task.scheduler.failed_stale_job`。
 
@@ -85,6 +85,5 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 
 ## 后续缺口
 
-- Task executor 需要从 `executeCurrentStage()` 细化为“只执行指定 task”，为并发 DAG 执行打基础。
 - Task scheduler daemon 需要接入云端 ProjectProfile / RunRequest 默认调度参数。
 - Workbench 需要展示 task queue、task lease、scheduler session、stale retry 与 worker heartbeat。
