@@ -1,5 +1,60 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：云端用户配置契约
+
+更新时间：2026-06-15
+
+云端产品对接的用户配置边界已整理为正式契约：
+
+```text
+docs/design/cloud-config-contract.md
+```
+
+配置分层：
+
+- `ProjectProfile`：项目、团队、仓库、默认 runtime / trace / policy。
+- `HarnessSpec`：用户核心编排意图，包含 stage、transition、gate、capability binding、policy、context、trace、evolution。
+- `InstanceConfig`：实例化边界，包含 repo、target paths、actors、permissions、adapter bindings、secret profile、delivery settings。
+- `RunRequest`：单次运行输入，包含 request、spec ref、instance ref、inputs、execution 与 trace。
+- `PackageLock`、`InstanceLock`、Run facts 是生成产物和运行事实，用户不直接修改。
+
+当前最高优先级：
+
+1. 将云端配置契约转成机器可校验 JSON Schema。
+2. 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
+3. Stage executor resume / recover。
+4. Lifecycle resume / recover。
+5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
+## 最新记忆：Stage Executor 内部 Hook Gateway Slots
+
+更新时间：2026-06-15
+
+Runtime Stage Executor 的内部 Hook Gateway slots 已经接入：
+
+- `before_stage` 在 stage 执行前进入 Hook Gateway。
+- `before_capability` 在 adapter 调用前进入 Hook Gateway。
+- `after_capability` 在 adapter 返回后进入 Hook Gateway。
+- `after_stage` 在 validation / advance 后进入 Hook Gateway。
+- 内部 hook 使用 `provider: runtime`，复用 `recordHookGatewayEvent()`。
+- `after_stage` 显式传入原始 `stageId`，避免 advance 后归属错误。
+- stage execution record 新增 `hooks` 摘要。
+- `before_capability` policy deny 会阻断真实 adapter 执行，不产生 `adapter_result` evidence。
+
+追踪文档：
+
+```text
+docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md
+```
+
+当前最高优先级：
+
+1. Stage executor resume / recover。
+2. Lifecycle resume / recover。
+3. Hook Gateway blocked 对 CodeAgentCLI host 的同步阻断回传协议深化。
+4. Hook Gateway 与 trace provider / Governance Audit Report 的正式关联。
+5. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新记忆：Hook Gateway Runtime
 
 更新时间：2026-06-15
@@ -18,7 +73,7 @@ Hook Gateway 首层 Runtime 入口已经落地：
 - Workbench Run 列表和 Governance Audit 区已展示 Hook Gateway 摘要。
 
 当前最高优先级：
-1. 将 stage executor 内部 before_stage / after_stage / before_capability / after_capability 接入 Hook Gateway。
+1. Stage executor 内部 slots 已接入，继续深化 host 同步阻断回传。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
@@ -41,7 +96,7 @@ Runtime Stage Executor 已经落地：
 - 当前已用真实 `ci.run_check` adapter executor 覆盖测试。
 
 当前最高优先级：
-1. Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余 stage executor 内部 slot 接入。
+1. Hook Gateway 内部 stage / capability slots 已在后续增量落地。
 2. Stage executor resume / recover。
 3. Lifecycle resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood。
@@ -67,10 +122,10 @@ docs/review/2026-06-15-full-requirements-current-audit.md
 
 当前最高优先级：
 
-1. Stage executor 内部 Hook Gateway 接入。
-2. Stage executor resume / recover。
-3. Lifecycle resume / recover。
-4. Template evolution versioning。
+1. Stage executor resume / recover。
+2. Lifecycle resume / recover。
+3. Template evolution versioning。
+4. Hook Gateway trace / report 深化。
 5. 外部项目真实 `codeagentcli --plugin-dir` dogfood。
 
 ## 最新记忆：Lifecycle Orchestrator 成品链路入口

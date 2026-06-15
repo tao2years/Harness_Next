@@ -4116,37 +4116,117 @@ export async function executeCurrentStage({
     }
   });
 
+  const hookResults = [];
+  const beforeStageHook = await recordRuntimeHookGatewayEvent({
+    root,
+    runId: resolvedRunId,
+    stageId: currentStage,
+    internalSlot: 'before_stage',
+    eventType: 'hook.before_stage',
+    capability: 'stage.execute',
+    actor,
+    raw: {
+      execution_id: executionId,
+      stage_id: currentStage,
+      capability_count: capabilityRefs.length,
+      capabilities: capabilityRefs
+    }
+  });
+  hookResults.push(summarizeHookGatewayExecutionResult(beforeStageHook));
   const capabilityResults = [];
-  let executionStatus = 'completed';
-  for (const capability of capabilityRefs) {
-    const binding = resolveCapabilityBinding(packageLock, capability);
-    const input = inputForCapability(normalizedInputs, capability, binding);
-    const subject = subjectForCapability(packageLock, currentStage, capability, binding);
-    const result = await recordAdapterInvocation({
-      root,
-      runId: resolvedRunId,
-      adapterId: binding.adapter_id,
-      operation: binding.operation,
-      capability,
-      subject,
-      status: 'requested',
-      executeAdapter: true,
-      input
-    });
-    capabilityResults.push({
-      capability,
-      adapter_id: binding.adapter_id,
-      operation: binding.operation,
-      subject,
-      status: result.status,
-      evidence_id: result.record?.evidence_id ?? null,
-      invocation_id: result.invocation?.invocation_id ?? null,
-      approval_id: result.approval?.approval_id ?? null,
-      policy_decision_id: result.policy?.policy_decision_id ?? null
-    });
-    if (['blocked', 'approval_required', 'rejected'].includes(result.status)) {
-      executionStatus = result.status === 'approval_required' ? 'approval_required' : 'blocked';
-      break;
+  let executionStatus = beforeStageHook.status === 'blocked' ? 'blocked' : 'completed';
+  if (executionStatus !== 'blocked') {
+    for (const capability of capabilityRefs) {
+      const binding = resolveCapabilityBinding(packageLock, capability);
+      const input = inputForCapability(normalizedInputs, capability, binding);
+      const subject = subjectForCapability(packageLock, currentStage, capability, binding);
+      const beforeCapabilityHook = await recordRuntimeHookGatewayEvent({
+        root,
+        runId: resolvedRunId,
+        stageId: currentStage,
+        internalSlot: 'before_capability',
+        eventType: 'hook.before_capability',
+        capability,
+        actor,
+        raw: {
+          execution_id: executionId,
+          stage_id: currentStage,
+          capability,
+          adapter_id: binding.adapter_id,
+          operation: binding.operation,
+          subject
+        }
+      });
+      hookResults.push(summarizeHookGatewayExecutionResult(beforeCapabilityHook));
+      if (beforeCapabilityHook.status === 'blocked') {
+        capabilityResults.push({
+          capability,
+          adapter_id: binding.adapter_id,
+          operation: binding.operation,
+          subject,
+          status: 'blocked',
+          reason: 'before_capability_hook_blocked',
+          before_hook_event_id: beforeCapabilityHook.hook_event_id,
+          evidence_id: null,
+          invocation_id: null,
+          approval_id: null,
+          policy_decision_id: beforeCapabilityHook.policy?.policy_decision_id ?? null
+        });
+        executionStatus = 'blocked';
+        break;
+      }
+      const result = await recordAdapterInvocation({
+        root,
+        runId: resolvedRunId,
+        adapterId: binding.adapter_id,
+        operation: binding.operation,
+        capability,
+        subject,
+        status: 'requested',
+        executeAdapter: true,
+        input
+      });
+      capabilityResults.push({
+        capability,
+        adapter_id: binding.adapter_id,
+        operation: binding.operation,
+        subject,
+        status: result.status,
+        evidence_id: result.record?.evidence_id ?? null,
+        invocation_id: result.invocation?.invocation_id ?? null,
+        approval_id: result.approval?.approval_id ?? null,
+        policy_decision_id: result.policy?.policy_decision_id ?? null
+      });
+      const afterCapabilityHook = await recordRuntimeHookGatewayEvent({
+        root,
+        runId: resolvedRunId,
+        stageId: currentStage,
+        internalSlot: 'after_capability',
+        eventType: 'hook.after_capability',
+        capability,
+        actor,
+        raw: {
+          execution_id: executionId,
+          stage_id: currentStage,
+          capability,
+          adapter_id: binding.adapter_id,
+          operation: binding.operation,
+          subject,
+          status: result.status,
+          evidence_id: result.record?.evidence_id ?? null,
+          invocation_id: result.invocation?.invocation_id ?? null,
+          policy_decision_id: result.policy?.policy_decision_id ?? null
+        }
+      });
+      hookResults.push(summarizeHookGatewayExecutionResult(afterCapabilityHook));
+      if (['blocked', 'approval_required', 'rejected'].includes(result.status)) {
+        executionStatus = result.status === 'approval_required' ? 'approval_required' : 'blocked';
+        break;
+      }
+      if (afterCapabilityHook.status === 'blocked') {
+        executionStatus = 'blocked';
+        break;
+      }
     }
   }
 
@@ -4163,6 +4243,27 @@ export async function executeCurrentStage({
       executionStatus = 'validated';
     }
   }
+  const afterStageHook = await recordRuntimeHookGatewayEvent({
+    root,
+    runId: resolvedRunId,
+    stageId: currentStage,
+    internalSlot: 'after_stage',
+    eventType: 'hook.after_stage',
+    capability: 'stage.execute',
+    actor,
+    raw: {
+      execution_id: executionId,
+      stage_id: currentStage,
+      status: executionStatus,
+      capability_count: capabilityResults.length,
+      validation_status: validation?.status ?? null,
+      advance_status: advance?.status ?? null
+    }
+  });
+  hookResults.push(summarizeHookGatewayExecutionResult(afterStageHook));
+  if (afterStageHook.status === 'blocked') {
+    executionStatus = 'blocked';
+  }
 
   const completedAt = new Date().toISOString();
   const executionRecord = {
@@ -4176,6 +4277,7 @@ export async function executeCurrentStage({
     completed_at: completedAt,
     auto_advance: Boolean(autoAdvance),
     inputs: normalizedInputs,
+    hooks: hookResults,
     capabilities: capabilityResults,
     validation,
     advance
@@ -4200,18 +4302,60 @@ export async function executeCurrentStage({
   return executionRecord;
 }
 
+async function recordRuntimeHookGatewayEvent({
+  root,
+  runId,
+  stageId,
+  internalSlot,
+  eventType,
+  capability,
+  actor = 'runtime',
+  raw = {}
+}) {
+  return recordHookGatewayEvent({
+    root,
+    runId,
+    stageId,
+    provider: 'runtime',
+    normalizedEvent: {
+      schema_version: 1,
+      adapter_id: 'runtime',
+      type: eventType,
+      host_hook: `runtime.${internalSlot}`,
+      internal_slot: internalSlot,
+      capability,
+      actor: { actor_id: actor, actor_type: actor === 'runtime' ? 'system' : 'user' },
+      raw
+    }
+  });
+}
+
+function summarizeHookGatewayExecutionResult(result) {
+  return {
+    hook_event_id: result.hook_event_id,
+    status: result.status,
+    internal_slot: result.internal_slot,
+    evidence_id: result.evidence?.evidence_id ?? null,
+    gateway_record_path: result.gateway_record_path ?? null,
+    policy_decision_id: result.policy?.policy_decision_id ?? null,
+    policy_effect: result.policy?.effect ?? null,
+    correlation_id: result.gateway_record?.correlation?.correlation_id ?? null
+  };
+}
+
 export async function recordHookGatewayEvent({
   root,
   runId,
   normalizedEvent,
-  provider = 'codeagentcli'
+  provider = 'codeagentcli',
+  stageId = null
 }) {
   const resolvedRunId = await resolveRunId(root, runId ?? 'latest');
   const runDir = runPath(root, resolvedRunId);
   const eventsPath = join(runDir, 'events.jsonl');
   const packageLock = await readJsonFile(join(runDir, 'package.lock.json'));
   const instanceLock = await readJsonFile(join(runDir, 'instance.lock.json'));
-  const currentStage = (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
+  const currentStage = stageId ?? (await statusRun({ root, runId: resolvedRunId })).current_stage ?? null;
   const internalSlot = internalHookSlotForHostEvent(normalizedEvent);
   const capability = capabilityForHookGatewayEvent(normalizedEvent, internalSlot);
   const actor = normalizedEvent.actor?.actor_id ?? provider;
@@ -6910,6 +7054,13 @@ function subjectForCapability(packageLock, currentStage, capability, binding) {
 }
 
 function internalHookSlotForHostEvent(normalizedEvent) {
+  if (normalizedEvent?.internal_slot) {
+    const internalSlot = String(normalizedEvent.internal_slot);
+    if (!supportedInternalHookSlots().has(internalSlot)) {
+      throw new Error(`Unsupported Hook Gateway internal slot: ${internalSlot}`);
+    }
+    return internalSlot;
+  }
   const hostHook = normalizedEvent?.host_hook;
   const map = {
     SessionStart: 'before_run',
@@ -6927,6 +7078,12 @@ function internalHookSlotForHostEvent(normalizedEvent) {
 }
 
 function capabilityForHookGatewayEvent(normalizedEvent, internalSlot) {
+  if (normalizedEvent?.capability) {
+    return String(normalizedEvent.capability);
+  }
+  if (normalizedEvent?.raw?.capability) {
+    return String(normalizedEvent.raw.capability);
+  }
   if (normalizedEvent?.host_hook === 'PreToolUse') {
     const toolName = String(normalizedEvent.raw?.tool_name ?? normalizedEvent.raw?.toolName ?? '').toLowerCase();
     return toolName === 'bash' ? 'bash_command' : 'tool.use';
@@ -6935,6 +7092,25 @@ function capabilityForHookGatewayEvent(normalizedEvent, internalSlot) {
     return 'tool_result';
   }
   return internalSlot.startsWith('before_') || internalSlot.startsWith('after_') ? 'host_event' : 'hook_event';
+}
+
+function supportedInternalHookSlots() {
+  return new Set([
+    'before_run',
+    'after_run',
+    'before_stage',
+    'after_stage',
+    'before_step',
+    'after_step',
+    'before_capability',
+    'after_capability',
+    'before_tool',
+    'after_tool',
+    'before_checkpoint',
+    'after_checkpoint',
+    'before_complete',
+    'on_failure'
+  ]);
 }
 
 function createHookGatewayCorrelation({

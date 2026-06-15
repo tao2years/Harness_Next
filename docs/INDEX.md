@@ -4,6 +4,10 @@
 
 1. `docs/PROGRESS.md`
    项目整体进度、已完成能力、验证状态、后续优先级和当前风险。
+2. `docs/design/cloud-config-contract.md`
+   云端用户配置契约，定义 ProjectProfile、HarnessSpec、InstanceConfig、RunRequest 与锁定产物边界。
+2. `docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md`
+   Runtime Stage Executor 内部 before_stage / after_stage / before_capability / after_capability 接入 Hook Gateway 的实现和验证记录。
 2. `docs/trace/2026-06-15-hook-gateway-runtime.md`
    Hook Gateway Runtime、host hook 到 internal slot、policy decision、hook_gateway evidence 和 Workbench audit surface。
 2. `docs/trace/2026-06-15-runtime-stage-executor.md`

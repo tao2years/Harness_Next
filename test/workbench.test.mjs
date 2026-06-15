@@ -2379,6 +2379,12 @@ test('workbench server executes the current stage through runtime stage executor
       policy: {
         rules: [
           {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
             capability: 'ci.run_check',
             resource_scope: 'repo',
             effect: 'allow_observed',
@@ -2438,6 +2444,12 @@ test('workbench server executes the current stage through runtime stage executor
     assert.equal(execution.status, 'completed');
     assert.equal(execution.validation.status, 'pass');
     assert.equal(execution.capabilities[0].status, 'valid');
+    assert.deepEqual(execution.hooks.map((hook) => hook.internal_slot), [
+      'before_stage',
+      'before_capability',
+      'after_capability',
+      'after_stage'
+    ]);
     assert.equal(snapshot.runs[0].run_id, 'run-stage-executor');
     assert.equal(snapshot.runs[0].status, 'completed');
   } finally {

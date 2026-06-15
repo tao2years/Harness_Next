@@ -2,6 +2,44 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：云端用户配置契约
+
+云端产品对接的用户配置边界已经形成正式契约：
+
+```text
+docs/design/cloud-config-contract.md
+```
+
+配置分为：
+
+- ProjectProfile：项目、团队、仓库、默认 runtime / trace / policy。
+- HarnessSpec：用户核心编排意图，包含 stage、transition、gate、capability binding、policy、context、trace、evolution。
+- InstanceConfig：实例化边界，包含 repo、target paths、actors、permissions、adapter bindings、secret profile、delivery settings。
+- RunRequest：单次运行输入，包含 request、spec ref、instance ref、inputs、execution 与 trace。
+- PackageLock、InstanceLock 和 Run Facts：生成产物与运行事实，用户不直接编辑。
+
+因此，云端配置缺口已从“字段边界未明确”缩小为：
+
+- 将配置契约转成机器可校验 JSON Schema。
+- 将 Workbench 配置面与 HarnessSpec / InstanceConfig 字段对齐。
+- 将云端 draft / compile / instance / run API 与本地 Runtime lock 文件对齐。
+
+## 最新审计增量：Stage Executor 内部 Hook Gateway Slots
+
+Runtime Stage Executor 的内部 Hook Gateway slots 已经落地：
+
+- `before_stage`、`before_capability`、`after_capability`、`after_stage` 进入 `recordHookGatewayEvent()`。
+- 内部 hook 使用 `provider: runtime`，与 CodeAgentCLI host hook 共享 policy、event、evidence、gateway record 和 correlation。
+- `after_stage` 显式传入原始 stage id，避免 `advanceRun()` 后归属错误。
+- stage execution record 写入 `hooks` 摘要。
+- `before_capability` policy deny 会阻断真实 adapter 执行，并保持 run blocked。
+
+因此，Hook Gateway 缺口已从“host hook 已进入 Gateway，内部 stage / capability slot 未接入”缩小为：
+
+- blocked hook 对 CodeAgentCLI host 的同步阻断回传协议。
+- Hook Gateway 与 trace provider 的跨系统 trace ref 关联。
+- Governance Audit Report 正式报告体中的 Hook Gateway coverage / finding。
+
 ## 最新审计增量：Hook Gateway Runtime
 
 Hook Gateway 首层 Runtime 入口已经落地：
@@ -16,7 +54,6 @@ Hook Gateway 首层 Runtime 入口已经落地：
 
 因此，Hook Gateway 缺口已从“没有 Kernel 级 Gateway 入口”缩小为：
 
-- stage executor 内部 before_stage / after_stage / before_capability / after_capability 接入 Gateway。
 - blocked hook 对 CodeAgentCLI host 的同步阻断回传协议。
 - Hook Gateway 与 trace provider 的跨系统 trace ref 关联。
 - Governance Audit Report 正式报告体中的 Hook Gateway coverage / finding。
@@ -114,13 +151,12 @@ Design -> Spec -> Package -> Instance -> Runtime -> Run -> Evidence -> Lessons -
 - acceptance criteria 与 evidence gate 的映射编辑。
 - template 参数 schema 与 instance 参数之间的强绑定视图。
 
-### 2. Hook Gateway 已有首层 Runtime 入口，内部 slot 接入仍需深化
+### 2. Hook Gateway 已有首层 Runtime 入口，内部 slot 已接入 stage executor
 
-当前 CodeAgentCLI host hook 已进入 Kernel Hook Gateway，并形成 internal slot、policy、event、evidence 和 Workbench audit surface。剩余问题是把 Runtime 内部 stage / capability slot 也接入 Gateway，并增强 host 同步阻断回传。
+当前 CodeAgentCLI host hook 已进入 Kernel Hook Gateway，并形成 internal slot、policy、event、evidence 和 Workbench audit surface。Runtime 内部 `before_stage`、`before_capability`、`after_capability`、`after_stage` 也已接入 Gateway。剩余问题集中在 host 同步阻断回传、trace ref 关联和正式审计报告覆盖。
 
 需要补齐：
 
-- before_stage / after_stage / before_capability / after_capability 接入。
 - CodeAgentCLI host blocked 同步回传。
 - Hook trace ref 关联增强。
 - Governance Audit Report 正式 coverage / finding。
@@ -176,8 +212,8 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Stage executor 内部 Hook Gateway 接入：把 before_stage / after_stage / before_capability / after_capability 接入网关。
-2. Stage executor resume / recover：让 blocked / failed / approval_required 执行可恢复。
-3. Lifecycle resume / recover：让生命周期启动链路可恢复。
+1. Stage executor resume / recover：让 blocked / failed / approval_required 执行可恢复。
+2. Lifecycle resume / recover：让生命周期启动链路可恢复。
+3. 云端配置契约 JSON Schema：让 ProjectProfile / HarnessSpec / InstanceConfig / RunRequest 可机器校验。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。

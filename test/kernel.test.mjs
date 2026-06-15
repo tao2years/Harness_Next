@@ -26,7 +26,8 @@ import {
   executeCurrentStage,
   recordApprovalDecision,
   recordAdapterInvocation,
-  recordCommandEvidence
+  recordCommandEvidence,
+  listEvidence
 } from '../src/runtime/kernel.mjs';
 import { readEvents, validateEventChain } from '../src/runtime/events.mjs';
 import { runCli } from '../scripts/harness-next.mjs';
@@ -1130,6 +1131,12 @@ test('executeCurrentStage runs stage capabilities, validates gates, and advances
       policy: {
         rules: [
           {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
             capability: 'ci.run_check',
             resource_scope: 'repo',
             effect: 'allow_observed',
@@ -1165,16 +1172,118 @@ test('executeCurrentStage runs stage capabilities, validates gates, and advances
   });
   const state = await statusRun({ root, runId: 'run-stage-executor' });
   const events = await readEvents(join(root, '.harness', 'runs', 'run-stage-executor', 'events.jsonl'));
+  const evidence = await listEvidence({ root, runId: 'run-stage-executor' });
+  const hookEvidence = evidence.filter((record) => record.kind === 'hook_gateway');
+  const hookSlots = hookEvidence.map((record) => record.subject);
 
   assert.equal(execution.status, 'completed');
   assert.equal(execution.validation.status, 'pass');
   assert.equal(execution.advance.status, 'completed');
   assert.equal(execution.capabilities[0].subject, 'ci check');
   assert.equal(execution.capabilities[0].status, 'valid');
+  assert.deepEqual(execution.hooks.map((hook) => hook.internal_slot), [
+    'before_stage',
+    'before_capability',
+    'after_capability',
+    'after_stage'
+  ]);
+  assert.equal(execution.hooks.every((hook) => hook.status === 'observed'), true);
+  assert.equal(hookSlots.includes('before_stage'), true);
+  assert.equal(hookSlots.includes('before_capability'), true);
+  assert.equal(hookSlots.includes('after_capability'), true);
+  assert.equal(hookSlots.includes('after_stage'), true);
   assert.equal(existsSync(join(root, '.harness', 'runs', 'run-stage-executor', 'executions', 'stages', `${execution.execution_id}.json`)), true);
   assert.equal(state.status, 'completed');
   assert.equal(events.some((event) => event.type === 'stage.execution.started'), true);
   assert.equal(events.some((event) => event.type === 'stage.execution.completed'), true);
+});
+
+test('executeCurrentStage blocks before capability execution when Hook Gateway policy denies the capability slot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-hook-deny-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'stage-hook-deny-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'deny',
+            enforceability: 'enforced'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'stage hook deny validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-stage-hook-deny',
+    request: 'stage hook deny validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const execution = await executeCurrentStage({
+    root,
+    runId: 'run-stage-hook-deny',
+    inputs: {
+      'ci.run_check': {
+        check: 'unit',
+        command: process.execPath,
+        args: ['-e', 'console.log("should-not-run")']
+      }
+    }
+  });
+  const state = await statusRun({ root, runId: 'run-stage-hook-deny' });
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-stage-hook-deny', 'events.jsonl'));
+  const evidence = await listEvidence({ root, runId: 'run-stage-hook-deny' });
+  const adapterEvidence = evidence.filter((record) => record.kind === 'adapter_result');
+  const hookEvidence = evidence.filter((record) => record.kind === 'hook_gateway');
+  const deniedHook = hookEvidence.find((record) => record.subject === 'before_capability');
+
+  assert.equal(execution.status, 'blocked');
+  assert.equal(execution.capabilities[0].status, 'blocked');
+  assert.equal(execution.capabilities[0].reason, 'before_capability_hook_blocked');
+  assert.equal(execution.hooks.find((hook) => hook.internal_slot === 'before_capability').status, 'blocked');
+  assert.equal(adapterEvidence.length, 0);
+  assert.equal(deniedHook.payload.policy_effect, 'deny');
+  assert.equal(events.some((event) => event.type === 'hook.gateway.blocked'), true);
+  assert.equal(state.status, 'blocked');
+  assert.equal(state.blocked_reason, 'hook_policy_denied');
 });
 
 test('adapter invoke CLI can execute a local mcp invoke adapter', async () => {

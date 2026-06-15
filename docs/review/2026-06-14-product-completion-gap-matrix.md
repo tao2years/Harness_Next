@@ -1,5 +1,49 @@
 ﻿# Harness_Next 成品系统缺口矩阵
 
+## 最新更新：云端用户配置契约
+
+更新时间：2026-06-15
+
+本轮关闭云端产品对接字段边界不清的问题：用户配置被拆分为 ProjectProfile、HarnessSpec、InstanceConfig 和 RunRequest；PackageLock、InstanceLock 和 Run Facts 保持为生成产物与运行事实，不由用户直接编辑。
+
+已完成：
+
+- 新增 `docs/design/cloud-config-contract.md`。
+- 明确 ProjectProfile 的项目、仓库、团队、默认 runtime、trace 与 policy 字段。
+- 明确 HarnessSpec 的 stage、transition、gate、capability binding、policy、context、trace、evolution 与 dependencies 字段。
+- 明确 InstanceConfig 的 repo、target paths、actors、permissions、adapter bindings、secret profile、policy overrides 与 delivery settings 字段。
+- 明确 RunRequest 的 request、spec ref、instance ref、inputs、execution 与 trace 字段。
+- 明确云端 API 边界和锁定产物生成关系。
+
+剩余缺口更新：
+
+- 云端配置契约仍需转成机器可校验 JSON Schema。
+- Workbench 配置面仍需与 HarnessSpec / InstanceConfig 字段对齐。
+- 云端 draft / compile / instance / run API 仍需与本地 Runtime lock 文件对齐。
+
+## 最新更新：Stage Executor 内部 Hook Gateway Slots
+
+更新时间：2026-06-15
+
+本轮关闭 Runtime stage executor 内部控制点未进入 Hook Gateway 的缺口：stage / capability 调度现在与 CodeAgentCLI host hook 共享 Gateway、policy、event、evidence、gateway record 和 correlation。
+
+已完成：
+
+- `before_stage` 接入 Hook Gateway。
+- `before_capability` 接入 Hook Gateway。
+- `after_capability` 接入 Hook Gateway。
+- `after_stage` 接入 Hook Gateway。
+- stage execution record 新增 `hooks` 摘要。
+- `before_capability` policy deny 会阻断真实 adapter 执行，不产生 `adapter_result` evidence。
+- `after_stage` 使用原始 stage id，避免 advance 后归属错误。
+
+剩余缺口更新：
+
+- Stage executor resume / recover 仍未实现。
+- Hook Gateway blocked 对 CodeAgentCLI host 的同步阻断回传仍需深化。
+- Hook Gateway 与 trace provider / Governance Audit Report 的正式关联仍需深化。
+- `codeagentcli.execute` adapter 与外部项目真实 dogfood 仍需执行。
+
 ## 最新更新：Hook Gateway Runtime
 
 更新时间：2026-06-15 09:45:00 +08:00
@@ -21,7 +65,7 @@
 剩余缺口更新：
 
 - CodeAgentCLI host hook 到 Kernel Gateway 的首层闭环已落地。
-- Runtime stage executor 的 before_stage / after_stage / before_capability / after_capability 仍需接入 Gateway。
+- Runtime stage executor 的 before_stage / after_stage / before_capability / after_capability 已在后续增量接入 Gateway。
 - Hook Gateway blocked 对 CodeAgentCLI host 的同步阻断回传仍需深化。
 - Governance Audit Report 正式报告体仍需纳入 Hook Gateway coverage / finding。
 
@@ -46,7 +90,7 @@
 
 - Runtime 已具备当前 stage 的同步自动执行能力。
 - Stage executor resume / recover 仍未实现。
-- Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余内部 slot 接入和阻断回传深化。
+- Hook Gateway 首层 Runtime 入口和 stage executor 内部 slots 已在后续增量落地，剩余阻断回传深化。
 - Lifecycle resume / recover 仍未实现。
 - `codeagentcli.execute` adapter 与外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
 
@@ -70,7 +114,7 @@
 - Lifecycle 已能覆盖 `Spec -> Package -> Registry -> Instance -> Run -> Evidence -> Lessons -> Evolution` 的观察链路。
 - Lifecycle resume / recover 仍未实现。
 - Runtime stage executor 已在后续增量落地，剩余 resume / recover 和宿主 adapter 深化。
-- Hook Gateway 首层 Runtime 入口已在后续增量落地，剩余内部 slot 接入和阻断回传深化。
+- Hook Gateway 首层 Runtime 入口和 stage executor 内部 slots 已在后续增量落地，剩余阻断回传深化。
 - 外部项目真实 `codeagentcli --plugin-dir` dogfood 仍需执行。
 
 ## 最新更新：Lifecycle Orchestrator 成品链路入口

@@ -2,6 +2,12 @@
 
 更新时间：2026-06-15 09:05:00 +08:00
 
+后续更新：Stage Executor 内部 Hook Gateway slots 已接入，执行记录现在包含 `hooks` 摘要，详见：
+
+```text
+docs/trace/2026-06-15-stage-executor-hook-gateway-slots.md
+```
+
 ## 本轮目标
 
 本轮把 Runtime 从“能够记录单个 adapter invocation”和“能够手动 advance run”，推进到“能够按当前 stage 的 capability plan 自动执行能力、产出 evidence、校验 gate，并按 Package transition 推进 Run”。
@@ -70,6 +76,7 @@ Package -> Instance -> Runtime -> Run -> Evidence -> Advance
 - `completed_at`
 - `auto_advance`
 - `inputs`
+- `hooks`
 - `capabilities`
 - `validation`
 - `advance`
@@ -104,7 +111,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench server execut
 
 ## 后续优先级
 
-1. Hook Gateway 一等化：把 before_stage / before_task / before_tool / after_tool / on_failure / before_commit 统一成 gateway contract。
-2. Stage executor resume：对 approval_required、failed adapter、blocked validation 支持从 execution record 恢复。
-3. Lifecycle resume / recover：让 lifecycle phase 能利用 stage executor 的执行事实恢复。
+1. Stage executor resume：对 approval_required、failed adapter、blocked validation 支持从 execution record 恢复。
+2. Lifecycle resume / recover：让 lifecycle phase 能利用 stage executor 的执行事实恢复。
+3. Hook Gateway blocked 同步回传和 trace / report 深化。
 4. `codeagentcli.execute` adapter：接入真实 runtime host 执行，用 `codeagentcli --plugin-dir` 做外部项目 dogfood。
