@@ -1,5 +1,36 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scheduler Governance Audit
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Scheduler / Task Worker 的运行时失败与冲突纳入 Governance Audit。审计报告现在能覆盖 scheduler daemon failure、stale task worker failure、lease conflict、expired lease 和 duplicate completed skip。
+
+已完成：
+
+- Governance Audit 新增全局 `task_scheduler` 报告对象，读取 scheduler latest tick、daemon latest、daemon lock 和 scheduler event log。
+- Run 审计新增 `runs[].task_runtime`，读取 task queue、task leases 和 task event type。
+- Coverage 新增 task scheduler / task runtime 计数，包括 stale failed job、daemon failed、lease conflict、expired lease、duplicate skip。
+- Findings 新增 `task_scheduler_daemon_failed`、`task_scheduler_stale_job_failed`、`task_worker_lease_conflict`、`task_lease_expired`、`task_duplicate_completed_skipped`。
+- 测试覆盖 stale failure、daemon failed、lease conflict、expired lease 和 duplicate skip 同时进入 Governance Audit。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-governance-audit.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --test test/kernel.test.mjs --test-name-pattern "task scheduler and worker lease failures|generateGovernanceAuditReport audits task"
+```
+
+下一步优先级：
+1. Workbench Governance Audit 面板展示 task scheduler / task runtime coverage 和 findings。
+2. Workbench Run 视图展示 task queue、lease conflict、expired lease、skip 与 worker ownership。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
+
 ## 最新增量：Task Scheduler 同 Tick 连续消费
 
 更新时间：2026-06-15
@@ -28,8 +59,8 @@ node --test test/kernel.test.mjs --test-name-pattern "same tick|auto-enqueued|ru
 ```
 
 下一步优先级：
-1. Governance Audit 覆盖 task scheduler stale failure / daemon failure / lease conflict。
-2. Workbench UI 展示 `auto_enqueues[]`、task queue、lease conflict、skip 与 expired lease。
+1. Workbench UI 展示 `auto_enqueues[]`、task queue、lease conflict、skip 与 expired lease。
+2. Workbench Governance Audit 面板展示 task scheduler / task runtime coverage。
 3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task 并发 Lease 冲突控制
@@ -60,8 +91,8 @@ node --test test/kernel.test.mjs --test-name-pattern "task lease|runTaskWorker|T
 ```
 
 下一步优先级：
-1. Governance Audit 覆盖 task scheduler stale failure / daemon failure / lease conflict。
-2. Workbench UI 展示 task queue、lease conflict、skip 与 expired lease。
+1. Workbench UI 展示 task queue、lease conflict、skip 与 expired lease。
+2. Workbench Governance Audit 面板展示 task scheduler / task runtime coverage。
 3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scheduler Daemon 与云端配置
@@ -133,7 +164,7 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskScheduler|auto-enqu
 下一步优先级：
 1. 增加 task queue 的去重策略配置与已完成 task 防重复策略。
 2. Workbench 展示 scheduler auto enqueue 记录。
-3. Governance Audit 覆盖 task scheduler stale failure / daemon failure。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scoped Executor
 
@@ -165,7 +196,7 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskWorker|runTaskSched
 
 下一步优先级：
 1. Workbench 展示 task scoped execution、task queue、lease 和 DAG 进度。
-2. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
+2. Workbench Governance Audit 面板展示 task scheduler / task runtime coverage。
 3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scheduler Worker / Lease / Stale Retry
@@ -199,7 +230,7 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 
 下一步优先级：
 1. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
-2. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
+2. Workbench Governance Audit 面板展示 task scheduler / task runtime coverage。
 3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task 后置验收 Evaluator

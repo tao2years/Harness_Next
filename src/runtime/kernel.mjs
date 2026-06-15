@@ -1850,6 +1850,7 @@ export async function generateGovernanceAuditReport({
   });
   const instances = await collectInstanceAuditReport(harnessRoot);
   const lifecycleRecoveries = await collectLifecycleRecoveryAuditReport({ root, harnessRoot });
+  const taskScheduler = await collectTaskSchedulerAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
     : await listDirNames(join(harnessRoot, 'runs'));
@@ -1869,6 +1870,7 @@ export async function generateGovernanceAuditReport({
     formalizedEvolutionGovernance,
     cloudConfigs,
     lifecycleRecoveries,
+    taskScheduler,
     anchorProviderTrust,
     runs
   }));
@@ -1898,6 +1900,7 @@ export async function generateGovernanceAuditReport({
     formalized_evolution_governance: formalizedEvolutionGovernance,
     cloud_configs: cloudConfigs,
     lifecycle_recoveries: lifecycleRecoveries,
+    task_scheduler: taskScheduler,
     instances,
     runs,
     findings,
@@ -1913,6 +1916,7 @@ export async function generateGovernanceAuditReport({
       formalizedEvolutionGovernance,
       cloudConfigs,
       lifecycleRecoveries,
+      taskScheduler,
       anchorProviderTrust,
       instances,
       runs,
@@ -1967,6 +1971,7 @@ export async function generateGovernanceAuditReport({
     findings,
     registry: report.registry,
     cloud_configs: report.cloud_configs,
+    task_scheduler: report.task_scheduler,
     lifecycle_recoveries: report.lifecycle_recoveries,
     formalized_evolution_governance: report.formalized_evolution_governance
   };
@@ -14138,6 +14143,80 @@ async function collectLifecycleRecoveryAuditReport({ root, harnessRoot }) {
   };
 }
 
+async function collectTaskSchedulerAuditReport(harnessRoot) {
+  const schedulerDir = join(harnessRoot, 'scheduler', 'tasks');
+  const eventsPath = join(schedulerDir, 'events.jsonl');
+  const events = await readEventsOrEmpty(eventsPath);
+  const validation = events.length > 0
+    ? await validateEventChain(eventsPath)
+    : { ok: true, failures: [] };
+  const latest = await readJsonFile(join(schedulerDir, 'latest.json'), null);
+  const latestDaemon = await readJsonFile(join(schedulerDir, 'daemon', 'latest.json'), null);
+  const daemonLock = await readJsonFile(join(schedulerDir, 'daemon', 'lock.json'), null);
+  const ticks = (await readJsonFilesInDir(schedulerDir))
+    .filter((record) => record.scheduler_id && record.scheduler_id !== latest?.scheduler_id)
+    .sort((a, b) => String(a.started_at ?? '').localeCompare(String(b.started_at ?? '')));
+  return {
+    latest: latest
+      ? {
+          scheduler_id: latest.scheduler_id,
+          status: latest.status ?? 'unknown',
+          actor: latest.actor ?? null,
+          started_at: latest.started_at ?? null,
+          completed_at: latest.completed_at ?? null,
+          scanned_run_count: latest.scanned_run_count ?? 0,
+          eligible_run_count: latest.eligible_run_count ?? 0,
+          processed_run_count: latest.processed_run_count ?? 0,
+          processed_job_count: latest.processed_job_count ?? 0,
+          requeued_job_count: latest.requeued_job_count ?? 0,
+          failed_stale_job_count: latest.failed_stale_job_count ?? 0,
+          auto_enqueued_job_count: latest.auto_enqueued_job_count ?? 0,
+          max_runs: latest.max_runs ?? null,
+          max_jobs_per_run: latest.max_jobs_per_run ?? null
+        }
+      : null,
+    daemon: latestDaemon
+      ? {
+          daemon_id: latestDaemon.daemon_id,
+          status: latestDaemon.status ?? 'unknown',
+          actor: latestDaemon.actor ?? null,
+          started_at: latestDaemon.started_at ?? null,
+          completed_at: latestDaemon.completed_at ?? null,
+          failed_at: latestDaemon.failed_at ?? null,
+          error: latestDaemon.error ?? null,
+          tick_count: latestDaemon.tick_count ?? 0,
+          interval_ms: latestDaemon.interval_ms ?? null,
+          max_ticks: latestDaemon.max_ticks ?? null,
+          max_runs: latestDaemon.max_runs ?? null,
+          max_jobs_per_run: latestDaemon.max_jobs_per_run ?? null,
+          config_source: latestDaemon.config_source ?? null
+        }
+      : null,
+    daemon_lock: daemonLock
+      ? {
+          daemon_id: daemonLock.daemon_id ?? null,
+          status: daemonLock.status ?? 'unknown',
+          owner: daemonLock.owner ?? null,
+          acquired_at: daemonLock.acquired_at ?? null,
+          expires_at: daemonLock.expires_at ?? null,
+          released_at: daemonLock.released_at ?? null
+        }
+      : null,
+    tick_count: ticks.length + (latest ? 1 : 0),
+    failed_stale_job_count: latest?.failed_stale_job_count ?? 0,
+    auto_enqueued_job_count: latest?.auto_enqueued_job_count ?? 0,
+    event_log: {
+      path: eventsPath,
+      status: events.length === 0 ? 'empty' : validation.ok ? 'valid' : 'invalid',
+      event_count: events.length,
+      head_seq: events.at(-1)?.seq ?? null,
+      head_event_hash: events.at(-1)?.event_hash ?? null,
+      failure_count: validation.failures.length,
+      failures: validation.failures
+    }
+  };
+}
+
 async function collectRunAuditReport({ root, runId }) {
   const runDir = runPath(root, runId);
   const eventsPath = join(runDir, 'events.jsonl');
@@ -14153,6 +14232,8 @@ async function collectRunAuditReport({ root, runId }) {
   const traces = await readJsonFilesInDir(join(runDir, 'traces'));
   const recoveryPlan = await readJsonFile(join(runDir, 'recovery', 'plan.json'), null);
   const recoveryExecutions = await readJsonFilesInDir(join(runDir, 'recovery', 'executions'));
+  const taskQueue = await readJsonFilesInDir(join(runDir, 'executions', 'tasks', 'queue'));
+  const taskLeases = await readJsonFilesInDir(join(runDir, 'executions', 'tasks', 'leases'));
   const approvals = await readJsonFilesInDir(join(runDir, 'approvals'));
   const contextPlan = await readJsonFile(join(runDir, 'context', 'plan.json'), null);
   const contextDrift = await readJsonFile(join(runDir, 'context', 'drift', 'latest.json'), null);
@@ -14218,6 +14299,11 @@ async function collectRunAuditReport({ root, runId }) {
         validation_status: execution.validation?.status ?? null
       }))
     },
+    task_runtime: summarizeRunTaskRuntimeAudit({
+      taskQueue,
+      taskLeases,
+      eventTypes: summarizeEventTypes(events)
+    }),
     approvals: {
       count: approvals.length,
       pending_count: approvals.filter((approval) => approval.status === 'pending').length,
@@ -14260,6 +14346,49 @@ async function collectRunAuditReport({ root, runId }) {
   };
 }
 
+function summarizeRunTaskRuntimeAudit({ taskQueue, taskLeases, eventTypes }) {
+  const queue = Array.isArray(taskQueue) ? taskQueue : [];
+  const leases = (Array.isArray(taskLeases) ? taskLeases : []).filter((lease) => lease.lease_id && lease.lease_id !== 'latest');
+  const failedStaleJobs = queue.filter((job) =>
+    job.status === 'failed'
+    && (job.last_error === 'stale_worker_heartbeat'
+      || job.error === 'stale_worker_heartbeat'
+      || job.error === 'stale_worker_heartbeat_retry_exhausted')
+  );
+  const blockedLeaseJobs = queue.filter((job) =>
+    job.status === 'blocked' && job.reason === 'task_active_lease_exists'
+  );
+  const skippedCompletedJobs = queue.filter((job) =>
+    job.status === 'skipped' && job.reason === 'task_already_completed'
+  );
+  const expiredLeases = leases.filter((lease) => lease.status === 'expired');
+  const leaseConflictCount = Math.max(blockedLeaseJobs.length, eventTypes['task.worker.blocked'] ?? 0);
+  const duplicateSkipCount = Math.max(skippedCompletedJobs.length, eventTypes['task.worker.skipped'] ?? 0);
+  const expiredLeaseCount = Math.max(expiredLeases.length, eventTypes['task.lease_expired'] ?? 0);
+  return {
+    queue_count: queue.length,
+    pending_count: queue.filter((job) => job.status === 'pending').length,
+    running_count: queue.filter((job) => job.status === 'running').length,
+    completed_count: queue.filter((job) => job.status === 'completed').length,
+    failed_count: queue.filter((job) => job.status === 'failed').length,
+    blocked_count: queue.filter((job) => job.status === 'blocked').length,
+    skipped_count: queue.filter((job) => job.status === 'skipped').length,
+    stale_failed_count: failedStaleJobs.length,
+    lease_conflict_count: leaseConflictCount,
+    duplicate_skip_count: duplicateSkipCount,
+    lease_count: leases.length,
+    active_lease_count: leases.filter((lease) => lease.status === 'active').length,
+    released_lease_count: leases.filter((lease) => lease.status === 'released').length,
+    expired_lease_count: expiredLeaseCount,
+    auto_enqueued_count: eventTypes['task.scheduler.queued'] ?? 0,
+    worker_failed_count: eventTypes['task.worker.failed'] ?? 0,
+    failed_stale_job_ids: failedStaleJobs.map((job) => job.job_id).filter(Boolean).sort(),
+    lease_conflict_job_ids: blockedLeaseJobs.map((job) => job.job_id).filter(Boolean).sort(),
+    expired_lease_ids: expiredLeases.map((lease) => lease.lease_id).filter(Boolean).sort(),
+    duplicate_skip_job_ids: skippedCompletedJobs.map((job) => job.job_id).filter(Boolean).sort()
+  };
+}
+
 function summarizeEvidenceAuditRecord(record) {
   return {
     evidence_id: record.evidence_id,
@@ -14291,6 +14420,7 @@ function summarizeAuditFindings({
   formalizedEvolutionGovernance,
   cloudConfigs,
   lifecycleRecoveries,
+  taskScheduler,
   anchorProviderTrust,
   runs
 }) {
@@ -14548,6 +14678,32 @@ function summarizeAuditFindings({
       });
     }
   }
+  if (taskScheduler?.event_log?.status === 'invalid') {
+    findings.push({
+      severity: 'critical',
+      subject: 'task_scheduler.event_log',
+      reason: 'task_scheduler_event_log_invalid',
+      detail: taskScheduler.event_log.failures?.[0]?.message ?? 'Task scheduler event log validation failed',
+      refs: {
+        event_log_path: taskScheduler.event_log.path ?? null,
+        head_event_hash: taskScheduler.event_log.head_event_hash ?? null
+      }
+    });
+  }
+  if (taskScheduler?.daemon?.status === 'failed') {
+    findings.push({
+      severity: 'error',
+      subject: 'task_scheduler.daemon',
+      reason: 'task_scheduler_daemon_failed',
+      detail: taskScheduler.daemon.error ?? taskScheduler.daemon.daemon_id ?? 'Task scheduler daemon failed',
+      refs: {
+        daemon_id: taskScheduler.daemon.daemon_id ?? null,
+        actor: taskScheduler.daemon.actor ?? null,
+        failed_at: taskScheduler.daemon.failed_at ?? null,
+        error: taskScheduler.daemon.error ?? null
+      }
+    });
+  }
   for (const verification of anchorReceiptVerifications?.verifications ?? []) {
     if (verification.status !== 'verified') {
       findings.push({
@@ -14721,6 +14877,58 @@ function summarizeAuditFindings({
         detail: run.blocked_reason ?? 'Run is blocked',
         refs: {
           run_id: run.run_id
+        }
+      });
+    }
+    if ((run.task_runtime?.stale_failed_count ?? 0) > 0) {
+      findings.push({
+        severity: 'error',
+        run_id: run.run_id,
+        subject: 'task_scheduler.stale_worker',
+        reason: 'task_scheduler_stale_job_failed',
+        detail: `${run.task_runtime.stale_failed_count} task job(s) failed after stale worker heartbeat`,
+        refs: {
+          run_id: run.run_id,
+          job_ids: run.task_runtime.failed_stale_job_ids ?? []
+        }
+      });
+    }
+    if ((run.task_runtime?.lease_conflict_count ?? 0) > 0) {
+      findings.push({
+        severity: 'warning',
+        run_id: run.run_id,
+        subject: 'task_worker.lease',
+        reason: 'task_worker_lease_conflict',
+        detail: `${run.task_runtime.lease_conflict_count} task lease conflict(s) detected`,
+        refs: {
+          run_id: run.run_id,
+          job_ids: run.task_runtime.lease_conflict_job_ids ?? []
+        }
+      });
+    }
+    if ((run.task_runtime?.expired_lease_count ?? 0) > 0) {
+      findings.push({
+        severity: 'warning',
+        run_id: run.run_id,
+        subject: 'task_worker.lease',
+        reason: 'task_lease_expired',
+        detail: `${run.task_runtime.expired_lease_count} task lease(s) expired`,
+        refs: {
+          run_id: run.run_id,
+          lease_ids: run.task_runtime.expired_lease_ids ?? []
+        }
+      });
+    }
+    if ((run.task_runtime?.duplicate_skip_count ?? 0) > 0) {
+      findings.push({
+        severity: 'warning',
+        run_id: run.run_id,
+        subject: 'task_worker.duplicate',
+        reason: 'task_duplicate_completed_skipped',
+        detail: `${run.task_runtime.duplicate_skip_count} completed task duplicate job(s) skipped`,
+        refs: {
+          run_id: run.run_id,
+          job_ids: run.task_runtime.duplicate_skip_job_ids ?? []
         }
       });
     }
@@ -15161,6 +15369,7 @@ function summarizeAuditReportCoverage({
   formalizedEvolutionGovernance = { rule_count: 0, policy_count: 0, template_count: 0, active_rule_count: 0, active_policy_count: 0, active_template_count: 0, record_count: 0, policy_rule_count: 0, malformed_count: 0 },
   cloudConfigs = { config_count: 0, valid_count: 0, invalid_count: 0, draft_count: 0, default_count: 0, event_log: { event_count: 0 } },
   lifecycleRecoveries = { lifecycle_count: 0, phase_count: 0, needs_recovery_count: 0, in_progress_count: 0, completed_count: 0, latest_recovery_count: 0, recommended_action_count: 0, failed_phase_count: 0, waiting_phase_count: 0 },
+  taskScheduler = { tick_count: 0, failed_stale_job_count: 0, auto_enqueued_job_count: 0, event_log: { event_count: 0 } },
   anchorProviderTrust = defaultAnchorProviderTrustBundle(),
   instances,
   runs,
@@ -15247,6 +15456,12 @@ function summarizeAuditReportCoverage({
     lifecycle_recovery_recommended_action_count: lifecycleRecoveries.recommended_action_count ?? 0,
     lifecycle_recovery_failed_phase_count: lifecycleRecoveries.failed_phase_count ?? 0,
     lifecycle_recovery_waiting_phase_count: lifecycleRecoveries.waiting_phase_count ?? 0,
+    task_scheduler_tick_count: taskScheduler.tick_count ?? 0,
+    task_scheduler_event_count: taskScheduler.event_log?.event_count ?? 0,
+    task_scheduler_latest_failed_stale_job_count: taskScheduler.failed_stale_job_count ?? 0,
+    task_scheduler_latest_auto_enqueued_job_count: taskScheduler.auto_enqueued_job_count ?? 0,
+    task_scheduler_daemon_status: taskScheduler.daemon?.status ?? null,
+    task_scheduler_daemon_failed_count: taskScheduler.daemon?.status === 'failed' ? 1 : 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,
@@ -15261,6 +15476,14 @@ function summarizeAuditReportCoverage({
     context_governance_rejected_count: runs.reduce((sum, run) => sum + run.context.governance_rejected_count, 0),
     unreviewed_promoted_context_count: runs.reduce((sum, run) => sum + (run.context.unreviewed_promoted_contexts?.length ?? 0), 0),
     policy_violation_count: runs.reduce((sum, run) => sum + run.policy_violations.length, 0),
+    task_queue_job_count: runs.reduce((sum, run) => sum + (run.task_runtime?.queue_count ?? 0), 0),
+    task_queue_failed_count: runs.reduce((sum, run) => sum + (run.task_runtime?.failed_count ?? 0), 0),
+    task_scheduler_stale_failed_job_count: runs.reduce((sum, run) => sum + (run.task_runtime?.stale_failed_count ?? 0), 0),
+    task_lease_count: runs.reduce((sum, run) => sum + (run.task_runtime?.lease_count ?? 0), 0),
+    task_lease_active_count: runs.reduce((sum, run) => sum + (run.task_runtime?.active_lease_count ?? 0), 0),
+    task_lease_expired_count: runs.reduce((sum, run) => sum + (run.task_runtime?.expired_lease_count ?? 0), 0),
+    task_lease_conflict_count: runs.reduce((sum, run) => sum + (run.task_runtime?.lease_conflict_count ?? 0), 0),
+    task_duplicate_skip_count: runs.reduce((sum, run) => sum + (run.task_runtime?.duplicate_skip_count ?? 0), 0),
     finding_count: findings.length,
     severity_counts: severityCounts
   };

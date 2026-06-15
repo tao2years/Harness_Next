@@ -86,4 +86,4 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 ## 后续缺口
 
 - Workbench 需要展示 task queue、task lease、scheduler session、stale retry 与 worker heartbeat。
-- Governance Audit 需要覆盖 task scheduler daemon / stale worker failure。
+- Governance Audit 覆盖已在 `docs/trace/2026-06-15-task-scheduler-governance-audit.md` 落地。

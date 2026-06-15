@@ -55,6 +55,6 @@ node --test test/kernel.test.mjs --test-name-pattern "task lease|runTaskWorker|T
 
 ## 后续缺口
 
-- Governance Audit 需要覆盖 task lease conflict、expired lease 和重复完成 skip。
+- Governance Audit 覆盖已在 `docs/trace/2026-06-15-task-scheduler-governance-audit.md` 落地。
 - Workbench UI 需要展示 task lease conflict、expired lease、skip 和 worker ownership。
 - 更复杂 DAG 需要继续设计并行 ready task 的预算分配策略。

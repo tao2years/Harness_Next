@@ -323,6 +323,198 @@ test('generateGovernanceAuditReport audits lifecycle recovery phases', async () 
   assert.deepEqual(finding.refs.phase_ids, ['auto_driver_queue']);
 });
 
+test('generateGovernanceAuditReport audits task scheduler and worker lease failures', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-scheduler-audit-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'task-scheduler-audit-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['task-audit-gate'],
+          tasks: [{ task_id: 'run-ci', capabilities: ['ci.run_check'] }]
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'task-audit-gate',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci audit', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        { capability_id: 'ci.run_check', adapter_id: 'ci', operation: 'run_check', enforceability: 'observed' }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' },
+          { capability: 'ci.run_check', resource_scope: 'repo', effect: 'allow_observed', enforceability: 'observed' }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'task scheduler audit validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-task-audit-stale',
+    request: 'task scheduler stale audit validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task scheduler stale audit validation',
+      inputs: {
+        'ci.run_check': {
+          check: 'stale',
+          command: process.execPath,
+          args: ['-e', 'console.log("stale")']
+        }
+      },
+      execution: { mode: 'automatic', auto_advance: true },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  const staleJob = await enqueueTaskExecution({ root, runId: 'run-task-audit-stale', actor: 'audit-test' });
+  const staleQueuePath = join(root, '.harness', 'runs', 'run-task-audit-stale', 'executions', 'tasks', 'queue', `${staleJob.job_id}.json`);
+  await writeFile(
+    staleQueuePath,
+    `${JSON.stringify({
+      ...staleJob,
+      status: 'running',
+      worker: 'lost-task-worker',
+      attempt_count: 1,
+      heartbeat_at: new Date(Date.now() - 60000).toISOString(),
+      updated_at: new Date(Date.now() - 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runTaskScheduler({
+    root,
+    actor: 'audit-task-scheduler',
+    staleJobMs: 1,
+    retryLimit: 1
+  });
+
+  await startRun({
+    root,
+    runId: 'run-task-audit-lease',
+    request: 'task worker lease audit validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath,
+    runRequest: {
+      request: 'task worker lease audit validation',
+      inputs: {
+        'ci.run_check': {
+          check: 'lease',
+          command: process.execPath,
+          args: ['-e', 'console.log("lease")']
+        }
+      },
+      execution: { mode: 'automatic', auto_advance: true },
+      trace: { provider: 'ccrt', required: false }
+    }
+  });
+  await enqueueTaskExecution({ root, runId: 'run-task-audit-lease', taskId: 'run-ci', actor: 'audit-test' });
+  const leaseDir = join(root, '.harness', 'runs', 'run-task-audit-lease', 'executions', 'tasks', 'leases');
+  await mkdir(leaseDir, { recursive: true });
+  await writeFile(
+    join(leaseDir, 'tdl-conflict.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      lease_id: 'tdl-conflict',
+      run_id: 'run-task-audit-lease',
+      stage_id: 'implementation',
+      task_id: 'run-ci',
+      status: 'active',
+      job_id: 'manual-conflict',
+      acquired_by: 'conflicting-worker',
+      acquired_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runTaskWorker({ root, runId: 'run-task-audit-lease', actor: 'audit-conflict-worker' });
+  await enqueueTaskExecution({ root, runId: 'run-task-audit-lease', taskId: 'run-ci', actor: 'audit-test' });
+  await writeFile(
+    join(leaseDir, 'tdl-conflict.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      lease_id: 'tdl-conflict',
+      run_id: 'run-task-audit-lease',
+      stage_id: 'implementation',
+      task_id: 'run-ci',
+      status: 'released',
+      job_id: 'manual-conflict',
+      acquired_by: 'conflicting-worker',
+      acquired_at: new Date(Date.now() - 120000).toISOString(),
+      expires_at: new Date(Date.now() - 60000).toISOString(),
+      released_at: new Date().toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await writeFile(
+    join(leaseDir, 'tdl-expired.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      lease_id: 'tdl-expired',
+      run_id: 'run-task-audit-lease',
+      stage_id: 'implementation',
+      task_id: 'run-ci',
+      status: 'active',
+      job_id: 'manual-expired',
+      acquired_by: 'expired-worker',
+      acquired_at: new Date(Date.now() - 120000).toISOString(),
+      expires_at: new Date(Date.now() - 60000).toISOString()
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await runTaskWorker({ root, runId: 'run-task-audit-lease', actor: 'audit-complete-worker' });
+  await enqueueTaskExecution({ root, runId: 'run-task-audit-lease', taskId: 'run-ci', actor: 'audit-test' });
+  await runTaskWorker({ root, runId: 'run-task-audit-lease', actor: 'audit-skip-worker' });
+
+  const daemonDir = join(root, '.harness', 'scheduler', 'tasks', 'daemon');
+  await mkdir(daemonDir, { recursive: true });
+  await writeFile(
+    join(daemonDir, 'latest.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      daemon_id: 'tdd-audit-failed',
+      status: 'failed',
+      actor: 'audit-daemon',
+      started_at: new Date(Date.now() - 1000).toISOString(),
+      failed_at: new Date().toISOString(),
+      error: 'task daemon crashed',
+      tick_count: 1
+    }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const report = await generateGovernanceAuditReport({ root, actor: 'audit-test' });
+  const body = JSON.parse(await readFile(report.report_path, 'utf8'));
+  const reasons = new Set(report.findings.map((finding) => finding.reason));
+  const leaseRun = body.runs.find((run) => run.run_id === 'run-task-audit-lease');
+
+  assert.equal(report.coverage.status, 'fail');
+  assert.equal(report.coverage.task_scheduler_stale_failed_job_count, 1);
+  assert.equal(report.coverage.task_scheduler_daemon_failed_count, 1);
+  assert.equal(report.coverage.task_lease_conflict_count, 1);
+  assert.equal(report.coverage.task_lease_expired_count, 1);
+  assert.equal(report.coverage.task_duplicate_skip_count, 1);
+  assert.equal(report.task_scheduler.daemon.status, 'failed');
+  assert.equal(leaseRun.task_runtime.lease_conflict_count, 1);
+  assert.equal(leaseRun.task_runtime.expired_lease_count, 1);
+  assert.equal(leaseRun.task_runtime.duplicate_skip_count, 1);
+  assert.equal(reasons.has('task_scheduler_stale_job_failed'), true);
+  assert.equal(reasons.has('task_scheduler_daemon_failed'), true);
+  assert.equal(reasons.has('task_worker_lease_conflict'), true);
+  assert.equal(reasons.has('task_lease_expired'), true);
+  assert.equal(reasons.has('task_duplicate_completed_skipped'), true);
+});
+
 test('compilePackage and createInstance write hash locked control files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-locks-'));
   await initWorkspace({ root });

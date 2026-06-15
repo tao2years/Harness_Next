@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Task Scheduler Governance Audit
+
+更新时间：2026-06-15
+
+Task Scheduler / Task Worker 的失败与冲突事实已经进入 Governance Audit。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-governance-audit.md
+```
+
+当前事实：
+- Governance Audit 报告新增 `task_scheduler`。
+- Run 审计新增 `runs[].task_runtime`。
+- Coverage 覆盖 stale task failure、daemon failed、lease conflict、expired lease、duplicate skip。
+- Findings 覆盖 `task_scheduler_daemon_failed`、`task_scheduler_stale_job_failed`、`task_worker_lease_conflict`、`task_lease_expired`、`task_duplicate_completed_skipped`。
+- 计数对文件事实与事件事实取最大值，避免同一事实重复计算。
+
+当前仍待深化：
+- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
+- Workbench Run 视图需要展示 task queue、lease conflict、expired lease、skip 与 worker ownership。
+- 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
+
 ## 最新记忆：Task Scheduler 同 Tick 连续消费
 
 更新时间：2026-06-15
@@ -20,8 +43,8 @@ docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
 - 当前测试证明 `prepare -> verify` 可在 `maxJobsPerRun = 2` 的单 tick 内完成。
 
 当前仍待深化：
-- Governance Audit 需要覆盖 task scheduler stale failure / daemon failure / lease conflict。
 - Workbench UI 需要展示 `auto_enqueues[]`、task queue、lease conflict、expired lease 和 skip。
+- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
 - 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Task 并发 Lease 冲突控制
@@ -44,8 +67,8 @@ docs/trace/2026-06-15-task-concurrency-lease-guard.md
 - 完成态判断复用同 stage 最新 execution record。
 
 当前仍待深化：
-- Governance Audit 需要覆盖 task lease conflict、expired lease 和重复完成 skip。
 - Workbench UI 需要展示 task lease conflict、expired lease、skip 和 worker ownership。
+- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
 - 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Task Scheduler Daemon 云端配置来源
@@ -72,7 +95,7 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 
 当前仍待深化：
 - Workbench UI 需要渲染 task scheduler daemon 与 DAG 推进明细。
-- Governance Audit 需要覆盖 task scheduler stale failure / daemon failure。
+- Workbench Governance Audit 面板需要展示 task scheduler / task runtime coverage 和 findings。
 - 更复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Auto Driver Daemon 云端配置来源

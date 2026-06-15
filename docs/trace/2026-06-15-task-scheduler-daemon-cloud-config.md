@@ -125,4 +125,4 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench snapshot expo
 
 - Task queue 并发 DAG 执行需要跨 worker lease 冲突控制。
 - Workbench UI 需要渲染 task scheduler daemon 明细。
-- Governance Audit 需要覆盖 task scheduler stale failure / daemon failure。
+- Governance Audit 覆盖已在 `docs/trace/2026-06-15-task-scheduler-governance-audit.md` 落地。
