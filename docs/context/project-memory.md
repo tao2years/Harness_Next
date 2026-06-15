@@ -1,5 +1,29 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Task Scheduler 同 Tick 连续消费
+
+更新时间：2026-06-15
+
+Task Scheduler 已经支持在同一个 tick 内按 `maxJobsPerRun` 预算连续消费自动续队任务。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
+```
+
+当前事实：
+- `runTaskScheduler()` 会在每个 eligible run 内循环读取 pending task job。
+- worker 产生 `execution.status = task_completed` 后，scheduler 才会根据 `next-action.json` 自动续队。
+- 自动续队的新 task job 可以在同一 tick 内继续被消费。
+- blocked / skipped / idle worker 不会触发自动续队，避免 stale projection 造成重复入队。
+- Scheduler record 新增 `results[].auto_enqueues[]`，并保留 `results[].auto_enqueue` 兼容字段。
+- 当前测试证明 `prepare -> verify` 可在 `maxJobsPerRun = 2` 的单 tick 内完成。
+
+当前仍待深化：
+- Governance Audit 需要覆盖 task scheduler stale failure / daemon failure / lease conflict。
+- Workbench UI 需要展示 `auto_enqueues[]`、task queue、lease conflict、expired lease 和 skip。
+- 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
+
 ## 最新记忆：Task 并发 Lease 冲突控制
 
 更新时间：2026-06-15
@@ -22,7 +46,7 @@ docs/trace/2026-06-15-task-concurrency-lease-guard.md
 当前仍待深化：
 - Governance Audit 需要覆盖 task lease conflict、expired lease 和重复完成 skip。
 - Workbench UI 需要展示 task lease conflict、expired lease、skip 和 worker ownership。
-- Scheduler tick 可进一步支持同一 tick 内循环消费自动续队 task。
+- 复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Task Scheduler Daemon 云端配置来源
 
@@ -49,7 +73,7 @@ docs/trace/2026-06-15-task-scheduler-daemon-cloud-config.md
 当前仍待深化：
 - Workbench UI 需要渲染 task scheduler daemon 与 DAG 推进明细。
 - Governance Audit 需要覆盖 task scheduler stale failure / daemon failure。
-- Scheduler tick 可进一步支持同一 tick 内循环消费自动续队 task。
+- 更复杂 DAG 需要继续设计并行 ready task 的预算分配策略。
 
 ## 最新记忆：Auto Driver Daemon 云端配置来源
 

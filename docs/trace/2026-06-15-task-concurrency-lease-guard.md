@@ -57,4 +57,4 @@ node --test test/kernel.test.mjs --test-name-pattern "task lease|runTaskWorker|T
 
 - Governance Audit 需要覆盖 task lease conflict、expired lease 和重复完成 skip。
 - Workbench UI 需要展示 task lease conflict、expired lease、skip 和 worker ownership。
-- Scheduler tick 可进一步支持在同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
+- 更复杂 DAG 需要继续设计并行 ready task 的预算分配策略。

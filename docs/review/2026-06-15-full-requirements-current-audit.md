@@ -2,6 +2,28 @@
 
 更新时间：2026-06-15
 
+## 最新审计增量：Task Scheduler 同 Tick 连续消费
+
+Task Scheduler 已经从跨 tick 推进自动续队 task，推进为同 tick 按预算连续消费：
+
+```text
+docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
+```
+
+已关闭的缺口：
+
+- 自动续队后的 task 不再必须等待下一次 scheduler tick。
+- `maxJobsPerRun` 成为同一 run 内连续推进 task DAG 的预算上限。
+- 只有 worker 真实产生 `task_completed` 后才触发自动续队，避免 blocked / skipped 场景重复入队。
+- Scheduler result 保留旧字段 `auto_enqueue`，并新增 `auto_enqueues[]` 用于完整记录同 tick 多次续队。
+- 测试已证明 `prepare -> verify` 可在单 tick 内完成并让 run 进入 `completed`。
+
+仍未完成的执行引擎成品缺口：
+
+- Governance Audit 尚未覆盖 task scheduler stale failure / daemon failure / lease conflict。
+- Workbench UI 尚未展示 `auto_enqueues[]`、task lease conflict、skip 与 expired lease。
+- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
+
 ## 最新审计增量：Task 并发 Lease 冲突控制
 
 Task Worker 已从记录 lease 推进为使用 lease 保护同 task 并发执行：
@@ -21,7 +43,7 @@ docs/trace/2026-06-15-task-concurrency-lease-guard.md
 
 - Governance Audit 尚未覆盖 task scheduler stale failure / daemon failure / lease conflict。
 - Workbench UI 尚未展示 task lease conflict、skip 与 expired lease。
-- Scheduler tick 尚未在同一 tick 内循环消费自动续队 task 到 `maxJobsPerRun` 上限。
+- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task Scheduler Daemon 与云端配置
 
@@ -63,8 +85,8 @@ docs/trace/2026-06-15-task-scheduler-next-action-auto-enqueue.md
 
 仍未完成的执行引擎成品缺口：
 
-- 当前自动续队按 tick 推进，尚未在同一 tick 内循环耗尽 `maxJobsPerRun`。
 - Workbench 尚未展示 auto enqueue 明细。
+- 更复杂 DAG 下的并行 ready task 预算分配策略尚未实现。
 
 ## 最新审计增量：Task Scoped Executor
 

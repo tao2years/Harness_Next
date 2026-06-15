@@ -1,5 +1,37 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Task Scheduler 同 Tick 连续消费
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Task Scheduler 从“每个 tick 只消费当前已有 pending job”推进为“在同一个 tick 内按 `maxJobsPerRun` 预算连续消费自动续队任务”。云端或 daemon 触发一次 scheduler tick 时，如果预算允许，可以把 `prepare -> verify` 这类 stage 内顺序 DAG 从首个 task 直接推进到 run 完成。
+
+已完成：
+
+- `runTaskScheduler()` 对每个 eligible run 增加同 tick 循环消费。
+- worker 真实产生 `execution.status = task_completed` 后，才读取 `next-action.json` 并自动续队后续 task。
+- 自动续队后的新 pending job 会在同一 tick 内继续被 worker 消费，直到达到 `maxJobsPerRun` 或没有 pending job。
+- 避免 blocked / skipped / idle worker 使用 stale `next-action.json` 反复自动入队。
+- Scheduler result 新增 `results[].auto_enqueues[]`，同时保留兼容字段 `results[].auto_enqueue`。
+- 测试覆盖单 tick 内完成 `prepare -> verify` DAG。
+
+本轮追踪文档：
+```text
+docs/trace/2026-06-15-task-scheduler-same-tick-drain.md
+```
+
+已通过验证：
+```text
+node --check src/runtime/kernel.mjs
+node --test test/kernel.test.mjs --test-name-pattern "same tick|auto-enqueued|runTaskScheduler|Task scheduler"
+```
+
+下一步优先级：
+1. Governance Audit 覆盖 task scheduler stale failure / daemon failure / lease conflict。
+2. Workbench UI 展示 `auto_enqueues[]`、task queue、lease conflict、skip 与 expired lease。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
+
 ## 最新增量：Task 并发 Lease 冲突控制
 
 更新时间：2026-06-15
@@ -30,7 +62,7 @@ node --test test/kernel.test.mjs --test-name-pattern "task lease|runTaskWorker|T
 下一步优先级：
 1. Governance Audit 覆盖 task scheduler stale failure / daemon failure / lease conflict。
 2. Workbench UI 展示 task queue、lease conflict、skip 与 expired lease。
-3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scheduler Daemon 与云端配置
 
@@ -69,7 +101,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench snapshot expo
 下一步优先级：
 1. Workbench UI 显示 task scheduler daemon 与 DAG 推进明细。
 2. Task scheduler daemon 与 lifecycle recovery / governance audit 的联动。
-3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scheduler Next-Action Auto Enqueue
 
@@ -85,7 +117,7 @@ node --test test/workbench.test.mjs --test-name-pattern "workbench snapshot expo
 - Scheduler record 新增 `auto_enqueued_job_count`。
 - 单 run result 新增 `auto_enqueue` 明细，记录自动续队的 `stage_id`、`task_id`、`job_id` 与原因。
 - 自动续队会复用现有 `task.scheduler.queued` 事件链，actor 标记为 `{scheduler}:auto-enqueue`。
-- 测试覆盖两轮 scheduler tick：第一轮执行 `prepare` 并自动 queue `verify`，第二轮执行 `verify` 后 run 完成。
+- 后续同 tick 连续消费已在 `docs/trace/2026-06-15-task-scheduler-same-tick-drain.md` 落地。
 
 本轮追踪文档：
 ```text
@@ -134,7 +166,7 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskWorker|runTaskSched
 下一步优先级：
 1. Workbench 展示 task scoped execution、task queue、lease 和 DAG 进度。
 2. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
-3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task Scheduler Worker / Lease / Stale Retry
 
@@ -168,7 +200,7 @@ node --test test/kernel.test.mjs --test-name-pattern "Task scheduler|runTaskWork
 下一步优先级：
 1. Workbench 消费 task queue / lease / scheduler projection，展示任务级运行面板。
 2. Governance Audit 覆盖 task scheduler daemon / stale worker failure。
-3. 同一 tick 内循环消费自动续队 task，直到达到 `maxJobsPerRun`。
+3. 更复杂 DAG 下的并行 ready task 预算分配策略。
 
 ## 最新增量：Task 后置验收 Evaluator
 

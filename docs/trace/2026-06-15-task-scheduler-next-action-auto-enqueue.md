@@ -65,10 +65,10 @@ node --test test/kernel.test.mjs --test-name-pattern "runTaskScheduler|auto-enqu
 - 第一轮 scheduler tick 执行 `prepare`。
 - Runtime 写出 `next-action.json` 指向 `verify`。
 - Scheduler 自动 queue `verify`。
-- 第二轮 scheduler tick 执行 `verify`，run 完成。
+- 同 tick 连续消费能力已在 `docs/trace/2026-06-15-task-scheduler-same-tick-drain.md` 落地。
 
 ## 后续缺口
 
 - Scheduler daemon 需要接入 ProjectProfile / RunRequest 默认参数和部署级 lock。
-- 同一 tick 内可以进一步支持自动续队后继续消费，直到达到 `maxJobsPerRun`。
 - Workbench 需要展示 auto enqueue 事实和 DAG 推进过程。
+- 更复杂 DAG 需要继续设计并行 ready task 的预算分配策略。

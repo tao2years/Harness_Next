@@ -6168,30 +6168,52 @@ export async function runTaskScheduler({
       });
       continue;
     }
-    const worker = await runTaskWorker({
-      root,
-      runId,
-      actor: `${actor}:worker`,
-      maxJobs: jobsPerRun
-    });
-    const autoEnqueue = await enqueueNextTaskFromProjection({
-      root,
-      runId,
-      runDir,
-      actor
-    });
+    let remainingJobBudget = jobsPerRun;
+    let runProcessedJobCount = 0;
+    const workerResults = [];
+    const autoEnqueues = [];
+    while (remainingJobBudget > 0) {
+      const currentPendingJobs = (await readTaskQueueJobs(runDir)).filter((job) => job.status === 'pending');
+      if (currentPendingJobs.length === 0) {
+        break;
+      }
+      const worker = await runTaskWorker({
+        root,
+        runId,
+        actor: `${actor}:worker`,
+        maxJobs: remainingJobBudget
+      });
+      if (worker.processed_count === 0) {
+        break;
+      }
+      runProcessedJobCount += worker.processed_count;
+      remainingJobBudget -= worker.processed_count;
+      workerResults.push(...worker.results);
+      const shouldAutoEnqueue = worker.results.some((result) => result.execution?.status === 'task_completed');
+      if (!shouldAutoEnqueue) {
+        continue;
+      }
+      const autoEnqueue = await enqueueNextTaskFromProjection({
+        root,
+        runId,
+        runDir,
+        actor
+      });
+      autoEnqueues.push(autoEnqueue);
+      autoEnqueuedJobCount += autoEnqueue.enqueued_count;
+    }
     processedRunCount += 1;
-    processedJobCount += worker.processed_count;
-    autoEnqueuedJobCount += autoEnqueue.enqueued_count;
+    processedJobCount += runProcessedJobCount;
     results.push({
       run_id: runId,
-      status: worker.processed_count > 0 ? 'processed' : 'idle',
+      status: runProcessedJobCount > 0 ? 'processed' : 'idle',
       pending_count: pendingJobs.length,
       reconciliation,
-      auto_enqueue: autoEnqueue,
+      auto_enqueue: autoEnqueues.at(-1) ?? { enqueued_count: 0, reason: 'not_requested' },
+      auto_enqueues: autoEnqueues,
       worker: {
-        processed_count: worker.processed_count,
-        results: worker.results.map((result) => ({
+        processed_count: runProcessedJobCount,
+        results: workerResults.map((result) => ({
           job_id: result.job?.job_id ?? null,
           job_status: result.job?.status ?? null,
           execution_status: result.execution?.status ?? null,

@@ -3094,7 +3094,7 @@ test('runTaskScheduler processes queued task jobs across runs', async () => {
   ]);
 });
 
-test('runTaskScheduler auto-enqueues the next executable task from next-action', async () => {
+test('runTaskScheduler consumes auto-enqueued next tasks within the same tick budget', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-task-scheduler-auto-enqueue-'));
   const compiled = await compilePackage({
     root,
@@ -3172,33 +3172,26 @@ test('runTaskScheduler auto-enqueues the next executable task from next-action',
     actor: 'task-scheduler-test'
   });
 
-  const firstTick = await runTaskScheduler({
+  const tick = await runTaskScheduler({
     root,
     actor: 'task-scheduler-test',
     maxRuns: 1,
-    maxJobsPerRun: 1
+    maxJobsPerRun: 2
   });
-  const queueAfterFirstTick = await readdir(
+  const queueAfterTick = await readdir(
     join(root, '.harness', 'runs', 'run-task-scheduler-auto-enqueue', 'executions', 'tasks', 'queue')
   );
-  const nextAction = JSON.parse(await readFile(join(root, '.harness', 'runs', 'run-task-scheduler-auto-enqueue', 'next-action.json'), 'utf8'));
 
-  assert.equal(firstTick.processed_job_count, 1);
-  assert.equal(firstTick.auto_enqueued_job_count, 1);
-  assert.equal(firstTick.results[0].auto_enqueue.task_id, 'verify');
-  assert.equal(queueAfterFirstTick.length, 2);
-  assert.equal(nextAction.next_action.task_id, 'verify');
-  assert.equal((await statusRun({ root, runId: 'run-task-scheduler-auto-enqueue' })).status, 'running');
-
-  const secondTick = await runTaskScheduler({
-    root,
-    actor: 'task-scheduler-test',
-    maxRuns: 1,
-    maxJobsPerRun: 1
-  });
-
-  assert.equal(secondTick.processed_job_count, 1);
-  assert.equal(secondTick.auto_enqueued_job_count, 0);
+  assert.equal(tick.processed_job_count, 2);
+  assert.equal(tick.auto_enqueued_job_count, 1);
+  assert.equal(tick.results[0].auto_enqueue.task_id, 'verify');
+  assert.equal(tick.results[0].auto_enqueues.length, 1);
+  assert.equal(tick.results[0].worker.processed_count, 2);
+  assert.deepEqual(
+    tick.results[0].worker.results.map((result) => result.execution_status),
+    ['task_completed', 'completed']
+  );
+  assert.equal(queueAfterTick.length, 2);
   assert.equal((await statusRun({ root, runId: 'run-task-scheduler-auto-enqueue' })).status, 'completed');
 });
 
