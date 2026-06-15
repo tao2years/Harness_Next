@@ -1,5 +1,28 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：Hook Gateway Approval Wait / Resume
+
+更新时间：2026-06-15
+
+Runtime 内部 Hook Gateway 的 `require_approval` 已经从普通阻断中分离出来。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
+```
+
+当前事实：
+- Runtime 内部 `before_capability` 遇到 `require_approval` 时返回 `approval_required`。
+- Runtime 内部 `require_approval` 不再写入 `hook.gateway.blocked`。
+- `recordAdapterInvocation()` 继续生成 `approval.requested` 和 pending approval 文件。
+- 审批通过后，`resumeCurrentStageExecution()` 可以继续执行 adapter 并完成 stage。
+- CodeAgentCLI host hook deny 行为保持不变。
+
+当前仍待深化：
+- Auto Driver 需要在 approval wait 后具备 lease 与自动 resume 能力。
+- Lifecycle 需要汇总 phase 级 approval wait / resume 状态。
+- Workbench 可以把 stage execution 中的 approval signal 自动带入 Approval Decision 表单。
+
 ## 最新记忆：Stage Executor Resume
 
 更新时间：2026-06-15
@@ -21,7 +44,7 @@ docs/trace/2026-06-15-stage-executor-resume.md
 - 已验证 blocked validation -> 补 evidence -> resume -> completed 的链路。
 
 当前仍待深化：
-- 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义需要单独明确。
+- 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义已在后续增量落地。
 - Auto Driver 需要后台队列、租约、暂停和自动 resume。
 - Lifecycle 需要 phase 级 resume / recover。
 

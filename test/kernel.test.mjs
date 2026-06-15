@@ -1540,6 +1540,116 @@ test('resumeCurrentStageExecution revalidates a blocked stage after evidence is 
   assert.equal(events.some((event) => event.type === 'stage.execution.resumed'), true);
 });
 
+test('resumeCurrentStageExecution continues an approval-required adapter stage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-stage-approval-resume-'));
+  const compiled = await compilePackage({
+    root,
+    spec: {
+      package_id: 'stage-approval-resume-flow',
+      version: '1.0.0',
+      stages: [
+        {
+          stage_id: 'implementation',
+          gates: ['ci-check'],
+          capabilities: ['ci.run_check']
+        }
+      ],
+      gates: [
+        {
+          gate_id: 'ci-check',
+          required_evidence: [{ kind: 'adapter_result', subject: 'ci check', status: 'success' }]
+        }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'ci.run_check',
+          adapter_id: 'ci',
+          operation: 'run_check',
+          enforceability: 'observed'
+        }
+      ],
+      policy: {
+        rules: [
+          {
+            capability: 'stage.execute',
+            resource_scope: 'repo',
+            effect: 'allow_observed',
+            enforceability: 'observed'
+          },
+          {
+            capability: 'ci.run_check',
+            resource_scope: 'repo',
+            effect: 'require_approval',
+            enforceability: 'enforced',
+            reason: 'ci check needs review'
+          }
+        ]
+      }
+    }
+  });
+  const instance = await createInstance({
+    root,
+    packageLockPath: compiled.packageLockPath,
+    request: 'stage approval resume validation'
+  });
+  await startRun({
+    root,
+    runId: 'run-stage-approval-resume',
+    request: 'stage approval resume validation',
+    packageLockPath: compiled.packageLockPath,
+    instanceLockPath: instance.instanceLockPath
+  });
+
+  const firstExecution = await executeCurrentStage({
+    root,
+    runId: 'run-stage-approval-resume',
+    inputs: {
+      'ci.run_check': {
+        check: 'unit',
+        command: process.execPath,
+        args: ['-e', 'console.log("stage-approval-resume-ok")']
+      }
+    }
+  });
+  const firstState = await statusRun({ root, runId: 'run-stage-approval-resume' });
+  const beforeCapabilityHook = firstExecution.hooks.find((hook) => hook.internal_slot === 'before_capability');
+
+  assert.equal(firstExecution.status, 'approval_required');
+  assert.equal(firstExecution.capabilities[0].status, 'approval_required');
+  assert.equal(firstExecution.capabilities[0].approval_id.startsWith('ap-'), true);
+  assert.equal(beforeCapabilityHook.status, 'approval_required');
+  assert.equal(beforeCapabilityHook.policy_effect, 'require_approval');
+  assert.equal(firstState.status, 'blocked');
+  assert.equal(firstState.blocked_reason, 'approval_required');
+
+  await recordApprovalDecision({
+    root,
+    runId: 'run-stage-approval-resume',
+    approvalId: firstExecution.capabilities[0].approval_id,
+    decision: 'approve',
+    approver: 'stage-owner',
+    reason: 'stage adapter resume approved'
+  });
+  const resumedExecution = await resumeCurrentStageExecution({
+    root,
+    runId: 'run-stage-approval-resume'
+  });
+  const state = await statusRun({ root, runId: 'run-stage-approval-resume' });
+  const events = await readEvents(join(root, '.harness', 'runs', 'run-stage-approval-resume', 'events.jsonl'));
+  const hookBlockedEvents = events.filter((event) => event.type === 'hook.gateway.blocked');
+
+  assert.equal(resumedExecution.resumed_from.execution_id, firstExecution.execution_id);
+  assert.equal(resumedExecution.capabilities[0].status, 'valid');
+  assert.equal(resumedExecution.capabilities[0].approval_id, firstExecution.capabilities[0].approval_id);
+  assert.equal(resumedExecution.validation.status, 'pass');
+  assert.equal(resumedExecution.status, 'completed');
+  assert.equal(state.status, 'completed');
+  assert.equal(events.some((event) => event.type === 'approval.requested'), true);
+  assert.equal(events.some((event) => event.type === 'approval.decided'), true);
+  assert.equal(events.some((event) => event.type === 'stage.execution.resumed'), true);
+  assert.equal(hookBlockedEvents.length, 0);
+});
+
 test('executeRunAutoDriver runs automatic RunRequest stages until completion', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-auto-driver-'));
   const compiled = await compilePackage({

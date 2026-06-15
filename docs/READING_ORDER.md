@@ -20,6 +20,7 @@
 10. `docs/trace/2026-06-15-hook-gateway-runtime.md`
 11. `docs/trace/2026-06-15-runtime-stage-executor.md`
 12. `docs/trace/2026-06-15-stage-executor-resume.md`
+13. `docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md`
 5. `docs/trace/2026-06-15-lifecycle-detail.md`
 6. `docs/trace/2026-06-15-lifecycle-orchestrator.md`
 7. `docs/trace/2026-06-15-formalized-evolution-governance-runtime.md`

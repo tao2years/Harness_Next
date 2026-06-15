@@ -1401,6 +1401,27 @@ docs/trace/2026-06-15-stage-executor-resume.md
 
 剩余缺口更新：
 - Stage executor resume / recover 已完成 blocked validation 首段闭环。
-- `require_approval` wait / resume 仍需调整内部 Hook Gateway 语义。
+- `require_approval` wait / resume 已在后续增量完成内部 Hook Gateway 语义调整。
 - Auto Driver 长任务队列、租约、暂停和自动 resume 仍需深化。
 - Lifecycle phase 级 resume / recover 仍需深化。
+
+# 最新更新：Hook Gateway Approval Wait / Resume
+
+本轮关闭 Runtime 内部 Hook Gateway 把 `require_approval` 误归类为普通阻断的缺口：`before_capability` 现在可以把审批需求传给 adapter invocation，由 Approval Broker 生成结构化审批请求，并在审批后通过 stage resume 继续执行。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
+```
+
+已关闭：
+- Runtime 内部 `before_capability` 的 `approval_required` 信号。
+- Runtime 内部 capability slot 不再为 `require_approval` 写 `hook.gateway.blocked`。
+- Adapter invocation approval request 与 stage resume 串联。
+- 审批通过后恢复 adapter execution、validation 和 advance。
+- Host hook deny 行为保持原状。
+
+剩余缺口更新：
+- Auto Driver approval wait 后的 lease 与自动 resume 仍需深化。
+- Lifecycle phase 级 approval wait / resume 汇总仍需深化。
+- Workbench approval signal 与审批表单自动联动仍需深化。

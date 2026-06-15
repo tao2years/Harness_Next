@@ -77,6 +77,6 @@ node --test test\workbench.test.mjs --test-name-pattern "app shell|stage executo
 
 ## 后续
 
-- `require_approval` 在内部 `before_capability` Hook Gateway slot 仍会先被 Gateway 阻断，后续需要明确 Hook Gateway 对 approval wait 的语义：是直接阻断，还是生成等待审批状态后交给 adapter invocation resume。
+- `require_approval` 在内部 `before_capability` Hook Gateway slot 的 wait / resume 语义已在 `docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md` 落地。
 - Auto Driver 仍需后台队列、租约、长任务暂停和自动 resume。
 - Lifecycle Orchestrator 仍需 phase 级 resume / recover。

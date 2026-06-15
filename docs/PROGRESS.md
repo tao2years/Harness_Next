@@ -1,5 +1,41 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：Hook Gateway Approval Wait / Resume
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 Runtime 内部 Hook Gateway 的 `require_approval` 从普通阻断中分离出来。`before_capability` 遇到 `require_approval` 时不再写 `hook.gateway.blocked`，而是返回 `approval_required` 信号，让 adapter invocation 继续进入既有 Approval Broker，生成结构化 approval request。审批通过后，`resumeCurrentStageExecution()` 可以继续执行该 capability 并完成 stage。
+
+已完成：
+
+- Runtime 内部 `before_capability` 支持 `approval_required` 状态。
+- Runtime 内部 `after_capability` 在 adapter 已恢复成功后回到 `observed`。
+- Host hook deny 行为保持不变，仍会写 `hook.gateway.blocked`。
+- Stage executor 的 approval-required adapter 可以经过 approval decision 后 resume。
+- 测试覆盖 approval-required stage、Hook Gateway deny、adapter approval 和 resume 链路。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --test test/kernel.test.mjs --test-name-pattern "approval-required adapter stage|Hook Gateway policy denies|adapter invocation approval|resumeCurrentStageExecution"
+node --test test/codeagentcli.test.mjs --test-name-pattern "runHookBridge routes denied"
+```
+
+下一步优先级：
+1. Auto Driver 长任务后台队列、租约和暂停恢复。
+2. Lifecycle phase 级 resume / recover。
+3. Workbench 将 stage execution 的 approval signal 与 Approval Decision 表单自动联动。
+4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+5. 默认策略集解析来源展示为更细的来源标签。
+
 ## 最新增量：Stage Executor Resume
 
 更新时间：2026-06-15
@@ -36,7 +72,7 @@ node --test test/workbench.test.mjs --test-name-pattern "app shell|stage executo
 ```
 
 下一步优先级：
-1. 明确内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义。
+1. 内部 Hook Gateway 对 `require_approval` 的 wait / resume 语义已在后续增量落地。
 2. Auto Driver 长任务后台队列、租约和暂停恢复。
 3. Lifecycle phase 级 resume / recover。
 4. `codeagentcli.execute` adapter 与外部项目真实 dogfood。

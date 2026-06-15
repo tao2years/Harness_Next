@@ -404,9 +404,9 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 
 ## 当前最高优先级
 
-1. Hook Gateway approval wait / resume：明确内部 `require_approval` 不应被误归类为普通阻断的运行语义。
-2. Auto Driver 后台队列、租约和暂停恢复：让自动驱动具备长任务控制能力。
-3. Lifecycle resume / recover：让生命周期启动链路可按 phase 恢复。
+1. Auto Driver 后台队列、租约和暂停恢复：让自动驱动具备长任务控制能力。
+2. Lifecycle resume / recover：让生命周期启动链路可按 phase 恢复。
+3. Workbench approval signal 联动：把 stage execution 中的 approval signal 自动带入审批操作。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。
 # 最新审计增量：ProjectProfile 默认策略集治理审查
@@ -468,6 +468,28 @@ docs/trace/2026-06-15-stage-executor-resume.md
 
 剩余缺口：
 
-- `require_approval` 在内部 Hook Gateway `before_capability` slot 的 wait / resume 语义仍需单独明确。
+- `require_approval` 在内部 Hook Gateway `before_capability` slot 的 wait / resume 语义已在后续增量落地。
 - Auto Driver 仍需后台队列、租约、暂停和自动 resume。
 - Lifecycle 仍需 phase 级 resume / recover。
+
+# 最新审计增量：Hook Gateway Approval Wait / Resume
+
+Runtime 内部 Hook Gateway 的 `require_approval` 已从普通阻断中分离出来：
+
+```text
+docs/trace/2026-06-15-hook-gateway-approval-wait-resume.md
+```
+
+已关闭的缺口：
+
+- Runtime 内部 `before_capability` 遇到 `require_approval` 时返回 `approval_required`。
+- Runtime 内部 capability slot 不再把 `require_approval` 写成 `hook.gateway.blocked`。
+- Adapter invocation 能继续生成结构化 `approval.requested`。
+- 审批通过后，stage resume 能继续 adapter execution 并完成 validation / advance。
+- CodeAgentCLI host hook deny 行为保持不变。
+
+剩余缺口：
+
+- Auto Driver 需要在 approval wait 后具备 lease 与自动 resume 能力。
+- Lifecycle 需要 phase 级 approval wait / resume 汇总。
+- Workbench 需要把 approval signal 与审批表单进一步联动。

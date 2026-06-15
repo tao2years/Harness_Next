@@ -4662,7 +4662,11 @@ export async function recordHookGatewayEvent({
     stageId: currentStage,
     rules: await mergedPolicyRules({ root, packageLock, instanceLock })
   });
-  const status = policyAllowsExecution(policy) ? 'observed' : 'blocked';
+  const status = hookGatewayStatusForPolicy(policy, {
+    provider,
+    internalSlot,
+    raw: normalizedEvent.raw ?? {}
+  });
   const hostEvent = await appendEvent(eventsPath, {
     run_id: resolvedRunId,
     type: status === 'blocked' ? 'hook.gateway.blocked' : normalizedEvent.type,
@@ -4783,6 +4787,23 @@ export async function recordHookGatewayEvent({
     evidencePath,
     policy
   };
+}
+
+function hookGatewayStatusForPolicy(policy, { provider, internalSlot, raw = {} } = {}) {
+  if (policyAllowsExecution(policy)) {
+    return 'observed';
+  }
+  if (
+    provider === 'runtime' &&
+    ['before_capability', 'after_capability'].includes(internalSlot) &&
+    policy.effect === 'require_approval'
+  ) {
+    if (internalSlot === 'after_capability' && raw.status && raw.status !== 'approval_required') {
+      return 'observed';
+    }
+    return 'approval_required';
+  }
+  return 'blocked';
 }
 
 export async function recordFileArtifactEvidence({
