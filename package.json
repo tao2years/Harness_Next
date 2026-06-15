@@ -13,6 +13,7 @@
     "cloud-api:smoke": "node scripts/cloud-api-smoke.mjs",
     "cloud-config:pull": "node scripts/cloud-config-pull.mjs",
     "cloud-config:release": "node scripts/cloud-config-release.mjs",
+    "trace-correlation:check": "node scripts/check-trace-correlation.mjs",
     "acceptance:plan": "node scripts/generate-acceptance-plan.mjs",
     "acceptance:report": "node scripts/generate-acceptance-report.mjs",
     "acceptance:run": "node scripts/run-acceptance.mjs",

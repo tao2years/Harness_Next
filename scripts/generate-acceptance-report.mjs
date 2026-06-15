@@ -51,6 +51,8 @@ async function collectReport({ root, runId }) {
   const cloudConfigReleases = await readJsonFiles(join(harnessRoot, 'cloud-config', 'releases'));
   const cloudApiSmokeRecords = await readJsonFiles(join(harnessRoot, 'cloud-api', 'smoke'));
   const dogfood = await collectDogfoodEvidence({ root, harnessRoot });
+  const traceCorrelationReportPath = join(root, 'docs', 'review', '2026-06-16-trace-correlation-report.md');
+  const traceCorrelationReport = await readTextIfExists(traceCorrelationReportPath);
   return {
     generated_at: new Date().toISOString(),
     root,
@@ -75,7 +77,9 @@ async function collectReport({ root, runId }) {
       dogfood_cloud_sync_count: dogfood.cloud_sync_records.length,
       dogfood_trace_correlation_count: dogfood.trace_correlations.length,
       dogfood_reports: dogfood.reports,
-      dogfood
+      dogfood,
+      trace_correlation_report_path: traceCorrelationReport ? traceCorrelationReportPath : null,
+      trace_correlation_report_summary: extractTraceCorrelationReportSummary(traceCorrelationReport)
     },
     progress_summary: extractProgressSummary(progress)
   };
@@ -114,6 +118,7 @@ function renderReport(report) {
 | Dogfood 报告 | ${report.artifacts.dogfood_report_count} |
 | Dogfood Cloud Sync 摘要 | ${report.artifacts.dogfood_cloud_sync_count} |
 | Dogfood Trace Correlation | ${report.artifacts.dogfood_trace_correlation_count} |
+| Trace Correlation 严格校验报告 | ${report.artifacts.trace_correlation_report_path ?? 'none'} |
 
 ## Dogfood 证据
 
@@ -134,6 +139,10 @@ ${report.artifacts.dogfood.trace_correlations.length > 0
 ## 进度摘要
 
 ${report.progress_summary || '未读取到 progress_table.md 摘要。'}
+
+## Trace Correlation 严格校验
+
+${report.artifacts.trace_correlation_report_summary || '尚未生成严格校验报告。'}
 
 ## 剩余缺口
 
@@ -168,6 +177,18 @@ function extractProgressSummary(text) {
     return lines.slice(0, 20).join('\n');
   }
   return lines.slice(start, start + 8).join('\n');
+}
+
+function extractTraceCorrelationReportSummary(text) {
+  if (!text) {
+    return '';
+  }
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.includes('| Run 数 |'));
+  if (start < 0) {
+    return lines.slice(0, 20).join('\n');
+  }
+  return lines.slice(start - 2, start + 8).join('\n');
 }
 
 async function collectDogfoodEvidence({ root, harnessRoot }) {

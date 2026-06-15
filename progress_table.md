@@ -8,7 +8,7 @@
 
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
-当前工作区状态：本轮不执行碎片化 dogfood 或全量测试；已修正成品级验收报告汇总口径，并补齐本地 Cloud API 项目级 token 签发/撤销/审计链。`npm run cloud-api:smoke -- --root D:\harness_repos\Harness_Next --project-id demo --run-id latest` 通过；随后 `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` 已重新生成报告，Dogfood 报告数为 3，Dogfood Trace Correlation 为 6，Cloud API Smoke 为 3，Cloud API Audit Events 为 8。
+当前工作区状态：本轮不执行碎片化 dogfood 或全量测试；已修正成品级验收报告汇总口径，补齐本地 Cloud API 项目级 token 签发/撤销/审计链，并新增 Trace Correlation 严格校验报告。`npm run cloud-api:smoke -- --root D:\harness_repos\Harness_Next --project-id demo --run-id latest` 通过；`npm run trace-correlation:check -- --root D:\harness_repos\Harness_Next --run-id all` 生成 partial 报告；随后 `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` 已重新生成报告，Dogfood 报告数为 3，Dogfood Trace Correlation 为 6，Cloud API Smoke 为 3，Cloud API Audit Events 为 8。
 
 ## 总体判断
 
@@ -46,7 +46,7 @@
 | Runtime Kernel 主链 | 已提交 | 75% | startRun、validate、advance、checkpoint、evidence、recovery 测试 | 长事务恢复、跨进程恢复、失败注入矩阵 | 12-24 小时 |
 | Policy / Hook Gateway | 已提交 | 70% | Hook bridge、policy decision、blocked hook 测试 | 更细 capability scope、团队策略包、云端策略下发 | 8-16 小时 |
 | Evidence / Checkpoint / Recovery | 已提交 | 82% | evidence、checkpoint replay、recovery execute 测试；Workbench 已从 validation failure 预填 command/file/adapter evidence 表单，并支持提交后自动校验 | Recovery 操作模板化、task 级恢复动作、真实演示报告 | 4-8 小时 |
-| Trace / ccrt 导入 | 已提交 | 80% | JSONL、SQLite、REST trace import 测试；`codeagentcli.execute` 已注入 Harness / CCRT correlation；MOCO run 已从真实 ccrt REST provider 拉取 `trace-e7e7a168053d8c3c` | trace graph 节点联动、与本次 adapter correlation 的严格匹配仍需深化 | 4-8 小时 |
+| Trace / ccrt 导入 | 已提交 | 82% | JSONL、SQLite、REST trace import 测试；`codeagentcli.execute` 已注入 Harness / CCRT correlation；MOCO run 已从真实 ccrt REST provider 拉取 `trace-e7e7a168053d8c3c`；本轮新增 `npm run trace-correlation:check` 只读严格校验报告，当前外部 dogfood 明确标记为 `correlation_only` | 继续补真实 ccrt 新会话，并把外部 dogfood 从 `correlation_only` 推进到同 correlation trace record 严格匹配 | 2-4 小时 |
 | Evolution 沉淀 | 已提交基础版 | 55% | candidates、review、promote、governance extraction 测试 | 自动 Lessons -> 规则/模板/策略闭环需要继续强化 | 12-24 小时 |
 | Task DAG Runtime | 已提交 | 80% | task DAG projection、constraints、confirmation、acceptance 测试 | 更细并发预算、失败恢复动作、task 级重试策略 | 8-16 小时 |
 | Task Queue / Worker / Lease | 已提交 | 85% | lease guard、heartbeat、stale retry、duplicate skip 测试 | 多 worker 压测、持久化锁强度、租约清理策略 | 6-12 小时 |
@@ -81,6 +81,8 @@
 | `scripts/cloud-api-server.mjs` | 新增项目级 token 签发、列出、撤销接口，并把 token issue/revoke 写入 Cloud API audit ledger | 待提交 |
 | `scripts/cloud-api-smoke.mjs` | 覆盖 bootstrap token 创建项目 token、项目 token 访问配置、撤销后 401、审计事件增长 | 待提交 |
 | `docs/review/2026-06-15-harness-next-acceptance-report.md` | 重新生成成品级验收报告，Dogfood 报告 3、Dogfood Cloud Sync 摘要 1、Dogfood Trace Correlation 6 | 待提交 |
+| `scripts/check-trace-correlation.mjs` 与 `docs/review/2026-06-16-trace-correlation-report.md` | 新增只读严格校验入口，区分 `strict_match` 与 `correlation_only`；当前外部 dogfood 仍为 `correlation_only` | 待提交 |
+| `package.json` | 新增 `trace-correlation:check` 脚本 | 待提交 |
 | `docs/trace/2026-06-16-cloud-api-token-rotation.md` | 记录 Cloud API token 轮换设计、接口和验收证据 | 待提交 |
 | `.harness/cloud-api/**` 与 `.harness/runs/dev-20260613/cloud-sync/**` | Cloud API smoke 生成的 token registry、release、sync、audit 和 smoke 证据 | 待提交 |
 | `progress_table.md` | 同步当前进度、证据口径和剩余缺口 | 待提交 |

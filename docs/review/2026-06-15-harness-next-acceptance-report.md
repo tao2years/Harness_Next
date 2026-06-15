@@ -1,6 +1,6 @@
 # Harness_Next 成品级验收报告
 
-生成时间：2026-06-15T17:00:06.499Z
+生成时间：2026-06-15T17:04:30.333Z
 
 工作区：`D:\harness_repos\Harness_Next`
 
@@ -26,6 +26,7 @@
 | Dogfood 报告 | 3 |
 | Dogfood Cloud Sync 摘要 | 1 |
 | Dogfood Trace Correlation | 6 |
+| Trace Correlation 严格校验报告 | D:\harness_repos\Harness_Next\docs\review\2026-06-16-trace-correlation-report.md |
 
 ## Dogfood 证据
 
@@ -64,6 +65,19 @@
 | 可追溯性 | 部分完成 | trace 文档和 git checkpoint 持续增加；dogfood 报告、cloud sync 摘要和 trace correlation 已纳入成品级验收报告索引；真实云端请求和新 ccrt 会话仍需进一步归档。 |
 
 ## 关键文档入口
+
+
+## Trace Correlation 严格校验
+
+| 指标 | 数量 |
+| --- | ---: |
+| Run 数 | 3 |
+| Evidence Correlation | 0 |
+| 严格匹配 | 0 |
+| 缺少 Trace Record | 0 |
+| 外部 Dogfood Correlation | 1 |
+
+## 本仓库 Run 严格匹配
 
 
 ## 剩余缺口
