@@ -29,6 +29,7 @@
 | `docs/review/2026-06-15-moco-dogfood-acceptance-report.md` | MOCO 外部项目 dogfood 复跑验收报告，记录 run、evidence、trace correlation 和剩余缺口。 |
 | `docs/review/2026-06-15-harness-next-acceptance-plan.md` | 成品级验收计划，固化统一验证步骤、命令和产物位置。 |
 | `docs/review/2026-06-15-harness-next-acceptance-report.md` | 成品级验收报告基线，汇总已有 run、cloud sync、cloud pull、dogfood 产物和剩余缺口。 |
+| `docs/review/2026-06-15-workbench-demo-report.md` | Workbench 演示报告基线，汇总当前工作台可见状态和操作入口。 |
 | `docs/design/harness-next-product-architecture.md` | 产品与架构设计主文档。 |
 | `docs/review/2026-06-15-full-requirements-current-audit.md` | 历史完整需求审计与增量记录。 |
 
@@ -50,7 +51,7 @@
 | Task Queue / Worker / Lease | 已提交 | 85% | lease guard、heartbeat、stale retry、duplicate skip 测试 | 多 worker 压测、持久化锁强度、租约清理策略 | 6-12 小时 |
 | Task Scheduler / Daemon | 已提交 | 80% | same tick drain、parallel ready budget、daemon config 测试 | per-stage / per-capability budget、优先级、资源池 | 8-16 小时 |
 | Governance Audit | 已提交 | 75% | cloud config、provider trust、task scheduler、lifecycle recovery audit 测试 | 审计报告 UX、风险分级策略、云端归档 | 8-16 小时 |
-| Workbench 总览 | 已提交 | 90% | packages、runs、context、trace、audit、scheduler 等页面；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单；补证据可勾选提交后自动校验；Run 行展示最新 Cloud Sync 回执状态并可展开详情；页面可触发 Cloud Sync 和 Cloud Config Pull，并展示最新 Cloud Config Pull 回执；Trace Graph 节点可跳转 Evidence / Trace / Event 详情面板 | 真实 Workbench 演示报告 | 2-4 小时 |
+| Workbench 总览 | 已提交 | 92% | packages、runs、context、trace、audit、scheduler 等页面；Run 行内已补 validate / recover / execute recovery 操作条，并能从缺失 evidence 预填 command/file/adapter 表单；补证据可勾选提交后自动校验；Run 行展示最新 Cloud Sync 回执状态并可展开详情；页面可触发 Cloud Sync 和 Cloud Config Pull，并展示最新 Cloud Config Pull 回执；Trace Graph 节点可跳转 Evidence / Trace / Event 详情面板；`npm run workbench:report` 可生成演示报告基线 | 真实 Workbench 操作录制/统一验收执行 | 2-4 小时 |
 | Workbench Task Runtime Detail | 已提交 | 80% | `681a3ca`，Lifecycle Detail 展示 queue / lease | 与 trace/evidence/event detail 节点联动 | 4-8 小时 |
 | Workbench Task DAG Readiness | 已提交 | 80% | `e8396ad`，Lifecycle Detail 展示 Task DAG readiness 和 constraint / acceptance 失败原因 | 增加节点点击联动和恢复入口 | 4-8 小时 |
 | codeagentcli plugin 装配 | 已提交 | 90% | `codeagentcli plugin validate .` 通过；MOCO 中已执行真实 `codeagentcli --plugin-dir D:\harness_repos\Harness_Next` dogfood | 长任务、失败恢复和验收报告继续补齐 | 4-8 小时 |

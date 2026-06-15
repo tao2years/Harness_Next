@@ -11,7 +11,8 @@
     "cloud-sync:mock": "node scripts/mock-cloud-sync-server.mjs",
     "cloud-config:pull": "node scripts/cloud-config-pull.mjs",
     "acceptance:plan": "node scripts/generate-acceptance-plan.mjs",
-    "acceptance:report": "node scripts/generate-acceptance-report.mjs"
+    "acceptance:report": "node scripts/generate-acceptance-report.mjs",
+    "workbench:report": "node scripts/generate-workbench-demo-report.mjs"
   },
   "engines": {
     "node": ">=20"
