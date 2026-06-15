@@ -21,7 +21,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 剩余缺口：
 
 - Cloud Config Center 到对应 Governance finding 的点击跳转。
-- ProjectProfile 默认策略集接入正式策略审查。
+- ProjectProfile 默认策略集已接入正式策略审查，剩余是配置中心展示解析来源。
 
 ## 最新审计增量：云端配置校验进入治理审查
 
@@ -44,7 +44,7 @@ docs/trace/2026-06-15-cloud-config-governance-findings.md
 
 - Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
 - 在配置中心 UI 中展示对应 Governance finding 的跳转。
-- 将 ProjectProfile 默认策略集接入发布前治理审查。
+- ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 
 ## 最新审计增量：云端 ProjectProfile 默认值推导
 
@@ -65,7 +65,7 @@ docs/trace/2026-06-15-cloud-project-profile-defaults.md
 
 因此，云端配置缺口已从“ProjectProfile 只能保存但不驱动后续配置”缩小为：
 
-- 将 ProjectProfile 默认策略集接入发布前治理审查。
+- ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 - 将 schema validation finding 纳入 Governance Audit Report。
 - 在 Workbench 配置中心展示默认值来源。
 
@@ -409,3 +409,24 @@ codeagentcli --dangerously-skip-permissions --plugin-dir D:\harness_repos\Harnes
 3. Workbench 配置面 schema 对齐：让 ProjectProfile / HarnessSpec / InstanceConfig / RunRequest 可视化编辑时即时校验。
 4. Template evolution versioning：让 formalized template improvement 进入模板版本链。
 5. 外部项目 dogfood：用真实 codeagentcli 验证端到端链路。
+# 最新审计增量：ProjectProfile 默认策略集治理审查
+
+`ProjectProfile.default_policy_set_ids` 已经从云端配置字段进入治理审查：
+
+```text
+docs/trace/2026-06-15-project-profile-default-policy-sets.md
+```
+
+已关闭的缺口：
+
+- Governance Audit Report 输出 `cloud_configs.default_policy_sets`。
+- 已保存 ProjectProfile 草稿会解析 `default_policy_set_ids[]`。
+- 默认策略集可解析到 active Formalized Evolution policy。
+- 默认策略集兼容解析到 registry package policy snapshot。
+- 未解析默认策略集生成 `project_profile_default_policy_set_unresolved` error finding。
+- Workbench `Cloud Config Governance` 卡片展示默认策略集解析覆盖度。
+
+剩余缺口：
+
+- Cloud Config Center 到 Governance finding 的点击跳转。
+- ProjectProfile 条目展示默认策略集解析来源。

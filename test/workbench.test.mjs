@@ -215,6 +215,7 @@ test('workbench server serves the app shell and snapshot api', async () => {
     assert.match(appScript, /renderCloudConfigs/);
     assert.match(appScript, /Cloud Config Governance/);
     assert.match(appScript, /cloud_config_invalid_count/);
+    assert.match(appScript, /project_profile_default_policy_set_unresolved_count/);
     assert.match(appScript, /cloud_config_schema_invalid/);
     assert.match(appScript, /populateCloudConfigEditor/);
     assert.match(appScript, /spec_source/);

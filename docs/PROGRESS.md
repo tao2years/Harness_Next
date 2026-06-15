@@ -1,5 +1,45 @@
 # Harness_Next 项目进度总览
 
+## 最新增量：ProjectProfile 默认策略集治理审查
+
+更新时间：2026-06-15
+当前分支：`wt/runtime-kernel-dev`
+
+本轮把 `ProjectProfile.default_policy_set_ids` 从云端配置字段推进为治理审查输入。用户或云端保存 ProjectProfile 后，默认策略集会在 Governance Audit Report 中解析到已有治理事实；无法解析的策略集会生成 error finding，并通过 failed audit 进入发布前治理门禁。
+
+已完成：
+
+- Governance Audit Report 新增 `cloud_configs.default_policy_sets`。
+- 已保存 ProjectProfile 草稿的 `default_policy_set_ids[]` 会解析到 active Formalized Evolution policy。
+- 兼容把 `package_id` 或 `package_id@version` 解析到 registry package policy snapshot。
+- 未解析策略集生成 `project_profile_default_policy_set_unresolved` error finding。
+- Coverage 新增默认策略集总数、已解析数和未解析数。
+- Workbench `Cloud Config Governance` 卡片展示默认策略集解析覆盖度。
+- 测试覆盖可解析策略集、缺失策略集、finding 和 Workbench 渲染入口。
+
+本轮追踪文档：
+
+```text
+docs/trace/2026-06-15-project-profile-default-policy-sets.md
+```
+
+已通过验证：
+
+```text
+node --check src/runtime/kernel.mjs
+node --check src/workbench/server.mjs
+node --test test/kernel.test.mjs --test-name-pattern "cloud config schema findings|default policy set"
+node --test test/workbench.test.mjs --test-name-pattern "app shell|contract publication governance review blocks failed audit state"
+```
+
+下一步优先级：
+1. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
+2. 将默认策略集解析结果展示到 Cloud Config Center 的 ProjectProfile 条目。
+3. Stage executor resume / recover。
+4. Auto Driver 长任务后台队列、租约和暂停恢复。
+5. Lifecycle resume / recover。
+6. `codeagentcli.execute` adapter 与外部项目真实 dogfood。
+
 ## 最新增量：Workbench 云端配置治理面板
 
 更新时间：2026-06-15
@@ -72,7 +112,7 @@ node --test test/workbench.test.mjs --test-name-pattern "contract publication go
 下一步优先级：
 
 1. Cloud Config Center 与 Governance Audit finding 建立点击跳转关系。
-2. 将 ProjectProfile 默认策略集接入发布前治理审查。
+2. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 3. Stage executor resume / recover。
 4. Auto Driver 长任务后台队列、租约和暂停恢复。
 5. Lifecycle resume / recover。
@@ -112,7 +152,7 @@ node --test test/cloud-config.test.mjs
 
 下一步优先级：
 
-1. 将 ProjectProfile 默认策略集接入发布前治理审查。
+1. ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 2. 将 schema validation finding 纳入 Governance Audit Report。
 3. Stage executor resume / recover。
 4. Auto Driver 长任务后台队列、租约和暂停恢复。

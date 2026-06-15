@@ -17,7 +17,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 仍需深化：
 - Cloud Config Center 到 Governance finding 的点击跳转。
-- ProjectProfile 默认策略集接入正式策略审查。
+- ProjectProfile 默认策略集已接入正式策略审查，剩余是配置中心展示解析来源。
 
 ## 最新更新：云端 ProjectProfile 默认值推导
 
@@ -36,7 +36,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 剩余缺口更新：
 
-- ProjectProfile 默认策略集仍需接入发布前治理审查。
+- ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 - schema validation finding 已进入 Governance Audit Report，剩余是配置中心到 finding 的点击跳转。
 - Workbench 配置中心需要展示默认值来源。
 
@@ -59,7 +59,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 - Workbench Governance Audit 面板已经展示 Cloud Config coverage，剩余是配置中心到 finding 的点击跳转。
 - 配置中心 UI 需要关联对应 Governance finding。
-- ProjectProfile 默认策略集仍需接入发布前治理审查。
+- ProjectProfile 默认策略集已接入发布前治理审查，剩余是配置中心展示解析来源。
 
 ## 最新更新：云端 RunRequest 草稿启动 Run
 
@@ -1345,3 +1345,22 @@ node --test test\workbench.test.mjs --test-name-pattern "snapshot summarizes"
 npm test
 codeagentcli plugin validate D:\harness_repos\Harness_Next
 ```
+# 最新更新：ProjectProfile 默认策略集治理审查
+
+本轮关闭 `ProjectProfile.default_policy_set_ids` 只能作为字段保存、不能进入治理审查的问题：已保存 ProjectProfile 草稿现在会在 Governance Audit Report 中解析默认策略集，缺失绑定会生成 error finding，并通过 failed audit 进入发布前治理门禁。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-project-profile-default-policy-sets.md
+```
+
+已关闭：
+- Governance Audit Report 新增 `cloud_configs.default_policy_sets`。
+- 默认策略集可解析到 active Formalized Evolution policy。
+- 默认策略集兼容解析到 registry package policy snapshot。
+- 未解析策略集生成 `project_profile_default_policy_set_unresolved`。
+- Workbench Cloud Config Governance 卡片展示默认策略集解析覆盖度。
+
+仍需深化：
+- Cloud Config Center 到 Governance finding 的点击跳转。
+- ProjectProfile 条目展示默认策略集解析来源。

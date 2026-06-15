@@ -98,6 +98,73 @@ test('generateGovernanceAuditReport reports invalid cloud config schema findings
   assert.match(finding.refs.failures.join('\n'), /default_runtime\.command/);
 });
 
+test('generateGovernanceAuditReport audits ProjectProfile default policy set bindings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-kernel-cloud-policy-set-audit-'));
+  await initWorkspace({ root });
+  const cloudConfigDir = join(root, '.harness', 'cloud-config');
+  const policyDir = join(root, '.harness', 'rules', 'policy', 'evolution');
+  await mkdir(cloudConfigDir, { recursive: true });
+  await mkdir(policyDir, { recursive: true });
+  await writeFile(
+    join(policyDir, 'org-default.json'),
+    `${JSON.stringify({
+      policy_id: 'org-default',
+      status: 'active',
+      source_candidate_id: 'candidate-org-default',
+      review_ref: { reviewer: 'policy-board', decision: 'accept' },
+      applied_at: new Date().toISOString(),
+      applied_by: 'policy-board',
+      policy_rules: [
+        {
+          capability: 'codeagentcli.execute',
+          resource_scope: 'repo',
+          effect: 'allow_observed',
+          enforceability: 'observed',
+          reason: 'default_org_policy'
+        }
+      ]
+    }, null, 2)}\n`,
+    'utf8'
+  );
+  await writeFile(
+    join(cloudConfigDir, 'project-profile.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      config_type: 'project_profile',
+      config_hash: 'policy-profile',
+      saved_at: new Date().toISOString(),
+      actor: 'test',
+      config: {
+        project_id: 'policy-project',
+        name: 'Policy Project',
+        primary_repo: { provider: 'local', url: root },
+        default_runtime: {
+          adapter_id: 'codeagentcli',
+          command: 'codeagentcli',
+          plugin_dir: root
+        },
+        default_policy_set_ids: ['org-default', 'missing-policy']
+      }
+    }, null, 2)}\n`,
+    'utf8'
+  );
+
+  const report = await generateGovernanceAuditReport({ root, actor: 'test' });
+  const finding = report.findings.find((item) =>
+    item.reason === 'project_profile_default_policy_set_unresolved'
+  );
+
+  assert.equal(report.coverage.status, 'fail');
+  assert.equal(report.coverage.project_profile_default_policy_set_count, 2);
+  assert.equal(report.coverage.project_profile_default_policy_set_resolved_count, 1);
+  assert.equal(report.coverage.project_profile_default_policy_set_unresolved_count, 1);
+  assert.equal(report.cloud_configs.default_policy_sets.resolved[0].source, 'formalized_evolution_policy');
+  assert.deepEqual(report.cloud_configs.default_policy_sets.resolved_policy_set_ids, ['org-default']);
+  assert.deepEqual(report.cloud_configs.default_policy_sets.unresolved_policy_set_ids, ['missing-policy']);
+  assert.equal(finding.severity, 'error');
+  assert.deepEqual(finding.refs.unresolved_policy_set_ids, ['missing-policy']);
+});
+
 test('compilePackage and createInstance write hash locked control files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'harness-kernel-locks-'));
   await initWorkspace({ root });

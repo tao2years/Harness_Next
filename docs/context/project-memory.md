@@ -1,5 +1,30 @@
 # Harness_Next 项目记忆
 
+## 最新记忆：ProjectProfile 默认策略集治理审查
+
+更新时间：2026-06-15
+
+`ProjectProfile.default_policy_set_ids` 已经进入 Governance Audit Report 和发布前治理门禁。
+
+追踪文档：
+```text
+docs/trace/2026-06-15-project-profile-default-policy-sets.md
+```
+
+当前事实：
+- Governance Audit Report 输出 `cloud_configs.default_policy_sets`。
+- 只审查已保存的 ProjectProfile 草稿，不审查内置默认样例。
+- 默认策略集可解析到 active Formalized Evolution policy。
+- 默认策略集也兼容解析到 registry package policy snapshot。
+- 未解析策略集生成 `project_profile_default_policy_set_unresolved` error finding。
+- Coverage 暴露默认策略集总数、已解析数和未解析数。
+- Workbench `Cloud Config Governance` 卡片展示默认策略集解析覆盖度。
+
+当前仍待深化：
+- Cloud Config Center 到 Governance finding 的点击跳转。
+- ProjectProfile 条目展示默认策略集解析来源。
+- 默认策略集解析结果与 Runtime policy decision 的更细粒度解释。
+
 ## 最新记忆：Workbench 云端配置治理面板
 
 更新时间：2026-06-15
@@ -20,7 +45,7 @@ docs/trace/2026-06-15-workbench-cloud-config-governance-panel.md
 
 当前仍待深化：
 - Cloud Config Center 到对应 Governance finding 的点击跳转。
-- ProjectProfile `default_policy_set_ids` 进入正式策略集审查。
+- ProjectProfile `default_policy_set_ids` 已进入正式策略集审查。
 - 外部项目 dogfood 中验证云端配置审计视图的真实可读性。
 
 ## 最新记忆：云端配置校验进入治理审查

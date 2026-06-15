@@ -81,11 +81,11 @@ node --test test/cloud-config.test.mjs
 ## 5. 当前边界
 
 - 当前只做默认值推导，不自动覆盖用户已经保存的 HarnessSpec、InstanceConfig 或 RunRequest 草稿。
-- `default_policy_set_ids` 已作为 ProjectProfile 字段保留，后续还需要进入 schema validation finding 和发布前治理审查。
+- `default_policy_set_ids` 已在 `docs/trace/2026-06-15-project-profile-default-policy-sets.md` 进入默认策略集治理审查。
 - 非 `codeagentcli` 的 runtime adapter 仍需要对应 adapter manifest 覆盖 `execute` operation，否则后续编译或运行会被 adapter coverage 校验阻断。
 
 ## 6. 后续
 
-1. 将 ProjectProfile 默认策略集接入发布前治理审查。
+1. ProjectProfile 默认策略集已接入发布前治理审查，后续需要在配置中心展示解析来源。
 2. 将 schema validation finding 纳入 Governance Audit Report。
 3. 在 Workbench 配置中心展示“默认值来自 ProjectProfile”的来源提示。

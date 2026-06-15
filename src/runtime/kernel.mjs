@@ -1842,6 +1842,11 @@ export async function generateGovernanceAuditReport({
   const anchorReceiptVerifications = await collectAnchorReceiptVerificationAuditReport(harnessRoot);
   const formalizedEvolutionGovernance = await collectFormalizedEvolutionGovernanceAuditReport(harnessRoot);
   const cloudConfigs = await collectCloudConfigAuditReport({ root });
+  cloudConfigs.default_policy_sets = collectProjectProfileDefaultPolicySetAudit({
+    cloudConfigs,
+    formalizedEvolutionGovernance,
+    registry
+  });
   const instances = await collectInstanceAuditReport(harnessRoot);
   const runIds = runId
     ? [await resolveRunId(root, runId)]
@@ -9142,7 +9147,10 @@ async function collectCloudConfigAuditReport({ root }) {
       ok: entry.validation?.ok === true,
       failure_count: entry.validation?.failures?.length ?? 0,
       failures: entry.validation?.failures ?? []
-    }
+    },
+    default_policy_set_ids: entry.config_type === 'project_profile' && entry.validation?.ok === true
+      ? normalizeStringList(entry.config?.default_policy_set_ids)
+      : []
   }));
   return {
     storage_root: center.storage_root,
@@ -9154,6 +9162,65 @@ async function collectCloudConfigAuditReport({ root }) {
     draft_count: entries.filter((entry) => entry.source === 'draft').length,
     default_count: entries.filter((entry) => entry.source === 'default').length,
     entries
+  };
+}
+
+function collectProjectProfileDefaultPolicySetAudit({ cloudConfigs, formalizedEvolutionGovernance, registry }) {
+  const projectProfile = (cloudConfigs.entries ?? []).find((entry) => entry.config_type === 'project_profile') ?? null;
+  const requestedPolicySetIds = projectProfile?.source === 'draft' && projectProfile.validation?.ok
+    ? normalizeStringList(projectProfile.default_policy_set_ids)
+    : [];
+  const formalizedPolicies = new Map(
+    (formalizedEvolutionGovernance.records ?? [])
+      .filter((record) => record.kind === 'policy' && record.status === 'active')
+      .map((record) => [record.id, record])
+  );
+  const packagePolicies = new Map();
+  for (const snapshot of registry.package_policy_snapshots ?? []) {
+    packagePolicies.set(snapshot.package_id, snapshot);
+    packagePolicies.set(`${snapshot.package_id}@${snapshot.version}`, snapshot);
+  }
+  const resolved = [];
+  const unresolved = [];
+  for (const policySetId of requestedPolicySetIds) {
+    const formalizedPolicy = formalizedPolicies.get(policySetId);
+    if (formalizedPolicy) {
+      resolved.push({
+        policy_set_id: policySetId,
+        source: 'formalized_evolution_policy',
+        status: formalizedPolicy.status,
+        policy_rule_count: formalizedPolicy.policy_rule_count ?? 0,
+        target_path: formalizedPolicy.target_path ?? null,
+        target_hash: formalizedPolicy.target_hash ?? null
+      });
+      continue;
+    }
+    const packagePolicy = packagePolicies.get(policySetId);
+    if (packagePolicy) {
+      resolved.push({
+        policy_set_id: policySetId,
+        source: 'package_policy_snapshot',
+        status: packagePolicy.status,
+        package_id: packagePolicy.package_id,
+        version: packagePolicy.version,
+        package_hash: packagePolicy.package_hash ?? null,
+        policy_rule_count: packagePolicy.rule_count ?? 0,
+        signature_status: packagePolicy.signature_status ?? 'unknown'
+      });
+      continue;
+    }
+    unresolved.push(policySetId);
+  }
+  return {
+    source: projectProfile?.source ?? null,
+    project_profile_config_hash: projectProfile?.config_hash ?? null,
+    requested_count: requestedPolicySetIds.length,
+    resolved_count: resolved.length,
+    unresolved_count: unresolved.length,
+    requested_policy_set_ids: requestedPolicySetIds,
+    resolved_policy_set_ids: resolved.map((item) => item.policy_set_id),
+    unresolved_policy_set_ids: unresolved,
+    resolved
   };
 }
 
@@ -10667,6 +10734,21 @@ function summarizeAuditFindings({
       });
     }
   }
+  const defaultPolicySets = cloudConfigs?.default_policy_sets ?? null;
+  if ((defaultPolicySets?.unresolved_count ?? 0) > 0) {
+    findings.push({
+      severity: 'error',
+      subject: 'cloud_config.project_profile.default_policy_set_ids',
+      reason: 'project_profile_default_policy_set_unresolved',
+      detail: `ProjectProfile references unresolved default policy set(s): ${defaultPolicySets.unresolved_policy_set_ids.join(', ')}`,
+      refs: {
+        project_profile_config_hash: defaultPolicySets.project_profile_config_hash ?? null,
+        requested_policy_set_ids: defaultPolicySets.requested_policy_set_ids,
+        resolved_policy_set_ids: defaultPolicySets.resolved_policy_set_ids,
+        unresolved_policy_set_ids: defaultPolicySets.unresolved_policy_set_ids
+      }
+    });
+  }
   for (const verification of anchorReceiptVerifications?.verifications ?? []) {
     if (verification.status !== 'verified') {
       findings.push({
@@ -11353,6 +11435,9 @@ function summarizeAuditReportCoverage({
     cloud_config_draft_count: cloudConfigs.draft_count ?? 0,
     cloud_config_default_count: cloudConfigs.default_count ?? 0,
     cloud_config_event_count: cloudConfigs.event_log?.event_count ?? 0,
+    project_profile_default_policy_set_count: cloudConfigs.default_policy_sets?.requested_count ?? 0,
+    project_profile_default_policy_set_resolved_count: cloudConfigs.default_policy_sets?.resolved_count ?? 0,
+    project_profile_default_policy_set_unresolved_count: cloudConfigs.default_policy_sets?.unresolved_count ?? 0,
     package_policy_count: registry.package_policy_snapshots.length,
     instance_count: instances.length,
     run_count: runs.length,
