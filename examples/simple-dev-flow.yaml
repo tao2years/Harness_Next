@@ -1,0 +1,65 @@
+workflow:
+  id: simple-dev-flow
+  name: Simple Dev Flow
+  version: 1.0.0
+  description: Requirement analysis to implementation to validation.
+
+  stages:
+    - id: requirement
+      name: Requirement Analysis
+      description: Clarify goals, boundaries, inputs, outputs, and acceptance criteria.
+      steps:
+        - analyze-requirement
+
+    - id: implementation
+      name: Design And Implementation
+      description: Create a design and implement the requested change.
+      steps:
+        - design-solution
+        - implement-code
+
+    - id: validation
+      name: Validation
+      description: Run verification and summarize results.
+      steps:
+        - run-validation
+
+  steps:
+    - id: analyze-requirement
+      stage: requirement
+      name: Analyze Requirement
+      command:
+        type: prompt
+        prompt: |
+          Analyze the user request. Clarify goals, boundaries, inputs, outputs, and acceptance criteria.
+      outputs:
+        - requirement.md
+
+    - id: design-solution
+      stage: implementation
+      name: Design Solution
+      command:
+        type: prompt
+        prompt: |
+          Based on requirement.md, produce a concise technical design.
+      outputs:
+        - design.md
+
+    - id: implement-code
+      stage: implementation
+      name: Implement Code
+      command:
+        type: prompt
+        prompt: |
+          Based on requirement.md and design.md, implement the requested change and summarize the edits.
+      outputs:
+        - implementation-summary.md
+
+    - id: run-validation
+      stage: validation
+      name: Run Validation
+      command:
+        type: shell
+        command: harness:auto-validate
+      outputs:
+        - validation-report.md

@@ -1,0 +1,25 @@
+{
+  "name": "harness-pro",
+  "version": "0.1.0",
+  "description": "Harness MVP workflow runtime and CodeAgentCLI plugin builder.",
+  "type": "module",
+  "bin": {
+    "harness": "./src/cli/index.js"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "dashboard": "next dev",
+    "cli": "node src/cli/index.js",
+    "test": "node tests/run-tests.js",
+    "build": "next build"
+  },
+  "dependencies": {
+    "next": "^16.0.7",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
