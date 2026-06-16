@@ -1,0 +1,7 @@
+{
+  "change_id": "change-standard-flow",
+  "test_command": "npm test",
+  "implementation_prompt": "/harness-next:harness run status --root . --run-id latest",
+  "trace_provider": "ccrt",
+  "trace_required": false
+}

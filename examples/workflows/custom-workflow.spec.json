@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "package_id": "custom-software-workflow",
+  "version": "1.0.0",
+  "entry_stage": "requirement_analysis",
+  "stages": [
+    {
+      "stage_id": "requirement_analysis",
+      "title": "Requirement Analysis",
+      "gates": ["requirement-ready"],
+      "capabilities": [],
+      "checkpoint": { "trigger": "stage.entered" },
+      "recovery": { "routes": ["collect_required_evidence", "revise_requirement"] },
+      "tasks": [
+        {
+          "task_id": "write-spec",
+          "title": "Write requirement spec",
+          "capabilities": [],
+          "previous_tasks": [],
+          "acceptance": [{ "expression": "file_exists", "path": ".harness/changes/{{change_id}}/spec.md" }]
+        }
+      ]
+    },
+    {
+      "stage_id": "implementation",
+      "title": "Implementation",
+      "gates": ["implementation-ready"],
+      "capabilities": ["codeagentcli.execute"],
+      "checkpoint": { "trigger": "stage.entered" },
+      "recovery": { "routes": ["collect_required_evidence", "rerun_validation"] },
+      "tasks": [
+        {
+          "task_id": "run-codeagentcli",
+          "title": "Run codeagentcli action",
+          "capabilities": ["codeagentcli.execute"],
+          "previous_tasks": [],
+          "acceptance": [
+            { "expression": "evidence_exists", "kind": "adapter_result", "subject": "custom codeagentcli action" }
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "validation",
+      "title": "Validation",
+      "gates": ["validation-ready"],
+      "capabilities": [],
+      "checkpoint": { "trigger": "stage.entered" },
+      "recovery": { "routes": ["collect_required_evidence", "rerun_validation"] },
+      "tasks": [
+        {
+          "task_id": "record-tests",
+          "title": "Record test result",
+          "capabilities": [],
+          "previous_tasks": [],
+          "acceptance": [{ "expression": "evidence_exists", "kind": "command_result", "subject": "{{test_command}}" }]
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    { "from": "requirement_analysis", "to": "implementation", "condition": "requirement-ready.pass" },
+    { "from": "implementation", "to": "validation", "condition": "implementation-ready.pass" }
+  ],
+  "gates": [
+    { "gate_id": "requirement-ready", "required_evidence": [{ "kind": "file_artifact", "subject": "spec.md" }] },
+    { "gate_id": "implementation-ready", "required_evidence": [{ "kind": "adapter_result", "subject": "custom codeagentcli action" }] },
+    { "gate_id": "validation-ready", "required_evidence": [{ "kind": "command_result", "subject": "{{test_command}}" }] }
+  ],
+  "capability_bindings": [
+    {
+      "capability_id": "codeagentcli.execute",
+      "adapter_id": "codeagentcli",
+      "operation": "execute",
+      "enforceability": "enforced",
+      "defaults": {
+        "command": "codeagentcli",
+        "prompt": "{{implementation_prompt}}",
+        "output_format": "json"
+      }
+    }
+  ],
+  "policy": {
+    "rules": [
+      { "capability": "stage.execute", "resource_scope": "repo", "effect": "allow", "enforceability": "enforced" },
+      { "capability": "codeagentcli.execute", "resource_scope": "repo", "effect": "allow", "enforceability": "enforced" },
+      { "capability": "bash_command", "resource_scope": "repo", "effect": "allow", "enforceability": "enforced" }
+    ]
+  },
+  "trace": { "provider": "{{trace_provider}}", "required": "{{trace_required}}" },
+  "context": { "items": [] },
+  "evolution": { "candidate_types": ["pattern", "pitfall", "template_improvement"] },
+  "dependencies": []
+}

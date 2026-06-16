@@ -1,0 +1,31 @@
+{
+  "root": "D:\\harness_repos\\Harness_Next\\.tmp\\standard-workflow-smoke",
+  "run_id": "run-standard-workflow-smoke",
+  "change_id": "change-standard-flow",
+  "package_lock_path": "D:\\harness_repos\\Harness_Next\\.tmp\\standard-workflow-smoke\\.harness\\packages\\software-delivery-standard-smoke\\1.0.0\\package.lock.json",
+  "instance_lock_path": "D:\\harness_repos\\Harness_Next\\.tmp\\standard-workflow-smoke\\.harness\\instances\\inst-00f1daa34c1f\\instance.lock.json",
+  "run_path": "D:\\harness_repos\\Harness_Next\\.tmp\\standard-workflow-smoke\\.harness\\runs\\run-standard-workflow-smoke",
+  "stages": [
+    {
+      "stage_id": "requirement_analysis",
+      "execution_status": "advanced"
+    },
+    {
+      "stage_id": "solution_design",
+      "execution_status": "advanced"
+    },
+    {
+      "stage_id": "code_development",
+      "execution_status": "advanced"
+    },
+    {
+      "stage_id": "test_validation",
+      "execution_status": "completed"
+    }
+  ],
+  "validation_status": "pass",
+  "final_advance_status": "completed",
+  "current_stage": "test_validation",
+  "run_status": "completed",
+  "status": "passed"
+}

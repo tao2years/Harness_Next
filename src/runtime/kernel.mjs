@@ -431,6 +431,145 @@ export async function checkPackageCompatibility({
 const BUILTIN_TEMPLATES = [
   {
     schema_version: 1,
+    template_id: 'software-delivery-standard',
+    template_version: '1.0.0',
+    name: 'Software Delivery Standard',
+    description: '需求分析、方案设计、代码开发、测试验证的通用软件工程交付流程模板。',
+    category: 'software-delivery',
+    tags: ['sdlc', 'default', 'workflow'],
+    source: 'builtin',
+    parameter_schema: {
+      schema_version: 1,
+      fields: [
+        { name: 'change_id', type: 'string', required: false, default: 'change-001', description: '标准流程实例使用的变更目录 ID。' },
+        { name: 'test_command', type: 'string', required: false, default: 'npm test', description: '测试验证阶段要求的命令证据 subject。' },
+        { name: 'implementation_prompt', type: 'string', required: false, default: '/harness-next:harness run status --root . --run-id latest', description: '代码开发阶段传给 codeagentcli.execute 的默认动作。' },
+        { name: 'trace_provider', type: 'string', required: false, default: 'ccrt', description: 'Package 记录的 trace provider。' },
+        { name: 'trace_required', type: 'boolean', required: false, default: false, description: '是否强制要求 trace evidence。' }
+      ]
+    },
+    parameter_defaults: {
+      change_id: 'change-001',
+      test_command: 'npm test',
+      implementation_prompt: '/harness-next:harness run status --root . --run-id latest',
+      trace_provider: 'ccrt',
+      trace_required: false
+    },
+    spec: {
+      schema_version: 1,
+      package_id: 'software-delivery-standard',
+      version: '1.0.0',
+      entry_stage: 'requirement_analysis',
+      terminal_stages: ['test_validation'],
+      stages: [
+        {
+          stage_id: 'requirement_analysis',
+          title: '需求分析',
+          gates: ['requirement-analysis-ready'],
+          capabilities: [],
+          checkpoint: { trigger: 'stage.entered' },
+          recovery: { routes: ['collect_required_evidence', 'revise_requirement'] },
+          tasks: [
+            {
+              task_id: 'collect-requirements',
+              title: '澄清需求与验收目标',
+              capabilities: [],
+              previous_tasks: [],
+              acceptance: [{ expression: 'file_exists', path: '.harness/changes/{{change_id}}/spec.md' }]
+            }
+          ]
+        },
+        {
+          stage_id: 'solution_design',
+          title: '方案设计',
+          gates: ['solution-design-ready'],
+          capabilities: [],
+          checkpoint: { trigger: 'stage.entered' },
+          recovery: { routes: ['collect_required_evidence', 'revise_design'] },
+          tasks: [
+            {
+              task_id: 'write-solution-design',
+              title: '形成实现方案、风险和取舍',
+              capabilities: [],
+              previous_tasks: [],
+              acceptance: [{ expression: 'file_exists', path: '.harness/changes/{{change_id}}/design.md' }]
+            }
+          ]
+        },
+        {
+          stage_id: 'code_development',
+          title: '代码开发',
+          gates: ['code-development-ready'],
+          capabilities: ['codeagentcli.execute'],
+          checkpoint: { trigger: 'stage.entered' },
+          recovery: { routes: ['collect_required_evidence', 'rerun_validation'] },
+          tasks: [
+            {
+              task_id: 'execute-codeagentcli-action',
+              title: '执行 codeagentcli 开发动作并沉淀 adapter evidence',
+              capabilities: ['codeagentcli.execute'],
+              previous_tasks: [],
+              acceptance: [{ expression: 'evidence_exists', kind: 'adapter_result', subject: 'codeagentcli development action' }]
+            }
+          ]
+        },
+        {
+          stage_id: 'test_validation',
+          title: '测试验证',
+          gates: ['test-validation-ready'],
+          capabilities: [],
+          checkpoint: { trigger: 'stage.entered' },
+          recovery: { routes: ['collect_required_evidence', 'rerun_validation'] },
+          tasks: [
+            {
+              task_id: 'record-test-result',
+              title: '记录测试命令结果并完成验证',
+              capabilities: [],
+              previous_tasks: [],
+              acceptance: [{ expression: 'evidence_exists', kind: 'command_result', subject: '{{test_command}}' }]
+            }
+          ]
+        }
+      ],
+      transitions: [
+        { from: 'requirement_analysis', to: 'solution_design', condition: 'requirement-analysis-ready.pass' },
+        { from: 'solution_design', to: 'code_development', condition: 'solution-design-ready.pass' },
+        { from: 'code_development', to: 'test_validation', condition: 'code-development-ready.pass' }
+      ],
+      gates: [
+        { gate_id: 'requirement-analysis-ready', required_evidence: [{ kind: 'file_artifact', subject: 'spec.md' }] },
+        { gate_id: 'solution-design-ready', required_evidence: [{ kind: 'file_artifact', subject: 'design.md' }] },
+        { gate_id: 'code-development-ready', required_evidence: [{ kind: 'adapter_result', subject: 'codeagentcli development action' }] },
+        { gate_id: 'test-validation-ready', required_evidence: [{ kind: 'command_result', subject: '{{test_command}}' }] }
+      ],
+      capability_bindings: [
+        {
+          capability_id: 'codeagentcli.execute',
+          adapter_id: 'codeagentcli',
+          operation: 'execute',
+          enforceability: 'enforced',
+          defaults: {
+            command: 'codeagentcli',
+            prompt: '{{implementation_prompt}}',
+            output_format: 'json'
+          }
+        }
+      ],
+      policy: {
+        rules: [
+          { capability: 'stage.execute', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' },
+          { capability: 'codeagentcli.execute', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' },
+          { capability: 'bash_command', resource_scope: 'repo', effect: 'allow', enforceability: 'enforced' }
+        ]
+      },
+      trace: { provider: '{{trace_provider}}', required: '{{trace_required}}' },
+      context: { items: [] },
+      evolution: { candidate_types: ['pattern', 'pitfall', 'template_improvement'] },
+      dependencies: []
+    }
+  },
+  {
+    schema_version: 1,
     template_id: 'frontend-feature-delivery',
     template_version: '1.0.0',
     name: 'Frontend Feature Delivery',
@@ -10411,7 +10550,7 @@ async function evaluateTaskConstraint({ root, runDir, stageId, constraint }) {
       );
     }
     if (expression === 'evidence_exists') {
-      const evidence = await readEvidenceRecords(runDir);
+      const evidence = await readEvidenceRecords(join(runDir, 'evidence'));
       const matched = evidence.some((record) =>
         (!constraint.kind || record.kind === constraint.kind) &&
         (!constraint.subject || record.subject === constraint.subject) &&
@@ -10743,6 +10882,9 @@ function resolveStageAutoAdvance(autoAdvance, runRequestFacts) {
 function inputForCapability(inputs, capability, binding) {
   const adapterOperationKey = `${binding.adapter_id}.${binding.operation}`;
   const operationKey = binding.operation;
+  const defaults = binding.defaults && typeof binding.defaults === 'object' && !Array.isArray(binding.defaults)
+    ? structuredClone(binding.defaults)
+    : {};
   const candidates = [
     inputs[capability],
     inputs[adapterOperationKey],
@@ -10752,7 +10894,7 @@ function inputForCapability(inputs, capability, binding) {
   const selected = candidates.find((candidate) => {
     return candidate && typeof candidate === 'object' && !Array.isArray(candidate);
   });
-  return selected ? structuredClone(selected) : {};
+  return selected ? { ...defaults, ...structuredClone(selected) } : defaults;
 }
 
 async function loadStageExecutionResumeContext({ runDir, runId, stageId, executionId }) {
