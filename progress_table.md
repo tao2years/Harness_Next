@@ -8,6 +8,8 @@
 
 本轮新增状态：基础主链路已经打通并验证，路径为“用户配置 / Workflow 意图 -> HarnessSpec -> PackageLock -> InstanceLock -> Run -> codeagentcli plugin 加载 -> Evidence -> Validation”。新增内置模板 `software-delivery-standard@1.0.0`，覆盖“需求分析 -> 方案设计 -> 代码开发 -> 测试验证”；新增 `readme_init.md` 作为使用入口；新增 `npm run workflow:standard:smoke`，已跑通标准流程并生成 `docs/review/standard-workflow-smoke.md` / `.json`，Run 最终状态为 `completed`。同时补充用户自定义 Workflow 示例 `examples/workflows/custom-workflow.spec.json` 和参数文件，已验证可通过 `template create` / `template instantiate` 生成自定义 PackageLock，标准流程不是写死路径。
 
+产品方向重置：当前 Workbench 仍偏 Runtime 调试台，下一步应优先改成“Workflow Studio + Package/Plugin 发布 + codeagentcli 使用闭环”。新 session 接入请先阅读 `docs/handoff/2026-06-16-workbench-product-reset.md`。
+
 最新提交以 `git log -1 origin/codex/auto-drive-cloud-run-requests` 为准；本表不再固化提交号，避免文档提交后立刻过期。
 
 当前工作区状态：本轮不执行碎片化 dogfood 或全量测试；已修正成品级验收报告汇总口径，补齐本地 Cloud API 项目级 token 签发/撤销/审计链，并新增 Trace Correlation 严格校验报告。`npm run cloud-api:smoke -- --root D:\harness_repos\Harness_Next --project-id demo --run-id latest` 通过；`npm run trace-correlation:check -- --root D:\harness_repos\Harness_Next --run-id all` 生成 partial 报告；随后 `npm run acceptance:report -- --root D:\harness_repos\Harness_Next --run-id latest` 已重新生成报告，Dogfood 报告数为 3，Dogfood Trace Correlation 为 6，Cloud API Smoke 为 3，Cloud API Audit Events 为 8。
