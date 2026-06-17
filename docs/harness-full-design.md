@@ -288,6 +288,8 @@ Harness Hook 分为三类，不要求所有抽象 hook 都有原生 CodeAgentCLI
 
 ### 5.2 Hook 映射表
 
+本表用于说明方案层的能力入口和触发来源。开发实现时应以 `docs/harness-full-design-dev-guide/08-hook-event-implementation-matrix.md` 为落地矩阵，逐项确认触发者、handler、写入文件、阻断行为和测试场景。
+
 | Harness Hook Point | CodeAgent / Claude Hook 或 Runtime Event | 触发时机 | 是否阻断 | 主要用途 | MVP 状态 | 后续建议 |
 |---|---|---|---|---|---|---|
 | `before_run` | `UserPromptSubmit` / Runtime `run.started` | 用户提交 workflow command | 可部分阻断 | 初始化、锁、policy、context | 部分 | command 启动前校验；写 `run.started` |
