@@ -27,11 +27,63 @@ function expectedOutputPaths(step) {
   return (Array.isArray(step.outputs) ? step.outputs : []).map(output => artifactRelative(output))
 }
 
+function runtimeCommand(action, args = []) {
+  return `node "<plugin-root>/runtime/harness-launcher.js" ${[action, '--project-root', '.', ...args].join(' ')}`
+}
+
+function runtimeActions(state, step, expectedOutputs = []) {
+  const runArg = ['--run', state.run_id]
+  const stepSummary = step ? `completed ${step.id}` : 'completed step'
+  return {
+    status: {
+      name: 'status',
+      type: 'runtime_command',
+      command: runtimeCommand('status', runArg),
+      writes_runtime_facts: false,
+    },
+    submit: step ? {
+      name: 'submit',
+      type: 'runtime_command',
+      command: runtimeCommand('submit', [...runArg, '--summary', `"${stepSummary}"`]),
+      requires_outputs: expectedOutputs,
+      writes_runtime_facts: true,
+    } : undefined,
+    cancel: {
+      name: 'cancel',
+      type: 'runtime_command',
+      command: runtimeCommand('cancel', runArg),
+      writes_runtime_facts: true,
+    },
+    resume: {
+      name: 'resume',
+      type: 'runtime_command',
+      command: runtimeCommand('resume', runArg),
+      writes_runtime_facts: true,
+    },
+  }
+}
+
+function compactActions(actions, names) {
+  return Object.fromEntries(names.map(name => [name, actions[name]]).filter(([, value]) => value))
+}
+
 async function writeNextAction(runDirPath, state, nextAction) {
   await writeJson(path.join(runDirPath, 'next-action.json'), {
     run_id: state.run_id,
     status: state.status,
     next_action: nextAction,
+  })
+}
+
+async function writeTurnControl(runDirPath, state, nextAction, reason) {
+  await writeJson(path.join(runDirPath, 'turn-control.json'), {
+    run_id: state.run_id,
+    handoff_required: true,
+    reason,
+    stage: nextAction?.stage ?? state.current_stage,
+    step: nextAction?.step ?? state.current_step,
+    next_action_type: nextAction?.type ?? null,
+    created_at: new Date().toISOString(),
   })
 }
 
@@ -45,6 +97,7 @@ function runningStepAction(workflow, step) {
     message: `Running step ${step.name || step.id}.`,
     expected_outputs: expectedOutputPaths(step),
     allowed_actions: ['status', 'pause', 'cancel'],
+    actions: compactActions(runtimeActions({ run_id: '<run-id>' }, null), ['status', 'cancel']),
   }
 }
 
@@ -156,6 +209,7 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
       expected_outputs: expectedOutputPaths(step),
       artifact_dir: 'artifacts',
       allowed_actions: ['submit', 'cancel'],
+      actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['submit', 'cancel', 'status']),
     }
     await writeNextAction(runDirPath, state, nextAction)
     await createCheckpoint(runDirPath, state, `pause-${step.id}`)
@@ -173,6 +227,7 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
       step: step.id,
       message: step.command.message || `Confirm step ${step.name || step.id}`,
       allowed_actions: ['confirm', 'pause', 'cancel'],
+      actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['resume', 'cancel', 'status']),
     }
     await writeNextAction(runDirPath, state, nextAction)
     await createCheckpoint(runDirPath, state, `pause-${step.id}`)
@@ -226,6 +281,7 @@ async function continueRun({ workflow, projectRoot, runDirPath, state, input, st
         step: step.id,
         message: error.message,
         allowed_actions: ['resume', 'cancel'],
+        actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['resume', 'cancel', 'status']),
       })
       await createCheckpoint(runDirPath, state, 'failure')
       await writeState(projectRoot, state)
@@ -238,7 +294,12 @@ async function continueRun({ workflow, projectRoot, runDirPath, state, input, st
   state.current_stage = null
   state.current_step = null
   refreshStageStatuses(workflow, state)
-  await writeNextAction(runDirPath, state, { type: 'continue', message: 'Workflow completed.', allowed_actions: ['status'] })
+  await writeNextAction(runDirPath, state, {
+    type: 'continue',
+    message: 'Workflow completed.',
+    allowed_actions: ['status'],
+    actions: compactActions(runtimeActions(state, null), ['status']),
+  })
   await writeState(projectRoot, state)
   await appendLog(runDirPath, { run_id: state.run_id, type: 'workflow_completed', message: 'Workflow completed.' })
   return state
@@ -314,6 +375,7 @@ export async function pauseRun({ projectRoot = process.cwd(), runId } = {}) {
     type: 'pause',
     message: 'Run paused by user.',
     allowed_actions: ['resume', 'cancel'],
+    actions: compactActions(runtimeActions(state, null), ['resume', 'cancel', 'status']),
   })
   await createCheckpoint(runDirPath, state, 'pause')
   await writeState(root, state)
@@ -396,7 +458,7 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
   await createCheckpoint(runDirPath, state, `after-${step.id}`)
   refreshStageStatuses(workflow, state)
   await writeState(root, state)
-  return continueRun({
+  const updated = await continueRun({
     workflow,
     projectRoot: root,
     runDirPath,
@@ -405,6 +467,11 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
     startAt: index + 1,
     promptMode: 'agent',
   })
+  const nextAction = await readJson(path.join(runDirPath, 'next-action.json'), null)
+  if (updated.status === 'paused' && nextAction?.next_action?.type !== 'pause') {
+    await writeTurnControl(runDirPath, updated, nextAction.next_action, 'step_submitted')
+  }
+  return updated
 }
 
 export async function cancelRun({ projectRoot = process.cwd(), runId } = {}) {
@@ -418,6 +485,7 @@ export async function cancelRun({ projectRoot = process.cwd(), runId } = {}) {
     type: 'cancelled',
     message: 'Run cancelled by user.',
     allowed_actions: ['status'],
+    actions: compactActions(runtimeActions(state, null), ['status']),
   })
   await createCheckpoint(runDirPath, state, 'cancel')
   await writeState(root, state)
