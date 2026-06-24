@@ -18,7 +18,48 @@ export function parseArgs(argv) {
   return flags
 }
 
-export function printStatus(status) {
+function renderCommand(command, pluginRoot) {
+  if (!command) return null
+  return command.replaceAll('<plugin-root>', pluginRoot || '<plugin-root>')
+}
+
+function expectedArtifactFiles(status) {
+  const runId = status.run_id || status.latest_run_id || '<run-id>'
+  return (status.next_action?.expected_outputs || []).map(output => {
+    if (output.startsWith('.harness/')) return output
+    return `.harness/runs/${runId}/${output.replace(/^\/+/, '')}`
+  })
+}
+
+function stepGuidance(status, options = {}) {
+  const nextAction = status.next_action
+  if (!nextAction) return []
+  const lines = []
+  if (nextAction.type === 'agent_task' || nextAction.type === 'agent_prompt') {
+    const artifacts = expectedArtifactFiles(status)
+    const submitCommand = renderCommand(nextAction.actions?.submit?.command, options.pluginRoot)
+    lines.push(
+      '',
+      'Harness Current Step Guidance',
+      `- Work only on current step: ${status.current_stage ?? 'none'}/${status.current_step ?? 'none'}`,
+      `- Expected artifact files: ${artifacts.length ? artifacts.join(', ') : 'none'}`,
+      `- Submit command: ${submitCommand || 'read .harness/runs/<run-id>/next-action.json next_action.actions.submit.command'}`,
+      '- After submit: stop immediately and let the Stop hook inject the next step.',
+      '- Runtime facts are read-only; do not edit .harness/runs/*/state.json or next-action.json.',
+    )
+  } else if (nextAction.type === 'manual_confirm') {
+    const resumeCommand = renderCommand(nextAction.actions?.resume?.command, options.pluginRoot)
+    lines.push(
+      '',
+      'Harness Manual Gate',
+      `- Current gate: ${status.current_stage ?? 'none'}/${status.current_step ?? 'none'}`,
+      `- Resume command: ${resumeCommand || 'read .harness/runs/<run-id>/next-action.json next_action.actions.resume.command'}`,
+    )
+  }
+  return lines
+}
+
+export function printStatus(status, options = {}) {
   if (!status.has_harness) {
     console.log('Harness Status\n- Status: not initialized')
     return
@@ -48,7 +89,43 @@ export function printStatus(status) {
     `- Failed Steps: ${failed}`,
     `- Errors: ${status.errors.length ? status.errors.map(error => error.message).join('; ') : 'none'}`,
     `- Next Action: ${nextAction}`,
+    ...stepGuidance(status, options),
   ].join('\n'))
+}
+
+export function usage() {
+  return [
+    'Harness Runtime',
+    '',
+    'Usage:',
+    '  harness run --workflow <workflow.yaml> --project-root . --prompt-mode agent --input "<request>"',
+    '  harness status --project-root . [--run <run-id>]',
+    '  harness submit --project-root . [--run <run-id>] --summary "<summary>"',
+    '  harness pause --project-root . [--run <run-id>]',
+    '  harness resume --project-root . [--run <run-id>] [--confirm]',
+    '  harness cancel --project-root . [--run <run-id>]',
+    '',
+    'Do not edit .harness/runs/*/state.json, next-action.json, workflow.yaml, checkpoints, logs, reports, context, or recovery files manually.',
+    'Write expected artifacts under .harness/runs/<run-id>/artifacts/**, then run next_action.actions.submit.command.',
+  ].join('\n')
+}
+
+export function unknownCommandMessage(command) {
+  return [
+    `Unknown command: ${command}`,
+    '',
+    'Supported commands:',
+    '  run',
+    '  status',
+    '  submit',
+    '  pause',
+    '  resume',
+    '  cancel',
+    '',
+    'Harness Runtime facts are read-only for agents.',
+    'Do not edit .harness/runs/*/state.json manually.',
+    'To complete the current step, run next_action.actions.submit.command.',
+  ].join('\n')
 }
 
 export function requireFlag(flags, name) {

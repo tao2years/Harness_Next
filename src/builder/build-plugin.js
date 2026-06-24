@@ -66,6 +66,9 @@ ${launcherCommand({ fallbackRoot, action: 'run', workflowFile, includeInput: tru
 \`\`\`
 
 After the runtime starts, Harness hooks drive the next action from \`.harness/runs/<run-id>/next-action.json\`.
+Work only on the current Harness step shown by Runtime status or \`next-action.json\`.
+Do not start later steps from the global request.
+After a successful submit, stop immediately and let the Stop hook inject the next step.
 Do not manually edit \`.harness\` state files.
 `
 }
@@ -112,10 +115,23 @@ async function copyHooks(outDir) {
   const hooksDir = path.join(outDir, 'hooks')
   await mkdir(hooksDir, { recursive: true })
   await cp(path.join(repoRoot, 'src', 'plugin-hooks', 'harness-stop-hook.js'), path.join(hooksDir, 'harness-stop-hook.js'))
+  await cp(path.join(repoRoot, 'src', 'plugin-hooks', 'harness-pre-tool-use-hook.js'), path.join(hooksDir, 'harness-pre-tool-use-hook.js'))
   const stopCommand = nodeHookBridgeCommand({ fallbackRoot: outDir, relativeScript: 'hooks/harness-stop-hook.js' })
+  const preToolUseCommand = nodeHookBridgeCommand({ fallbackRoot: outDir, relativeScript: 'hooks/harness-pre-tool-use-hook.js' })
   await writeJson(path.join(hooksDir, 'hooks.json'), {
-    description: 'Harness MVP hooks - Stop hook drives workflow next actions.',
+    description: 'Harness MVP hooks - Stop hook drives workflow next actions and PreToolUse protects Runtime facts.',
     hooks: {
+      PreToolUse: [
+        {
+          hooks: [
+            {
+              type: 'command',
+              command: preToolUseCommand,
+              timeout: 30,
+            },
+          ],
+        },
+      ],
       Stop: [
         {
           hooks: [
