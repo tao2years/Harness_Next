@@ -247,6 +247,7 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
     await createCheckpoint(runDirPath, state, `pause-${step.id}`)
     await writeState(projectRoot, state)
     await appendLog(runDirPath, { run_id: state.run_id, type: 'step_waiting_agent', stage: step.stage, step: step.id })
+    await writeTurnControl(runDirPath, state, nextAction, 'step_waiting_agent')
     return false
   }
 
@@ -324,6 +325,7 @@ async function continueRun({ workflow, projectRoot, runDirPath, state, input, st
       })
       await createCheckpoint(runDirPath, state, 'failure')
       await writeState(projectRoot, state)
+      await writeTurnControl(runDirPath, state, (await readJson(path.join(runDirPath, 'next-action.json'), null))?.next_action, 'runtime-failure')
       await appendLog(runDirPath, { run_id: state.run_id, type: 'step_failed', step: step.id, message: error.message })
       return state
     }

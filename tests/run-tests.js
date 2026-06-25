@@ -146,7 +146,9 @@ async function testPluginBuilderCreatesCodeAgentPlugin() {
     assert.match(command, /harness-launcher\.js/)
     assert.match(command, /\brun\b/)
     assert.match(command, /--prompt-mode agent/)
-    assert.match(command, /Harness hooks drive the next action/)
+    assert.match(command, /MANDATORY FIRST ACTION/)
+    assert.match(command, /Do not call Skill/)
+    assert.match(command, /After the runtime starts, stop immediately/)
     assert.doesNotMatch(command, /node "\$\{CODEAGENT3_PLUGIN_ROOT\}\/runtime/)
     assert.doesNotMatch(command, /Then keep driving/)
 
@@ -169,6 +171,16 @@ async function testBuiltinStandardWorkflowBuildsPlugin() {
     assert.equal(loaded.workflow.id, 'harness-dev-std')
     assert.equal(loaded.workflow.steps.some(step => step.need_confirm), true)
     assert.equal(loaded.workflow.steps[0].outputs[0].target, 'change')
+    assert.deepEqual(
+      loaded.workflow.stages.map(stage => stage.id),
+      ['discovery', 'design', 'planning', 'coding', 'review', 'validation', 'delivery'],
+    )
+    const implementStep = loaded.workflow.steps.find(step => step.id === 'implement-code')
+    assert.equal(implementStep.stage, 'coding')
+    assert.match(implementStep.command.prompt, /harness-dev-std-subagent-driven-development/)
+    assert.match(implementStep.command.prompt, /harness-dev-std-executing-plans/)
+    assert.match(implementStep.command.prompt, /must perform the requested coding work/)
+    assert.deepEqual(implementStep.outputs, [{ path: 'implementation-summary.md', target: 'change' }])
 
     const defaultResult = await buildPlugin({ workflowPath, outDir: path.join(dir, 'default-plugin') })
     assert.equal(defaultResult.pluginName, 'harness-dev-std')
@@ -179,8 +191,15 @@ async function testBuiltinStandardWorkflowBuildsPlugin() {
     assert.equal(result.pluginName, 'harness-dev-std')
     assert.equal(await exists(path.join(outDir, 'commands', 'harness-dev-std.md')), true)
     assert.equal(await exists(path.join(outDir, 'workflows', 'harness-dev-std.yaml')), true)
+    const mainCommand = await readFile(path.join(outDir, 'commands', 'harness-dev-std.md'), 'utf8')
+    assert.match(mainCommand, /MANDATORY FIRST ACTION/)
+    assert.match(mainCommand, /Do not call Skill/)
+    assert.match(mainCommand, /Do not call Read, Glob, Grep, Edit, Write, or Task/)
+    assert.match(mainCommand, /After the runtime starts, stop immediately/)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-brainstorming', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-writing-plans', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-executing-plans', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-tdd', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-code-review', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-verification', 'SKILL.md')), true)
@@ -190,6 +209,10 @@ async function testBuiltinStandardWorkflowBuildsPlugin() {
     assert.match(workflowSnapshot, /target: change/)
     assert.match(workflowSnapshot, /AskUserQuestion/)
     assert.match(workflowSnapshot, /harness-dev-std-brainstorming/)
+    assert.match(workflowSnapshot, /implement-code/)
+    assert.match(workflowSnapshot, /harness-dev-std-subagent-driven-development/)
+    assert.match(workflowSnapshot, /harness-dev-std-executing-plans/)
+    assert.match(workflowSnapshot, /implementation-summary\.md/)
 
     const brainstormingSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-brainstorming', 'SKILL.md'), 'utf8')
     assert.match(brainstormingSkill, /AskUserQuestion/)
@@ -200,6 +223,20 @@ async function testBuiltinStandardWorkflowBuildsPlugin() {
     const tddSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-tdd', 'SKILL.md'), 'utf8')
     assert.ok(tddSkill.length > 9000, 'built-in TDD skill should preserve the full Superpowers guidance')
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-tdd', 'testing-anti-patterns.md')), true)
+
+    const subagentSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'SKILL.md'), 'utf8')
+    assert.ok(subagentSkill.length > 15000, 'built-in subagent execution skill should preserve the full Superpowers guidance')
+    assert.match(subagentSkill, /Subagent-Driven Development/)
+    assert.match(subagentSkill, /\.harness\/changes\/<change-id>\/implementation-plan\.md/)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'implementer-prompt.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'task-reviewer-prompt.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'scripts', 'task-brief')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'scripts', 'review-package')), true)
+
+    const executingPlansSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-executing-plans', 'SKILL.md'), 'utf8')
+    assert.ok(executingPlansSkill.length > 2500, 'built-in executing-plans skill should preserve the full Superpowers guidance')
+    assert.match(executingPlansSkill, /Executing Plans/)
+    assert.match(executingPlansSkill, /implementation-summary\.md/)
 
     const reviewSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-code-review', 'SKILL.md'), 'utf8')
     assert.match(reviewSkill, /review-report\.md/)
@@ -408,6 +445,13 @@ async function testChangeTargetOutputsAndNeedConfirmAfterSubmit() {
     assert.doesNotMatch(hook.reason, /next-action\.json/)
     assert.ok(hook.reason.length < 800, 'manual confirm Stop hook reason should stay compact')
     assert.doesNotMatch(hook.reason, /Required behavior:/)
+
+    const repeatedHookResult = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: dir,
+      encoding: 'utf8',
+    })
+    assert.equal(repeatedHookResult.status, 0)
+    assert.equal(repeatedHookResult.stdout, '')
 
     await resumeRun({ projectRoot: dir, runId: run.runId, confirm: true })
     status = await getStatus({ projectRoot: dir, runId: run.runId })
@@ -648,10 +692,12 @@ async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
     assert.equal(hook.decision, 'block')
     assert.match(hook.reason, /artifacts\/requirement\.md/)
     assert.match(hook.reason, /Submit command/)
-    assert.match(hook.reason, /Current task:/)
+    assert.match(hook.reason, /Harness current step guidance/)
+    assert.match(hook.reason, /Continue now in this same Harness step/)
+    assert.doesNotMatch(hook.reason, /blocked stop/)
     assert.doesNotMatch(hook.reason, /next-action\.json/)
-    assert.ok(hook.reason.length < 800, 'agent task Stop hook reason should stay compact')
-    assert.doesNotMatch(hook.reason, /Task:/)
+    assert.ok(hook.reason.length < 900, 'agent task Stop hook reason should stay compact')
+    assert.doesNotMatch(hook.reason, /Current task:/)
     assert.doesNotMatch(hook.reason, /User input:/)
   })
 }
@@ -672,13 +718,46 @@ async function testGeneratedStopHookDrivesAgentPrompt() {
     assert.equal(result.status, 0)
     const hook = JSON.parse(result.stdout)
     assert.equal(hook.decision, 'block')
-    assert.match(hook.reason, /agent output submitted|Submit command|submit --project-root/)
+    assert.match(hook.reason, /Harness current step guidance/)
+    assert.match(hook.reason, /Continue now in this same Harness step/)
+    assert.match(hook.reason, /Submit command|submit --project-root/)
     assert.match(hook.reason, /--run R\d{8}-\d{3}/)
-    assert.match(hook.reason, /Current task:/)
+    assert.doesNotMatch(hook.reason, /blocked stop/)
     assert.doesNotMatch(hook.reason, /next-action\.json/)
-    assert.ok(hook.reason.length < 800, 'agent prompt Stop hook reason should stay compact')
+    assert.ok(hook.reason.length < 900, 'agent prompt Stop hook reason should stay compact')
     assert.doesNotMatch(hook.reason, /Required behavior:/)
-    assert.match(hook.systemMessage, /Harness next action required/)
+    assert.match(hook.systemMessage, /Harness current step/)
+
+    const repeated = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    })
+    assert.equal(repeated.status, 0)
+    assert.equal(repeated.stdout, '')
+
+    const latest = JSON.parse(await readFile(path.join(projectRoot, '.harness', 'runs', 'latest.json'), 'utf8'))
+    const turnControlPath = path.join(projectRoot, '.harness', 'runs', latest.active_run_id, 'turn-control.json')
+    const turnControl = JSON.parse(await readFile(turnControlPath, 'utf8'))
+    turnControl.updated_at = '2000-01-01T00:00:00.000Z'
+    await writeFile(turnControlPath, `${JSON.stringify(turnControl, null, 2)}\n`, 'utf8')
+
+    const idleGuard = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    })
+    assert.equal(idleGuard.status, 0)
+    const idleHook = JSON.parse(idleGuard.stdout)
+    assert.equal(idleHook.decision, 'block')
+    assert.match(idleHook.reason, /current step is still incomplete/)
+    assert.match(idleHook.reason, /Continue this same step/)
+    assert.ok(idleHook.reason.length < 300, 'idle guard should stay compact')
+
+    const idleGuardRepeated = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    })
+    assert.equal(idleGuardRepeated.status, 0)
+    assert.equal(idleGuardRepeated.stdout, '')
   })
 }
 

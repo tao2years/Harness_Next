@@ -49,24 +49,24 @@ function launcherCommand({ fallbackRoot, action, workflowFile = '', includeInput
 function mainCommand({ commandName, workflowFile, fallbackRoot }) {
   return `${commandFrontmatter({
     name: commandName,
-    description: 'Start the generated Harness workflow.',
+    description: 'Start the generated Harness workflow runtime. First action must run the launcher command.',
     argumentHint: '[request]',
-  })}Run the generated Harness workflow through the plugin runtime.
+  })}You are executing a Harness slash command. This command is not a skill guide.
 
-In CodeAgentCLI, call this command as:
+MANDATORY FIRST ACTION:
+Call the Bash tool with exactly this command before doing anything else:
 
-\`\`\`text
-/${commandName} $ARGUMENTS
-\`\`\`
-
-Start the runtime:
-
-\`\`\`bash
+\`\`\`sh
 ${launcherCommand({ fallbackRoot, action: 'run', workflowFile, includeInput: true })}
 \`\`\`
 
-After the runtime starts, Harness hooks drive the next action from \`.harness/runs/<run-id>/next-action.json\`.
-Do not manually edit \`.harness\` state files.
+Until that Bash tool result returns:
+- Do not call Skill.
+- Do not call Read, Glob, Grep, Edit, Write, or Task.
+- Do not inspect the target project.
+- Do not infer or perform any workflow step yourself.
+
+After the runtime starts, stop immediately. The Harness Stop hook will inject the first actionable step.
 `
 }
 

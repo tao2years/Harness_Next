@@ -22,6 +22,10 @@ const BUILTIN_WORKFLOWS = {
       name: Planning
       steps:
         - write-implementation-plan
+    - id: coding
+      name: Coding
+      steps:
+        - implement-code
     - id: review
       name: Review
       steps:
@@ -78,6 +82,25 @@ const BUILTIN_WORKFLOWS = {
       outputs:
         - path: implementation-plan.md
           target: change
+    - id: implement-code
+      stage: coding
+      name: Implement Code
+      command:
+        type: prompt
+        prompt: |
+          This is the coding execution step for the approved plan.
+          Use the bundled skill guide harness-dev-std-subagent-driven-development when subagent tools are available.
+          If subagents are unavailable, use the bundled skill guide harness-dev-std-executing-plans.
+          Use the bundled skill guide harness-dev-std-tdd if available.
+          Read requirement.md, design.md, and implementation-plan.md from the Harness change directory.
+          Execute the approved implementation plan against the source tree; this step must perform the requested coding work, not only write documentation.
+          For multi-task plans, execute the tasks with implementer/reviewer checkpoints as described by the selected execution skill.
+          Follow RED/GREEN/REFACTOR for behavior changes when feasible, and record any justified exception.
+          Modify source files and tests as needed, then write an implementation summary with changed files, behavioral changes, TDD evidence, commands run, and remaining risks.
+          If implementation is blocked, write the concrete blocker and do not claim the coding work is complete.
+      outputs:
+        - path: implementation-summary.md
+          target: change
     - id: review-tasks
       stage: review
       name: Review Tasks
@@ -85,8 +108,8 @@ const BUILTIN_WORKFLOWS = {
         type: prompt
         prompt: |
           Use the bundled skill guides harness-dev-std-code-review and harness-dev-std-tdd if available.
-          Review the implementation plan and current project state.
-          Check TDD coverage, missing tests, implementation risks, and blockers.
+          Review the actual source changes against requirement.md, design.md, implementation-plan.md, and implementation-summary.md.
+          Inspect git diff, changed files, tests, TDD evidence, missing coverage, implementation risks, and blockers.
           Record Critical or Important issues clearly and do not approve validation if blockers remain.
       outputs:
         - path: review-report.md
