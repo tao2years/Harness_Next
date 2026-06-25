@@ -522,9 +522,7 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
     promptMode: 'agent',
   })
   const nextAction = await readJson(path.join(runDirPath, 'next-action.json'), null)
-  if (updated.status === 'paused' &&
-    nextAction?.next_action?.type !== 'pause' &&
-    !['agent_task', 'agent_prompt'].includes(nextAction?.next_action?.type)) {
+  if (updated.status === 'paused' && nextAction?.next_action?.type !== 'pause') {
     await writeTurnControl(runDirPath, updated, nextAction.next_action, 'step_submitted')
   }
   return updated

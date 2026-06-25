@@ -143,9 +143,7 @@ function handoffBlockMessage(snapshot) {
 }
 
 function shouldBlockForHandoff(snapshot) {
-  if (!snapshot?.turnControl?.handoff_required) return false
-  const type = snapshot.nextAction?.type || snapshot.turnControl?.next_action_type
-  return !['agent_task', 'agent_prompt'].includes(type)
+  return Boolean(snapshot?.turnControl?.handoff_required)
 }
 
 function isRuntimePrivateReadPath(filePath) {

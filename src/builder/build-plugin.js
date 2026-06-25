@@ -72,7 +72,8 @@ After that Bash tool returns, keep driving the active Harness step in the same a
 - Write only the requested artifact(s), then run the printed submit command.
 - The step is not complete until the printed submit command succeeds.
 - Do not stop after only starting the runtime.
-- Treat agent_task and agent_prompt as immediate work for this same assistant turn.
+- After submit succeeds, stop immediately if the output says a Harness step boundary was reached.
+- Do not start the next Harness step until the Stop hook injects it.
 `
 }
 
@@ -249,8 +250,9 @@ This plugin is runtime-guided with hook guardrails:
 1. The slash command starts Harness Runtime with \`--prompt-mode agent\`.
 2. Runtime writes \`.harness/runs/<run-id>/next-action.json\` and prints the current step guidance.
 3. The Agent writes the expected artifact(s), then runs \`runtime submit\`.
-4. Runtime advances and prints the next step guidance.
-5. Stop hook only blocks states that must stop, such as manual confirmation or runtime failure.
+4. Runtime advances to the next action and marks a step handoff boundary.
+5. The Agent stops after submit; the Stop hook injects the next actionable step on the next turn.
+6. Stop hook also blocks states that must stop, such as manual confirmation or runtime failure.
 
 The runtime writes project state to \`.harness/runs\`. Do not hand-edit \`.harness\` state files.
 `, 'utf8')

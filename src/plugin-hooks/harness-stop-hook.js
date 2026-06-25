@@ -64,7 +64,25 @@ if (['completed', 'cancelled'].includes(state.status)) process.exit(0)
 if (!turnControl?.handoff_required) process.exit(0)
 
 if (next.type === 'agent_task' || next.type === 'agent_prompt') {
-  clearTurnControl(runDir, `agent-step-no-stop-block-${next.step}`)
+  const outputs = (next.expected_outputs || []).map(outputDisplay)
+  const prompt = [
+    'Harness next step required.',
+    `Run: ${runId}`,
+    `Step: ${next.stage}/${next.step}`,
+    '',
+    `Task: ${String(next.message || '').trim()}`,
+    `Write artifact(s): ${outputs.join(', ') || '(none)'}`,
+    '',
+    'Continue this Harness step now:',
+    '1. Inspect only what is needed for this step.',
+    '2. Write the requested artifact file(s).',
+    '3. Run the submit command below before ending the turn.',
+    '',
+    'Submit command:',
+    launcherCommand(`submit --project-root . --run ${runId} --summary "completed ${next.step}"`),
+  ].join('\n')
+  clearTurnControl(runDir, `agent-step-${next.step}`)
+  respondBlock(prompt, `Harness next step | Run: ${runId} | Step: ${next.step}`)
   process.exit(0)
 }
 

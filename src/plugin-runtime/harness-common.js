@@ -118,6 +118,10 @@ function stepGuidance(status) {
   return lines
 }
 
+function needsStopHandoff(status) {
+  return status?.status === 'paused' && ['agent_task', 'agent_prompt'].includes(status?.next_action?.type)
+}
+
 export function printRunStarted(statusOrRunId) {
   const status = typeof statusOrRunId === 'object' ? statusOrRunId : null
   const runId = status?.run_id || statusOrRunId
@@ -134,6 +138,19 @@ export function printStepSubmitted(status) {
       'Harness step submitted.',
       `Run: ${runId}`,
       'Harness workflow completed. No further Stop hook handoff is required.',
+    ].join('\n'))
+    return
+  }
+  if (needsStopHandoff(status)) {
+    const next = status.next_action
+    console.log([
+      'Harness step submitted.',
+      `Run: ${runId}`,
+      '',
+      'Harness step boundary reached.',
+      `Next step: ${next.stage || status.current_stage}/${next.step || status.current_step}`,
+      'Stop now. Do not work on the next Harness step in this same assistant turn.',
+      'The Stop hook will provide the next step instruction after this turn stops.',
     ].join('\n'))
     return
   }

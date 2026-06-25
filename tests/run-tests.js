@@ -152,7 +152,7 @@ async function testPluginBuilderCreatesCodeAgentPlugin() {
     assert.match(command, /keep driving the active Harness step/)
     assert.match(command, /not complete until the printed submit command succeeds/)
     assert.match(command, /Do not stop after only starting the runtime/)
-    assert.match(command, /agent_task and agent_prompt/)
+    assert.match(command, /Do not start the next Harness step until the Stop hook injects it/)
     assert.doesNotMatch(command, /node "\$\{CODEAGENT3_PLUGIN_ROOT\}\/runtime/)
     assert.doesNotMatch(command, /Then keep driving/)
 
@@ -203,7 +203,7 @@ async function testBuiltinStandardWorkflowBuildsPlugin() {
     assert.match(mainCommand, /keep driving the active Harness step/)
     assert.match(mainCommand, /not complete until the printed submit command succeeds/)
     assert.match(mainCommand, /Do not stop after only starting the runtime/)
-    assert.match(mainCommand, /agent_task and agent_prompt/)
+    assert.match(mainCommand, /Do not start the next Harness step until the Stop hook injects it/)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-brainstorming', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-writing-plans', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'SKILL.md')), true)
@@ -535,7 +535,16 @@ async function testGeneratedRunnerHidesFutureStepsByDefault() {
     const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
     const pluginDir = path.join(dir, 'plugin')
     const projectRoot = path.join(dir, 'project')
-    await writeFile(workflowPath, workflowYaml, 'utf8')
+    const agentStepWorkflow = workflowYaml.replace(
+      `      command:
+        type: manual
+        message: Confirm design before validation.`,
+      `      command:
+        type: prompt
+        prompt: |
+          Write the technical design.`,
+    )
+    await writeFile(workflowPath, agentStepWorkflow, 'utf8')
     await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
 
     const runnerPath = path.join(pluginDir, 'runtime', 'harness-runner.js')
@@ -576,11 +585,37 @@ async function testGeneratedRunnerHidesFutureStepsByDefault() {
     ], { encoding: 'utf8' })
     assert.equal(submitResult.status, 0)
     assert.match(submitResult.stdout, /Harness step submitted/)
-    assert.match(submitResult.stdout, /Harness Current Step Guidance/)
+    assert.match(submitResult.stdout, /Harness step boundary reached/)
+    assert.match(submitResult.stdout, /Stop now/)
+    assert.doesNotMatch(submitResult.stdout, /Harness Current Step Guidance/)
+    assert.doesNotMatch(submitResult.stdout, /NEXT ASSISTANT ACTION IS MANDATORY/)
     assert.doesNotMatch(submitResult.stdout, /Pending Steps/)
     assert.doesNotMatch(submitResult.stdout, /Next Action/)
     assert.match(submitResult.stdout, /design-solution/)
     assert.doesNotMatch(submitResult.stdout, /implement-code/)
+
+    const turnControl = JSON.parse(await readFile(path.join(projectRoot, '.harness', 'runs', runId, 'turn-control.json'), 'utf8'))
+    assert.equal(turnControl.handoff_required, true)
+    assert.equal(turnControl.next_action_type, 'agent_task')
+
+    const hookResult = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    })
+    assert.equal(hookResult.status, 0)
+    const hook = JSON.parse(hookResult.stdout)
+    assert.equal(hook.decision, 'block')
+    assert.match(hook.reason, /Harness next step required/)
+    assert.match(hook.reason, /design-solution/)
+    assert.match(hook.reason, /Submit command:/)
+    assert.ok(hook.reason.length < 900, 'agent step Stop hook reason should stay compact')
+
+    const repeatedHook = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    })
+    assert.equal(repeatedHook.status, 0)
+    assert.equal(repeatedHook.stdout, '')
 
     const statusResult = spawnSync(process.execPath, [
       runnerPath,
@@ -709,7 +744,16 @@ async function testGeneratedRuntimeOutputDrivesAgentPrompt() {
     const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
     const pluginDir = path.join(dir, 'plugin')
     const projectRoot = path.join(dir, 'project')
-    await writeFile(workflowPath, workflowYaml, 'utf8')
+    const agentStepWorkflow = workflowYaml.replace(
+      `      command:
+        type: manual
+        message: Confirm design before validation.`,
+      `      command:
+        type: prompt
+        prompt: |
+          Write the technical design.`,
+    )
+    await writeFile(workflowPath, agentStepWorkflow, 'utf8')
     await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
     const runnerPath = path.join(pluginDir, 'runtime', 'harness-runner.js')
     const generatedWorkflowPath = path.join(pluginDir, 'workflows', 'simple-dev-flow.yaml')
