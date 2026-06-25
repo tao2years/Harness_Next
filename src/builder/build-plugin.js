@@ -66,7 +66,12 @@ Until that Bash tool result returns:
 - Do not inspect the target project.
 - Do not infer or perform any workflow step yourself.
 
-After the runtime starts, follow the Harness Current Step Guidance printed by that command. Do not wait for a Stop hook to start the first step.
+After that Bash tool returns, keep driving the active Harness step in the same assistant turn:
+- Read the Harness Current Step Guidance from the Bash output.
+- Immediately use the relevant Skill/Read/Glob/Edit/Write tools needed for that current step.
+- Write only the requested artifact(s), then run the printed submit command.
+- Do not stop after only starting the runtime.
+- Treat agent_task and agent_prompt as immediate work for this same assistant turn.
 `
 }
 

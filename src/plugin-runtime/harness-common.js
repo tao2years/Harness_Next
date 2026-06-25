@@ -98,6 +98,11 @@ function stepGuidance(status) {
     return lines
   }
   lines.push(
+    '',
+    'NEXT ASSISTANT ACTION IS MANDATORY',
+    'Do not stop after this Bash result. Continue the current Harness step in this same assistant turn.',
+    'Use Skill/Read/Glob/Edit/Write as needed, write only the artifact(s) below, then run the submit command.',
+    '',
     `- Task: ${String(next.message || '').trim()}`,
     `- Write artifact(s): ${outputs.join(', ') || '(none)'}`,
     '- Required action: continue this same Harness step now.',
