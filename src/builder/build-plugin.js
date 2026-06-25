@@ -70,6 +70,7 @@ After that Bash tool returns, keep driving the active Harness step in the same a
 - Read the Harness Current Step Guidance from the Bash output.
 - Immediately use the relevant Skill/Read/Glob/Edit/Write tools needed for that current step.
 - Write only the requested artifact(s), then run the printed submit command.
+- The step is not complete until the printed submit command succeeds.
 - Do not stop after only starting the runtime.
 - Treat agent_task and agent_prompt as immediate work for this same assistant turn.
 `
