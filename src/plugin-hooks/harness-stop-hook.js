@@ -113,16 +113,30 @@ if (next.type === 'failure' || state.status === 'failed') {
 }
 
 if (next.type === 'manual_confirm') {
+  const outputs = (next.expected_outputs || []).map(output => path.join('.harness', 'runs', runId, output).split(path.sep).join('/'))
+  const resumeCommand = renderRuntimeCommand(next.actions?.resume?.command) || launcherCommand(`resume --project-root . --run ${runId} --confirm`)
   const prompt = [
-    'Harness is waiting for explicit user confirmation before continuing.',
+    'Harness confirmation: user review is required before continuing.',
+    'This confirmation happens after the expected artifact file(s) have been generated.',
     '',
     `Run: ${runId}`,
     `Stage: ${next.stage}`,
     `Step: ${next.step}`,
-    next.message || 'Please ask the user whether to continue.',
     '',
-    'If the user approves, run:',
-    renderRuntimeCommand(next.actions?.resume?.command) || launcherCommand(`resume --project-root . --run ${runId} --confirm`),
+    'Artifact file(s) to review:',
+    outputs.join('\n') || '(none)',
+    '',
+    'Confirmation request:',
+    String(next.message || 'Please ask the user whether to continue.').replaceAll('<run-id>', runId),
+    '',
+    'Required behavior:',
+    '1. Inspect the artifact file(s) and summarize what should be confirmed.',
+    '2. Ask the user for approval. Use AskUserQuestion if that tool is available; otherwise ask in chat.',
+    '3. Do not continue until the user approves.',
+    '4. If the user approves, run the exact command below.',
+    '',
+    'Confirmation command:',
+    resumeCommand,
   ].join('\n')
   clearTurnControl(runDir, `manual-confirm-${next.step}`)
   respondBlock(prompt, `Harness confirmation required | Run: ${runId} | Step: ${next.step}`)
