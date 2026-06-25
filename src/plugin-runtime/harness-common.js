@@ -34,7 +34,7 @@ export function printStatus(status, { verbose = false } = {}) {
       `- Errors: ${status.errors.length ? status.errors.map(error => error.message).join('; ') : 'none'}`,
       '',
       'Agent note: do not infer or execute another workflow step from status output.',
-      'Stop after submitting work; the Harness Stop hook will inject the next actionable step.',
+      'Use the current Harness runtime guidance from run/submit output to continue the active step.',
     ].join('\n'))
     return
   }
@@ -66,10 +66,53 @@ export function printStatus(status, { verbose = false } = {}) {
   ].join('\n'))
 }
 
-export function printRunStarted(runId) {
+function launcherPath() {
+  return process.argv[1] || 'harness-launcher.js'
+}
+
+function stepGuidance(status) {
+  const next = status?.next_action
+  if (!next || !['agent_task', 'agent_prompt', 'manual_confirm', 'failure'].includes(next.type)) return []
+  const outputs = (next.expected_outputs || []).map(output => output.display_path || output.path).filter(Boolean)
+  const lines = [
+    '',
+    'Harness Current Step Guidance',
+    `- Run: ${status.run_id}`,
+    `- Step: ${next.stage || status.current_stage}/${next.step || status.current_step}`,
+  ]
+  if (next.type === 'manual_confirm') {
+    lines.push(
+      `- Review artifact(s): ${outputs.join(', ') || '(none)'}`,
+      '- Required action: wait for user confirmation or run the confirm command.',
+      '',
+      'Confirm command:',
+      `node "${launcherPath()}" resume --project-root . --run ${status.run_id} --confirm`,
+    )
+    return lines
+  }
+  if (next.type === 'failure') {
+    lines.push(
+      `- Failure: ${next.message || 'Unknown Harness runtime failure.'}`,
+      '- Required action: inspect runtime status/logs, then resume or cancel.',
+    )
+    return lines
+  }
+  lines.push(
+    `- Task: ${String(next.message || '').trim()}`,
+    `- Write artifact(s): ${outputs.join(', ') || '(none)'}`,
+    '- Required action: continue this same Harness step now.',
+    '- After the artifact is ready, submit with:',
+    `node "${launcherPath()}" submit --project-root . --run ${status.run_id} --summary "completed ${next.step}"`,
+  )
+  return lines
+}
+
+export function printRunStarted(statusOrRunId) {
+  const status = typeof statusOrRunId === 'object' ? statusOrRunId : null
+  const runId = status?.run_id || statusOrRunId
   console.log([
     `Harness run started: ${runId}`,
-    'Stop now. The Harness Stop hook will inject the first actionable step.',
+    ...stepGuidance(status),
   ].join('\n'))
 }
 
@@ -86,7 +129,7 @@ export function printStepSubmitted(status) {
   console.log([
     'Harness step submitted.',
     `Run: ${runId}`,
-    'Stop now. The Harness Stop hook will inject the next actionable step.',
+    ...stepGuidance(status),
   ].join('\n'))
 }
 
@@ -94,7 +137,7 @@ export function printRuntimeAction(message, runId) {
   console.log([
     message,
     `Run: ${runId}`,
-    'Stop now. The Harness Stop hook will inject any next actionable step.',
+    'Use harness-status or the latest runtime command output to find the next required action.',
   ].join('\n'))
 }
 

@@ -142,6 +142,12 @@ function handoffBlockMessage(snapshot) {
   ].join('\n')
 }
 
+function shouldBlockForHandoff(snapshot) {
+  if (!snapshot?.turnControl?.handoff_required) return false
+  const type = snapshot.nextAction?.type || snapshot.turnControl?.next_action_type
+  return !['agent_task', 'agent_prompt'].includes(type)
+}
+
 function isRuntimePrivateReadPath(filePath) {
   const relative = relativeToProject(filePath)
   if (!relative.startsWith('.harness/runs/')) return false
@@ -167,7 +173,7 @@ function isRuntimeFactWritePath(filePath) {
 const payload = readPayload()
 const snapshot = currentRunSnapshot()
 
-if (snapshot?.turnControl?.handoff_required) {
+if (shouldBlockForHandoff(snapshot)) {
   respondBlock(handoffBlockMessage(snapshot))
   process.exit(0)
 }

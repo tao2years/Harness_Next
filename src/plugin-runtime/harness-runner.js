@@ -14,7 +14,7 @@ async function main() {
       projectRoot,
       promptMode: flags.promptMode || 'auto',
     })
-    printRunStarted(result.runId)
+    printRunStarted(await getStatus({ projectRoot, runId: result.runId }))
     return
   }
 

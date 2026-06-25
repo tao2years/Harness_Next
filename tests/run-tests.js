@@ -148,7 +148,8 @@ async function testPluginBuilderCreatesCodeAgentPlugin() {
     assert.match(command, /--prompt-mode agent/)
     assert.match(command, /MANDATORY FIRST ACTION/)
     assert.match(command, /Do not call Skill/)
-    assert.match(command, /After the runtime starts, stop immediately/)
+    assert.match(command, /Harness Current Step Guidance/)
+    assert.match(command, /Do not wait for a Stop hook/)
     assert.doesNotMatch(command, /node "\$\{CODEAGENT3_PLUGIN_ROOT\}\/runtime/)
     assert.doesNotMatch(command, /Then keep driving/)
 
@@ -195,7 +196,8 @@ async function testBuiltinStandardWorkflowBuildsPlugin() {
     assert.match(mainCommand, /MANDATORY FIRST ACTION/)
     assert.match(mainCommand, /Do not call Skill/)
     assert.match(mainCommand, /Do not call Read, Glob, Grep, Edit, Write, or Task/)
-    assert.match(mainCommand, /After the runtime starts, stop immediately/)
+    assert.match(mainCommand, /Harness Current Step Guidance/)
+    assert.match(mainCommand, /Do not wait for a Stop hook/)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-brainstorming', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-writing-plans', 'SKILL.md')), true)
     assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'SKILL.md')), true)
@@ -546,7 +548,7 @@ async function testGeneratedRunnerHidesFutureStepsByDefault() {
     ], { encoding: 'utf8' })
     assert.equal(runResult.status, 0)
     assert.match(runResult.stdout, /Harness run started: R\d{8}-\d{3}/)
-    assert.match(runResult.stdout, /Stop now/)
+    assert.match(runResult.stdout, /Harness Current Step Guidance/)
     assert.doesNotMatch(runResult.stdout, /Pending Steps/)
     assert.doesNotMatch(runResult.stdout, /Next Action/)
 
@@ -565,10 +567,11 @@ async function testGeneratedRunnerHidesFutureStepsByDefault() {
     ], { encoding: 'utf8' })
     assert.equal(submitResult.status, 0)
     assert.match(submitResult.stdout, /Harness step submitted/)
-    assert.match(submitResult.stdout, /Stop now/)
+    assert.match(submitResult.stdout, /Harness Current Step Guidance/)
     assert.doesNotMatch(submitResult.stdout, /Pending Steps/)
     assert.doesNotMatch(submitResult.stdout, /Next Action/)
-    assert.doesNotMatch(submitResult.stdout, /design-solution/)
+    assert.match(submitResult.stdout, /design-solution/)
+    assert.doesNotMatch(submitResult.stdout, /implement-code/)
 
     const statusResult = spawnSync(process.execPath, [
       runnerPath,
@@ -660,7 +663,7 @@ async function testGeneratedRunnerDoesNotPromiseStopHookAfterFinalSubmit() {
   })
 }
 
-async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
+async function testSubmitRequiresExpectedArtifactsAndRuntimeKeepsGuidance() {
   await withTempDir('harness-submit-missing-artifact', async dir => {
     const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
     const pluginDir = path.join(dir, 'plugin')
@@ -688,45 +691,43 @@ async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
       encoding: 'utf8',
     })
     assert.equal(result.status, 0)
-    const hook = JSON.parse(result.stdout)
-    assert.equal(hook.decision, 'block')
-    assert.match(hook.reason, /artifacts\/requirement\.md/)
-    assert.match(hook.reason, /Submit command/)
-    assert.match(hook.reason, /Harness current step guidance/)
-    assert.match(hook.reason, /Continue now in this same Harness step/)
-    assert.doesNotMatch(hook.reason, /blocked stop/)
-    assert.doesNotMatch(hook.reason, /next-action\.json/)
-    assert.ok(hook.reason.length < 900, 'agent task Stop hook reason should stay compact')
-    assert.doesNotMatch(hook.reason, /Current task:/)
-    assert.doesNotMatch(hook.reason, /User input:/)
+    assert.equal(result.stdout, '')
   })
 }
 
-async function testGeneratedStopHookDrivesAgentPrompt() {
-  await withTempDir('harness-stop-hook', async dir => {
+async function testGeneratedRuntimeOutputDrivesAgentPrompt() {
+  await withTempDir('harness-runtime-guidance', async dir => {
     const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
     const pluginDir = path.join(dir, 'plugin')
     const projectRoot = path.join(dir, 'project')
     await writeFile(workflowPath, workflowYaml, 'utf8')
     await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
-    await runWorkflow({ workflowPath, input: 'Build a captcha login page', projectRoot, promptMode: 'agent' })
+    const runnerPath = path.join(pluginDir, 'runtime', 'harness-runner.js')
+    const generatedWorkflowPath = path.join(pluginDir, 'workflows', 'simple-dev-flow.yaml')
+    const runResult = spawnSync(process.execPath, [
+      runnerPath,
+      'run',
+      '--workflow',
+      generatedWorkflowPath,
+      '--project-root',
+      projectRoot,
+      '--prompt-mode',
+      'agent',
+      '--input',
+      'Build a captcha login page',
+    ], { encoding: 'utf8' })
+    assert.equal(runResult.status, 0)
+    assert.match(runResult.stdout, /Harness Current Step Guidance/)
+    assert.match(runResult.stdout, /Write artifact\(s\): .*requirement\.md/)
+    assert.match(runResult.stdout, /submit --project-root \. --run R\d{8}-\d{3}/)
+    assert.doesNotMatch(runResult.stdout, /Stop hook/)
 
     const result = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
       cwd: projectRoot,
       encoding: 'utf8',
     })
     assert.equal(result.status, 0)
-    const hook = JSON.parse(result.stdout)
-    assert.equal(hook.decision, 'block')
-    assert.match(hook.reason, /Harness current step guidance/)
-    assert.match(hook.reason, /Continue now in this same Harness step/)
-    assert.match(hook.reason, /Submit command|submit --project-root/)
-    assert.match(hook.reason, /--run R\d{8}-\d{3}/)
-    assert.doesNotMatch(hook.reason, /blocked stop/)
-    assert.doesNotMatch(hook.reason, /next-action\.json/)
-    assert.ok(hook.reason.length < 900, 'agent prompt Stop hook reason should stay compact')
-    assert.doesNotMatch(hook.reason, /Required behavior:/)
-    assert.match(hook.systemMessage, /Harness current step/)
+    assert.equal(result.stdout, '')
 
     const repeated = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
       cwd: projectRoot,
@@ -734,30 +735,6 @@ async function testGeneratedStopHookDrivesAgentPrompt() {
     })
     assert.equal(repeated.status, 0)
     assert.equal(repeated.stdout, '')
-
-    const latest = JSON.parse(await readFile(path.join(projectRoot, '.harness', 'runs', 'latest.json'), 'utf8'))
-    const turnControlPath = path.join(projectRoot, '.harness', 'runs', latest.active_run_id, 'turn-control.json')
-    const turnControl = JSON.parse(await readFile(turnControlPath, 'utf8'))
-    turnControl.updated_at = '2000-01-01T00:00:00.000Z'
-    await writeFile(turnControlPath, `${JSON.stringify(turnControl, null, 2)}\n`, 'utf8')
-
-    const idleGuard = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-    })
-    assert.equal(idleGuard.status, 0)
-    const idleHook = JSON.parse(idleGuard.stdout)
-    assert.equal(idleHook.decision, 'block')
-    assert.match(idleHook.reason, /current step is still incomplete/)
-    assert.match(idleHook.reason, /Continue this same step/)
-    assert.ok(idleHook.reason.length < 300, 'idle guard should stay compact')
-
-    const idleGuardRepeated = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-    })
-    assert.equal(idleGuardRepeated.status, 0)
-    assert.equal(idleGuardRepeated.stdout, '')
   })
 }
 
@@ -802,8 +779,8 @@ const tests = [
   testGeneratedPreToolUseHookBlocksRunFactsButAllowsChanges,
   testGeneratedRunnerHidesFutureStepsByDefault,
   testGeneratedRunnerDoesNotPromiseStopHookAfterFinalSubmit,
-  testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking,
-  testGeneratedStopHookDrivesAgentPrompt,
+  testSubmitRequiresExpectedArtifactsAndRuntimeKeepsGuidance,
+  testGeneratedRuntimeOutputDrivesAgentPrompt,
   testGeneratedStopHookReportsRuntimeFailure,
 ]
 

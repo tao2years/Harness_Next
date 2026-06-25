@@ -66,7 +66,7 @@ Until that Bash tool result returns:
 - Do not inspect the target project.
 - Do not infer or perform any workflow step yourself.
 
-After the runtime starts, stop immediately. The Harness Stop hook will inject the first actionable step.
+After the runtime starts, follow the Harness Current Step Guidance printed by that command. Do not wait for a Stop hook to start the first step.
 `
 }
 
@@ -116,7 +116,7 @@ async function copyHooks(outDir) {
   const stopCommand = nodeHookBridgeCommand({ fallbackRoot: outDir, relativeScript: 'hooks/harness-stop-hook.js' })
   const preToolUseCommand = nodeHookBridgeCommand({ fallbackRoot: outDir, relativeScript: 'hooks/harness-pre-tool-use-hook.js' })
   await writeJson(path.join(hooksDir, 'hooks.json'), {
-    description: 'Harness MVP hooks - Stop hook drives workflow next actions and PreToolUse protects runtime facts.',
+    description: 'Harness MVP hooks - Stop hook gates confirmation/failure and PreToolUse protects runtime facts.',
     hooks: {
       PreToolUse: [
         {
@@ -238,13 +238,13 @@ codeagentcli --plugin-dir <path-to-this-plugin>
 
 ## Runtime Model
 
-This plugin is hook-driven:
+This plugin is runtime-guided with hook guardrails:
 
 1. The slash command starts Harness Runtime with \`--prompt-mode agent\`.
-2. Runtime writes \`.harness/runs/<run-id>/next-action.json\`.
-3. The Stop hook reads \`next-action.json\` and blocks session stop with the exact next action.
-4. The Agent writes the expected artifact(s), then runs \`runtime submit\`.
-5. Runtime advances to the next step and the Stop hook routes again.
+2. Runtime writes \`.harness/runs/<run-id>/next-action.json\` and prints the current step guidance.
+3. The Agent writes the expected artifact(s), then runs \`runtime submit\`.
+4. Runtime advances and prints the next step guidance.
+5. Stop hook only blocks states that must stop, such as manual confirmation or runtime failure.
 
 The runtime writes project state to \`.harness/runs\`. Do not hand-edit \`.harness\` state files.
 `, 'utf8')

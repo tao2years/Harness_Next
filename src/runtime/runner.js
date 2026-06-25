@@ -247,7 +247,6 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
     await createCheckpoint(runDirPath, state, `pause-${step.id}`)
     await writeState(projectRoot, state)
     await appendLog(runDirPath, { run_id: state.run_id, type: 'step_waiting_agent', stage: step.stage, step: step.id })
-    await writeTurnControl(runDirPath, state, nextAction, 'step_waiting_agent')
     return false
   }
 
@@ -523,7 +522,9 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
     promptMode: 'agent',
   })
   const nextAction = await readJson(path.join(runDirPath, 'next-action.json'), null)
-  if (updated.status === 'paused' && nextAction?.next_action?.type !== 'pause') {
+  if (updated.status === 'paused' &&
+    nextAction?.next_action?.type !== 'pause' &&
+    !['agent_task', 'agent_prompt'].includes(nextAction?.next_action?.type)) {
     await writeTurnControl(runDirPath, updated, nextAction.next_action, 'step_submitted')
   }
   return updated
