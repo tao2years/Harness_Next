@@ -23,8 +23,19 @@ function launcherCommand(args) {
   return `node "${path.join(pluginRoot, 'runtime', 'harness-launcher.js')}" ${args}`
 }
 
-function renderRuntimeCommand(command) {
-  return String(command || '').replaceAll('<plugin-root>', pluginRoot)
+function outputDisplay(output) {
+  if (typeof output === 'string') return path.join('.harness', 'runs', runId, output).split(path.sep).join('/')
+  return output?.display_path || output?.path || '(unknown)'
+}
+
+function runPath(...parts) {
+  return path.join('.harness', 'runs', runId, ...parts).split(path.sep).join('/')
+}
+
+function compact(text, limit = 500) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim()
+  if (value.length <= limit) return value
+  return `${value.slice(0, limit - 3)}...`
 }
 
 function clearTurnControl(runDir, reason) {
@@ -36,7 +47,7 @@ function clearTurnControl(runDir, reason) {
       updated_at: new Date().toISOString(),
     }, null, 2)}\n`, 'utf8')
   } catch {
-    // Stop hook must still return the next action even if coordination cleanup fails.
+    // Stop hook must still inject the current action if coordination cleanup fails.
   }
 }
 
@@ -51,59 +62,34 @@ if (!state || !next) process.exit(0)
 if (['completed', 'cancelled'].includes(state.status)) process.exit(0)
 
 if (next.type === 'agent_task' || next.type === 'agent_prompt') {
-  const outputs = (next.expected_outputs || []).map(output => path.join('.harness', 'runs', runId, output).split(path.sep).join('/'))
-  const submitCommand = renderRuntimeCommand(next.actions?.submit?.command) || launcherCommand(`submit --project-root . --run ${runId} --summary "completed ${next.step}"`)
+  const outputs = (next.expected_outputs || []).map(outputDisplay)
   const prompt = [
-    'Harness handoff: next workflow step is ready.',
-    'This is normal workflow routing, not a runtime failure.',
-    '',
+    'Harness blocked stop: active step is not submitted.',
     `Run: ${runId}`,
-    `Stage: ${next.stage}`,
-    `Step: ${next.step}`,
+    `Step: ${next.stage}/${next.step}`,
+    `Current task: ${compact(next.message)}`,
+    `Expected artifact(s): ${outputs.join(', ') || '(none)'}`,
     '',
-    'Task:',
-    next.message,
-    '',
-    'User input:',
-    next.user_input || state.user_input || '',
-    '',
-    'Required behavior:',
-    '1. Inspect the target project and existing artifacts before editing.',
-    '2. Perform the requested work for this step.',
-    `3. Write the expected artifact file(s): ${outputs.join(', ') || '(none)'}.`,
-    '4. Submit the step through Harness Runtime using the exact command below.',
-    '',
-    'Only valid submit command for this step:',
-    submitCommand,
-    '',
-    'Do not invent slash commands or hand-edit .harness state files. After submitting, allow the Stop hook to route the next step.',
+    'Submit command:',
+    launcherCommand(`submit --project-root . --run ${runId} --summary "completed ${next.step}"`),
   ].join('\n')
   clearTurnControl(runDir, `injected-${next.step}`)
-  respondBlock(prompt, `Harness handoff | Run: ${runId} | Step: ${next.step}`)
+  respondBlock(prompt, `Harness next action required | Run: ${runId} | Step: ${next.step}`)
   process.exit(0)
 }
 
 if (next.type === 'failure' || state.status === 'failed') {
   const prompt = [
-    'Harness runtime failed and needs recovery before the workflow can continue.',
-    '',
+    'Harness blocked stop: runtime failure needs recovery.',
     `Run: ${runId}`,
-    `Stage: ${next.stage || state.current_stage || 'unknown'}`,
-    `Step: ${next.step || state.current_step || 'unknown'}`,
-    '',
-    'Failure:',
-    next.message || state.errors?.at?.(-1)?.message || 'Unknown Harness runtime failure.',
-    '',
-    'Required behavior:',
-    '1. Inspect the target project, runtime log, state, and expected workflow step.',
-    `2. Read: ${path.join('.harness', 'runs', runId, 'logs', 'runtime.log').split(path.sep).join('/')}`,
-    '3. Fix the concrete project or workflow issue if it is safe to do so.',
-    '4. Continue with one of the runtime commands below.',
+    `Step: ${next.stage || state.current_stage || 'unknown'}/${next.step || state.current_step || 'unknown'}`,
+    `Failure: ${next.message || state.errors?.at?.(-1)?.message || 'Unknown Harness runtime failure.'}`,
+    `Runtime log: ${runPath('logs', 'runtime.log')}`,
     '',
     'Useful commands:',
-    launcherCommand('status --project-root .'),
-    launcherCommand('resume --project-root .'),
-    launcherCommand('cancel --project-root .'),
+    launcherCommand(`status --project-root . --run ${runId}`),
+    launcherCommand(`resume --project-root . --run ${runId}`),
+    launcherCommand(`cancel --project-root . --run ${runId}`),
     '',
     'Do not hand-edit .harness state files.',
   ].join('\n')
@@ -113,30 +99,15 @@ if (next.type === 'failure' || state.status === 'failed') {
 }
 
 if (next.type === 'manual_confirm') {
-  const outputs = (next.expected_outputs || []).map(output => path.join('.harness', 'runs', runId, output).split(path.sep).join('/'))
-  const resumeCommand = renderRuntimeCommand(next.actions?.resume?.command) || launcherCommand(`resume --project-root . --run ${runId} --confirm`)
+  const outputs = (next.expected_outputs || []).map(outputDisplay)
   const prompt = [
-    'Harness confirmation: user review is required before continuing.',
-    'This confirmation happens after the expected artifact file(s) have been generated.',
-    '',
+    'Harness blocked stop: user confirmation is required.',
     `Run: ${runId}`,
-    `Stage: ${next.stage}`,
-    `Step: ${next.step}`,
-    '',
-    'Artifact file(s) to review:',
-    outputs.join('\n') || '(none)',
-    '',
-    'Confirmation request:',
-    String(next.message || 'Please ask the user whether to continue.').replaceAll('<run-id>', runId),
-    '',
-    'Required behavior:',
-    '1. Inspect the artifact file(s) and summarize what should be confirmed.',
-    '2. Ask the user for approval. Use AskUserQuestion if that tool is available; otherwise ask in chat.',
-    '3. Do not continue until the user approves.',
-    '4. If the user approves, run the exact command below.',
+    `Step: ${next.stage}/${next.step}`,
+    `Review artifact(s): ${outputs.join(', ') || '(none)'}`,
     '',
     'Confirmation command:',
-    resumeCommand,
+    launcherCommand(`resume --project-root . --run ${runId} --confirm`),
   ].join('\n')
   clearTurnControl(runDir, `manual-confirm-${next.step}`)
   respondBlock(prompt, `Harness confirmation required | Run: ${runId} | Step: ${next.step}`)

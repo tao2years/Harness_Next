@@ -18,7 +18,12 @@ function outputsYaml(outputs, indent) {
   const pad = ' '.repeat(indent)
   const list = Array.isArray(outputs) ? outputs.filter(Boolean) : []
   if (!list.length) return `${pad}[]`
-  return list.map(output => `${pad}- ${quote(output)}`).join('\n')
+  return list.map(output => {
+    if (typeof output === 'string') return `${pad}- ${quote(output)}`
+    const lines = [`${pad}- path: ${quote(output.path)}`]
+    if (output.target) lines.push(`${pad}  target: ${quote(output.target)}`)
+    return lines.join('\n')
+  }).join('\n')
 }
 
 function normalizeStep(step) {
@@ -56,7 +61,7 @@ export function defaultWorkflowConfig() {
         name: '分析需求',
         description: '',
         command: { type: 'prompt', prompt: '请分析用户需求，明确目标、边界、输入输出和验收标准。' },
-        outputs: ['requirement.md'],
+        outputs: [{ path: 'requirement.md', target: 'change' }],
         need_confirm: false,
       },
       {
@@ -65,7 +70,7 @@ export function defaultWorkflowConfig() {
         name: '设计方案',
         description: '',
         command: { type: 'prompt', prompt: '基于 requirement.md 生成技术设计方案。' },
-        outputs: ['design.md'],
+        outputs: [{ path: 'design.md', target: 'change' }],
         need_confirm: false,
       },
       {
@@ -74,7 +79,7 @@ export function defaultWorkflowConfig() {
         name: '代码实现',
         description: '',
         command: { type: 'prompt', prompt: '基于 requirement.md 和 design.md 完成代码实现。' },
-        outputs: ['implementation-summary.md'],
+        outputs: [{ path: 'implementation-summary.md', target: 'change' }],
         need_confirm: false,
       },
       {
@@ -83,7 +88,7 @@ export function defaultWorkflowConfig() {
         name: '验证',
         description: '',
         command: { type: 'shell', command: 'harness:auto-validate' },
-        outputs: ['validation-report.md'],
+        outputs: [{ path: 'validation-report.md', target: 'change' }],
         need_confirm: false,
       },
     ],

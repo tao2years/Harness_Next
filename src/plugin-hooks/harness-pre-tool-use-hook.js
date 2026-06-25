@@ -7,12 +7,21 @@ const hookDir = path.dirname(fileURLToPath(import.meta.url))
 const pluginRoot = path.dirname(hookDir)
 const projectRoot = process.cwd()
 
-function readStdinJson() {
+function readStdin() {
   try {
-    const input = readFileSync(0, 'utf8').trim()
-    return input ? JSON.parse(input) : null
+    return readFileSync(0, 'utf8')
   } catch {
-    return null
+    return ''
+  }
+}
+
+function readPayload() {
+  const input = readStdin().trim()
+  if (!input) return {}
+  try {
+    return JSON.parse(input)
+  } catch {
+    return {}
   }
 }
 
@@ -24,32 +33,41 @@ function readJson(filePath) {
   }
 }
 
-function respondBlock(reason, systemMessage) {
-  process.stdout.write(JSON.stringify({ decision: 'block', reason, systemMessage }))
+function normalize(filePath) {
+  if (!filePath) return ''
+  return filePath.split(path.sep).join('/').replace(/\\/g, '/')
+}
+
+function relativeToProject(filePath) {
+  const normalized = normalize(path.resolve(filePath))
+  const root = normalize(projectRoot)
+  if (normalized === root) return ''
+  if (normalized.startsWith(`${root}/`)) return normalized.slice(root.length + 1)
+  return normalize(filePath)
+}
+
+function respondBlock(reason) {
+  process.stdout.write(JSON.stringify({
+    decision: 'block',
+    reason,
+    systemMessage: 'Harness Runtime private fact access is blocked.',
+  }))
 }
 
 function launcherCommand(args) {
   return `node "${path.join(pluginRoot, 'runtime', 'harness-launcher.js')}" ${args}`
 }
 
-function renderRuntimeCommand(command) {
-  return String(command || '').replaceAll('<plugin-root>', pluginRoot)
-}
-
-function normalizePath(value) {
-  if (!value || typeof value !== 'string') return ''
-  return path.resolve(projectRoot, value).split(path.sep).join('/').toLowerCase()
-}
-
-function isProtectedHarnessFactPath(value) {
-  const normalized = normalizePath(value)
-  if (!normalized.includes('/.harness/runs/')) return false
-  if (/\/\.harness\/runs\/(latest|index)\.json$/.test(normalized)) return true
-  if (/\/\.harness\/runs\/latest\.json$/.test(normalized)) return true
-  if (/\/\.harness\/runs\/[^/]+\/(state|next-action|workflow)\.json$/.test(normalized)) return true
-  if (/\/\.harness\/runs\/[^/]+\/workflow\.ya?ml$/.test(normalized)) return true
-  if (/\/\.harness\/runs\/[^/]+\/(logs|checkpoints|reports|context|recovery)\//.test(normalized)) return true
-  return false
+function candidatePaths(payload) {
+  const input = payload.tool_input || payload.toolInput || payload.input || {}
+  return [
+    input.file_path,
+    input.filePath,
+    input.path,
+    input.filename,
+    input.target_file,
+    input.targetFile,
+  ].filter(Boolean)
 }
 
 function collectPathValues(value, paths = []) {
@@ -66,11 +84,24 @@ function collectPathValues(value, paths = []) {
   return paths
 }
 
-function commandReferencesProtectedFact(command) {
-  if (!command || typeof command !== 'string') return false
-  const normalized = command.replaceAll('\\', '/').toLowerCase()
-  if (!normalized.includes('.harness/runs/')) return false
-  return /(^|[/"'\s])\.harness\/runs\/((latest|index)\.json|[^ "';&|<>]+\/(state\.json|next-action\.json|workflow\.ya?ml|(logs|checkpoints|reports|context|recovery)\/[^ "';&|<>]+))/.test(normalized)
+function toolName(payload) {
+  return String(payload.tool_name || payload.toolName || payload.name || '').toLowerCase()
+}
+
+function isReadTool(payload) {
+  const name = toolName(payload)
+  return name === 'read' || name === 'grep' || name === 'glob'
+}
+
+function isWriteTool(payload) {
+  const name = toolName(payload)
+  return name === 'write' || name === 'edit' || name === 'multiedit' || name === 'notebookedit'
+}
+
+function commandLooksUnsafe(payload) {
+  const input = payload.tool_input || payload.toolInput || payload.input || {}
+  const command = String(input.command || input.cmd || '')
+  return /\.harness[\\/]+runs[\\/]+[^"'`\s]+[\\/]+(?:state\.json|next-action\.json|workflow\.ya?ml|turn-control\.json)/i.test(command)
 }
 
 function isHarnessRuntimeLauncherCommand(command) {
@@ -89,81 +120,73 @@ function currentRunSnapshot() {
   const runDir = path.join(projectRoot, '.harness', 'runs', runId)
   return {
     runId,
-    runDir,
     state: readJson(path.join(runDir, 'state.json')),
     nextAction: readJson(path.join(runDir, 'next-action.json'))?.next_action,
     turnControl: readJson(path.join(runDir, 'turn-control.json')),
   }
 }
 
-function isMutatingFileTool(toolName) {
-  return /^(write|edit|multiedit|notebookedit)$/i.test(toolName)
-}
-
-function isShellTool(toolName) {
-  return /^bash$/i.test(toolName)
-}
-
 function handoffBlockMessage(snapshot) {
   const next = snapshot.nextAction || {}
-  const submit = renderRuntimeCommand(next.actions?.submit?.command)
-  const status = renderRuntimeCommand(next.actions?.status?.command)
   return [
     'Harness step handoff required. Stop now and let the Stop hook inject the next step.',
     '',
     `Run: ${snapshot.runId}`,
-    `Stage: ${next.stage || snapshot.turnControl?.stage || snapshot.state?.current_stage || 'unknown'}`,
-    `Step: ${next.step || snapshot.turnControl?.step || snapshot.state?.current_step || 'unknown'}`,
+    `Step: ${next.stage || snapshot.turnControl?.stage || snapshot.state?.current_stage || 'unknown'}/${next.step || snapshot.turnControl?.step || snapshot.state?.current_step || 'unknown'}`,
     '',
     'Do not continue into the next Harness step in the same assistant turn.',
     'The next step must start from the Stop hook instruction.',
     '',
-    'Next action command refs:',
-    submit ? `Submit: ${submit}` : '',
-    status ? `Status: ${status}` : launcherCommand(`status --project-root . --run ${snapshot.runId}`),
-  ].filter(Boolean).join('\n')
+    'Useful command:',
+    launcherCommand(`status --project-root . --run ${snapshot.runId}`),
+  ].join('\n')
 }
 
-const event = readStdinJson()
-if (!event) process.exit(0)
+function isRuntimePrivateReadPath(filePath) {
+  const relative = relativeToProject(filePath)
+  if (!relative.startsWith('.harness/runs/')) return false
+  return /\/(?:state\.json|next-action\.json|workflow\.ya?ml|turn-control\.json)$/.test(relative) ||
+    relative.includes('/checkpoints/') ||
+    relative.includes('/reports/') ||
+    relative.includes('/trace/') ||
+    relative.includes('/recovery/')
+}
 
-const toolName = event.tool_name || event.toolName || event.name || ''
-const toolInput = event.tool_input || event.toolInput || event.input || {}
+function isRuntimeFactWritePath(filePath) {
+  const relative = relativeToProject(filePath)
+  if (!relative.startsWith('.harness/runs/')) return false
+  if (relative.includes('/artifacts/')) return false
+  return /\/(?:state\.json|next-action\.json|workflow\.ya?ml|turn-control\.json)$/.test(relative) ||
+    relative.includes('/checkpoints/') ||
+    relative.includes('/logs/') ||
+    relative.includes('/reports/') ||
+    relative.includes('/trace/') ||
+    relative.includes('/recovery/')
+}
+
+const payload = readPayload()
 const snapshot = currentRunSnapshot()
 
 if (snapshot?.turnControl?.handoff_required) {
-  respondBlock(handoffBlockMessage(snapshot), 'Harness step handoff required')
+  respondBlock(handoffBlockMessage(snapshot))
   process.exit(0)
 }
 
-const paths = collectPathValues(toolInput)
-const blockedPath = isMutatingFileTool(toolName) ? paths.find(isProtectedHarnessFactPath) : null
+const toolInput = payload.tool_input || payload.toolInput || payload.input || {}
+const candidates = [...candidatePaths(payload), ...collectPathValues(toolInput)]
+const blockedByPath = candidates.some(filePath => {
+  if (isReadTool(payload)) return isRuntimePrivateReadPath(filePath)
+  if (isWriteTool(payload)) return isRuntimeFactWritePath(filePath)
+  return isRuntimePrivateReadPath(filePath) || isRuntimeFactWritePath(filePath)
+})
+const unsafeShell = toolName(payload) === 'bash' && !isHarnessRuntimeLauncherCommand(toolInput.command) && commandLooksUnsafe(payload)
 
-if (blockedPath) {
+if (blockedByPath || unsafeShell) {
   respondBlock([
-    'Harness Runtime fact file edits are blocked.',
+    'Harness Runtime private fact access is blocked.',
     '',
-    `Blocked path: ${blockedPath}`,
-    '',
-    'Runtime owns .harness/runs state, next-action, workflow snapshots, checkpoints, and logs.',
-    'Write expected artifacts under .harness/runs/<run-id>/artifacts, then submit through Harness Runtime.',
-    '',
-    'Submit/status commands:',
-    launcherCommand('submit --project-root . --summary "completed <step-id>"'),
-    launcherCommand('status --project-root .'),
-  ].join('\n'), 'Harness blocked direct Runtime fact file edit')
-  process.exit(0)
-}
-
-if (isShellTool(toolName) && !isHarnessRuntimeLauncherCommand(toolInput.command) && commandReferencesProtectedFact(toolInput.command)) {
-  respondBlock([
-    'Harness Runtime fact file edits through shell commands are blocked.',
-    '',
-    'Runtime owns .harness/runs state, next-action, workflow snapshots, checkpoints, and logs.',
-    'Use the generated Harness Runtime command instead of editing these files directly.',
-    '',
-    'Submit/status commands:',
-    launcherCommand('submit --project-root . --summary "completed <step-id>"'),
-    launcherCommand('status --project-root .'),
-  ].join('\n'), 'Harness blocked shell edit of Runtime fact file')
+    'Runtime owns .harness/runs state, next-action, workflow snapshots, checkpoints, reports, trace, and recovery files.',
+    'Agents may read .harness/runs/<run-id>/logs/runtime.log for failure recovery.',
+    'Write workflow deliverables under .harness/changes/<change-id>/ or permitted run artifacts, then use the Harness submit command.',
+  ].join('\n'))
 }

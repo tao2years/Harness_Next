@@ -13,7 +13,11 @@ function idFromName(value, fallback) {
 }
 
 function splitOutputs(value) {
-  return value.split(/[\n,]/).map(item => item.trim()).filter(Boolean)
+  return value.split(/[\n,]/).map(item => item.trim()).filter(Boolean).map(item => ({ path: item, target: 'change' }))
+}
+
+function outputsText(outputs) {
+  return (outputs || []).map(output => (typeof output === 'string' ? output : output.path)).filter(Boolean).join('\n')
 }
 
 function TextField({ label, value, onChange, placeholder = '' }) {
@@ -90,7 +94,7 @@ export default function DashboardPage() {
             name: `步骤 ${current.steps.length + 1}`,
             description: '',
             command: { type: 'prompt', prompt: '请完成这个步骤。' },
-            outputs: [`${id}.md`],
+                    outputs: [{ path: `${id}.md`, target: 'change' }],
             need_confirm: false,
           },
         ],
@@ -211,10 +215,10 @@ export default function DashboardPage() {
                   {step.command.type === 'manual' && (
                     <TextField label="人工确认提示" value={step.command.message || ''} onChange={value => updateStep(index, { command: { ...step.command, message: value } })} />
                   )}
-                  <TextArea label="输出文件，逗号或换行分隔" value={(step.outputs || []).join('\n')} rows={2} onChange={value => updateStep(index, { outputs: splitOutputs(value) })} />
+                  <TextArea label="输出文件，逗号或换行分隔" value={outputsText(step.outputs)} rows={2} onChange={value => updateStep(index, { outputs: splitOutputs(value) })} />
                   <label className="check">
                     <input type="checkbox" checked={Boolean(step.need_confirm)} onChange={event => updateStep(index, { need_confirm: event.target.checked })} />
-                    <span>执行前需要确认</span>
+                    <span>产物生成后需要确认</span>
                   </label>
                 </article>
               ))}

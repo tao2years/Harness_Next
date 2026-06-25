@@ -1,6 +1,9 @@
 #!/usr/bin/env node
+import path from 'node:path'
+
 import { buildPlugin } from '../builder/build-plugin.js'
 import { cancelRun, getStatus, pauseRun, resumeRun, runWorkflow } from '../runtime/runner.js'
+import { listBuiltinWorkflows, writeBuiltinWorkflow } from '../workflow/builtin.js'
 import { loadWorkflow } from '../workflow/load.js'
 import { validateWorkflow } from '../workflow/validate.js'
 import { printStatus } from '../plugin-runtime/harness-common.js'
@@ -10,13 +13,29 @@ function usage() {
 
 USAGE:
   harness validate <workflow.yaml>
+  harness validate --builtin <workflow-id>
   harness build-plugin <workflow.yaml> --out <dir> [--name <plugin-name>]
+  harness build-plugin --builtin <workflow-id> --out <dir> [--name <plugin-name>]
   harness run <workflow.yaml> --input "request" [--project-root <dir>]
+  harness run --builtin <workflow-id> --input "request" [--project-root <dir>]
   harness status [--project-root <dir>]
   harness pause [--project-root <dir>]
   harness resume [--project-root <dir>] [--confirm]
   harness cancel [--project-root <dir>]
 `
+}
+
+async function resolveWorkflowPath(flags, command) {
+  if (flags.builtin) {
+    const workflowPath = path.join(process.cwd(), '.harness', 'tmp', 'builtins', `${flags.builtin}.yaml`)
+    await writeBuiltinWorkflow(flags.builtin, workflowPath)
+    return workflowPath
+  }
+  const workflowPath = flags._[0]
+  if (!workflowPath) {
+    throw new Error(`${command} requires <workflow.yaml> or --builtin <workflow-id>. Available builtins: ${listBuiltinWorkflows().join(', ')}`)
+  }
+  return workflowPath
 }
 
 function parseFlags(argv) {
@@ -50,8 +69,7 @@ async function main() {
   }
 
   if (command === 'validate') {
-    const workflowPath = flags._[0]
-    if (!workflowPath) throw new Error('validate requires <workflow.yaml>')
+    const workflowPath = await resolveWorkflowPath(flags, 'validate')
     const result = validateWorkflow(await loadWorkflow(workflowPath))
     if (!result.valid) {
       console.error(`Invalid workflow:\n${result.errors.map(error => `- ${error}`).join('\n')}`)
@@ -63,8 +81,7 @@ async function main() {
   }
 
   if (command === 'build-plugin') {
-    const workflowPath = flags._[0]
-    if (!workflowPath) throw new Error('build-plugin requires <workflow.yaml>')
+    const workflowPath = await resolveWorkflowPath(flags, 'build-plugin')
     if (!flags.out) throw new Error('build-plugin requires --out <dir>')
     const result = await buildPlugin({ workflowPath, outDir: flags.out, pluginName: flags.name })
     console.log(`Plugin generated: ${result.outDir}`)
@@ -72,8 +89,7 @@ async function main() {
   }
 
   if (command === 'run') {
-    const workflowPath = flags._[0]
-    if (!workflowPath) throw new Error('run requires <workflow.yaml>')
+    const workflowPath = await resolveWorkflowPath(flags, 'run')
     const result = await runWorkflow({ workflowPath, input: flags.input || '', projectRoot })
     console.log(`Harness run: ${result.runId}`)
     printStatus(await getStatus({ projectRoot, runId: result.runId }))

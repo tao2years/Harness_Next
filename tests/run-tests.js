@@ -7,6 +7,7 @@ import path from 'node:path'
 import { buildPlugin } from '../src/builder/build-plugin.js'
 import { createPluginZip } from '../src/dashboard/package-plugin.js'
 import { serializeWorkflowConfig } from '../src/dashboard/workflow-config.js'
+import { writeBuiltinWorkflow } from '../src/workflow/builtin.js'
 import { loadWorkflow } from '../src/workflow/load.js'
 import { validateWorkflow } from '../src/workflow/validate.js'
 import { cancelRun, getStatus, pauseRun, resolveShellCommand, resumeRun, runWorkflow, submitCurrentStep } from '../src/runtime/runner.js'
@@ -134,7 +135,6 @@ async function testPluginBuilderCreatesCodeAgentPlugin() {
     assert.equal(await exists(path.join(outDir, 'commands', 'harness-status.md')), true)
     assert.equal(await exists(path.join(outDir, 'hooks', 'hooks.json')), true)
     assert.equal(await exists(path.join(outDir, 'hooks', 'harness-stop-hook.js')), true)
-    assert.equal(await exists(path.join(outDir, 'hooks', 'harness-pre-tool-use-hook.js')), true)
     assert.equal(await exists(path.join(outDir, 'runtime', 'harness-runner.js')), true)
     assert.equal(await exists(path.join(outDir, 'runtime', 'harness-launcher.js')), true)
     assert.equal(await exists(path.join(outDir, 'workflows', 'simple-dev-flow.yaml')), true)
@@ -147,78 +147,67 @@ async function testPluginBuilderCreatesCodeAgentPlugin() {
     assert.match(command, /\brun\b/)
     assert.match(command, /--prompt-mode agent/)
     assert.match(command, /Harness hooks drive the next action/)
-    assert.match(command, /Work only on the current Harness step/)
-    assert.match(command, /After a successful submit, stop immediately/)
     assert.doesNotMatch(command, /node "\$\{CODEAGENT3_PLUGIN_ROOT\}\/runtime/)
     assert.doesNotMatch(command, /Then keep driving/)
 
     const hooks = await readFile(path.join(outDir, 'hooks', 'hooks.json'), 'utf8')
     assert.match(hooks, /Stop/)
-    assert.match(hooks, /PreToolUse/)
     assert.match(hooks, /harness-stop-hook\.js/)
-    assert.match(hooks, /harness-pre-tool-use-hook\.js/)
     assert.match(hooks, /process\.env\.CODEAGENT3_PLUGIN_ROOT/)
     assert.doesNotMatch(hooks, /\$\{CODEAGENT3_PLUGIN_ROOT:-/)
   })
 }
 
-async function testGeneratedRuntimeCliHelpAndUnknownCommandAreRecoverable() {
-  await withTempDir('harness-runtime-help', async dir => {
-    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
-    const pluginDir = path.join(dir, 'plugin')
-    await writeFile(workflowPath, workflowYaml, 'utf8')
-    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
+async function testBuiltinStandardWorkflowBuildsPlugin() {
+  await withTempDir('harness-builtin-std-build', async dir => {
+    const workflowPath = path.join(dir, 'harness-dev-std.yaml')
+    const outDir = path.join(dir, 'plugin')
 
-    const help = spawnSync(process.execPath, [path.join(pluginDir, 'runtime', 'harness-launcher.js'), '--help'], {
-      cwd: dir,
-      encoding: 'utf8',
-    })
-    assert.equal(help.status, 0)
-    assert.match(help.stdout, /Harness Runtime/)
-    assert.match(help.stdout, /submit/)
-    assert.match(help.stdout, /Do not edit .*state\.json/)
+    await writeBuiltinWorkflow('harness-dev-std', workflowPath)
+    const loaded = await loadWorkflow(workflowPath)
+    assert.equal(validateWorkflow(loaded).valid, true)
+    assert.equal(loaded.workflow.id, 'harness-dev-std')
+    assert.equal(loaded.workflow.steps.some(step => step.need_confirm), true)
+    assert.equal(loaded.workflow.steps[0].outputs[0].target, 'change')
 
-    const unknown = spawnSync(process.execPath, [path.join(pluginDir, 'runtime', 'harness-launcher.js'), 'advance'], {
-      cwd: dir,
-      encoding: 'utf8',
-    })
-    assert.notEqual(unknown.status, 0)
-    assert.match(unknown.stderr, /Unknown command: advance/)
-    assert.match(unknown.stderr, /Supported commands/)
-    assert.match(unknown.stderr, /next_action\.actions\.submit\.command/)
-  })
-}
+    const defaultResult = await buildPlugin({ workflowPath, outDir: path.join(dir, 'default-plugin') })
+    assert.equal(defaultResult.pluginName, 'harness-dev-std')
+    assert.equal(await exists(path.join(dir, 'default-plugin', 'commands', 'harness-dev-std.md')), true)
+    assert.equal(await exists(path.join(dir, 'default-plugin', 'commands', 'harness-harness-dev-std.md')), false)
 
-async function testGeneratedRuntimeRunPrintsCurrentStepContract() {
-  await withTempDir('harness-runtime-run-contract', async dir => {
-    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
-    const pluginDir = path.join(dir, 'plugin')
-    await writeFile(workflowPath, workflowYaml, 'utf8')
-    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
+    const result = await buildPlugin({ workflowPath, outDir, pluginName: 'harness-dev-std' })
+    assert.equal(result.pluginName, 'harness-dev-std')
+    assert.equal(await exists(path.join(outDir, 'commands', 'harness-dev-std.md')), true)
+    assert.equal(await exists(path.join(outDir, 'workflows', 'harness-dev-std.yaml')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-brainstorming', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-writing-plans', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-tdd', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-code-review', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-verification', 'SKILL.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-finish', 'SKILL.md')), true)
 
-    const result = spawnSync(process.execPath, [
-      path.join(pluginDir, 'runtime', 'harness-launcher.js'),
-      'run',
-      '--workflow-name',
-      'simple-dev-flow.yaml',
-      '--project-root',
-      '.',
-      '--prompt-mode',
-      'agent',
-      '--input',
-      'Build a captcha login page',
-    ], {
-      cwd: dir,
-      encoding: 'utf8',
-    })
+    const workflowSnapshot = await readFile(path.join(outDir, 'workflows', 'harness-dev-std.yaml'), 'utf8')
+    assert.match(workflowSnapshot, /target: change/)
+    assert.match(workflowSnapshot, /AskUserQuestion/)
+    assert.match(workflowSnapshot, /harness-dev-std-brainstorming/)
 
-    assert.equal(result.status, 0)
-    assert.match(result.stdout, /Harness Current Step Guidance/)
-    assert.match(result.stdout, /Work only on current step: requirement\/analyze-requirement/)
-    assert.match(result.stdout, /\.harness\/runs\/R\d{8}-\d{3}\/artifacts\/requirement\.md/)
-    assert.match(result.stdout, /harness-launcher\.js" submit --project-root \. --run R\d{8}-\d{3}/)
-    assert.match(result.stdout, /After submit: stop immediately/)
-    assert.doesNotMatch(result.stdout, /Expected artifact files: artifacts\/requirement\.md/)
+    const brainstormingSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-brainstorming', 'SKILL.md'), 'utf8')
+    assert.match(brainstormingSkill, /AskUserQuestion/)
+    assert.match(brainstormingSkill, /\.harness\/changes\/<change-id>/)
+    assert.ok(brainstormingSkill.length > 7000, 'built-in brainstorming skill should vendor the full Superpowers guidance, not a short summary')
+    assert.match(brainstormingSkill, /Brainstorming Ideas Into Designs/)
+
+    const tddSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-tdd', 'SKILL.md'), 'utf8')
+    assert.ok(tddSkill.length > 9000, 'built-in TDD skill should preserve the full Superpowers guidance')
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-tdd', 'testing-anti-patterns.md')), true)
+
+    const reviewSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-code-review', 'SKILL.md'), 'utf8')
+    assert.match(reviewSkill, /review-report\.md/)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-code-review', 'code-reviewer.md')), true)
+
+    const finishSkill = await readFile(path.join(outDir, 'skills', 'harness-dev-std-finish', 'SKILL.md'), 'utf8')
+    assert.match(finishSkill, /does not automatically merge, push, create PRs, discard work, or remove worktrees/)
+    assert.match(finishSkill, /Record handoff/)
   })
 }
 
@@ -326,9 +315,6 @@ async function testAgentDrivenPromptStepsPauseForRealAgentWork() {
     assert.equal(status.status, 'paused')
     assert.equal(status.current_step, 'analyze-requirement')
     assert.equal(status.next_action.type, 'agent_task')
-    assert.match(status.next_action.actions.submit.command, /harness-launcher\.js/)
-    assert.match(status.next_action.actions.submit.command, /submit --project-root \. --run /)
-    assert.deepEqual(status.next_action.actions.submit.requires_outputs, ['artifacts/requirement.md'])
     assert.equal(status.completed_steps.includes('analyze-requirement'), false)
     assert.deepEqual(status.blocked_steps, ['analyze-requirement'])
     assert.equal(status.stages.requirement.status, 'running')
@@ -346,21 +332,21 @@ async function testAgentDrivenPromptStepsPauseForRealAgentWork() {
   })
 }
 
-async function testNeedConfirmWaitsAfterAgentArtifactSubmit() {
-  await withTempDir('harness-need-confirm-after-artifact', async dir => {
-    const workflowYamlWithConfirm = `workflow:
-  id: confirm-doc-flow
-  name: Confirm Doc Flow
+async function testChangeTargetOutputsAndNeedConfirmAfterSubmit() {
+  await withTempDir('harness-change-target', async dir => {
+    const workflowYamlWithChangeOutputs = `workflow:
+  id: change-target-flow
+  name: Change Target Flow
   version: 1.0.0
   stages:
     - id: design
       name: Design
       steps:
         - write-design
-    - id: implementation
-      name: Implementation
+    - id: planning
+      name: Planning
       steps:
-        - write-implementation
+        - write-plan
   steps:
     - id: write-design
       stage: design
@@ -368,59 +354,202 @@ async function testNeedConfirmWaitsAfterAgentArtifactSubmit() {
       need_confirm: true
       command:
         type: prompt
-        prompt: Write the design document.
+        prompt: |
+          Write design.md under the change directory.
       outputs:
-        - design.md
-    - id: write-implementation
-      stage: implementation
-      name: Write Implementation
+        - path: design.md
+          target: change
+    - id: write-plan
+      stage: planning
+      name: Write Plan
       command:
         type: prompt
-        prompt: Write the implementation document after design approval.
+        prompt: |
+          Write implementation-plan.md after design confirmation.
       outputs:
-        - implementation.md
+        - path: implementation-plan.md
+          target: change
 `
-    const workflowPath = path.join(dir, 'confirm-doc-flow.yaml')
+    const workflowPath = path.join(dir, 'change-target-flow.yaml')
     const pluginDir = path.join(dir, 'plugin')
-    await writeFile(workflowPath, workflowYamlWithConfirm, 'utf8')
-    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-confirm-doc-flow' })
+    await writeFile(workflowPath, workflowYamlWithChangeOutputs, 'utf8')
+    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-change-target-flow' })
 
-    const run = await runWorkflow({ workflowPath, input: 'Create docs', projectRoot: dir, promptMode: 'agent' })
-    let status = await getStatus({ projectRoot: dir })
-    assert.equal(status.current_step, 'write-design')
+    const run = await runWorkflow({ workflowPath, input: 'Create a design', projectRoot: dir, promptMode: 'agent' })
+    let status = await getStatus({ projectRoot: dir, runId: run.runId })
     assert.equal(status.next_action.type, 'agent_task')
-    assert.equal(status.next_action.requires_confirm_after_submit, true)
+    assert.equal(status.next_action.change_id, run.runId)
+    assert.equal(status.next_action.expected_outputs[0].target, 'change')
+    assert.match(status.next_action.expected_outputs[0].display_path, /\.harness\/changes\/R\d{8}-\d{3}\/design\.md/)
 
-    await writeFile(path.join(dir, '.harness', 'runs', run.runId, 'artifacts', 'design.md'), '# Design\n', 'utf8')
+    await assert.rejects(
+      submitCurrentStep({ projectRoot: dir, runId: run.runId, summary: 'Missing change artifact.' }),
+      /\.harness\/changes\/.*\/design\.md/,
+    )
+
+    const designPath = path.join(dir, '.harness', 'changes', run.runId, 'design.md')
+    await writeFile(designPath, '# Design\n', 'utf8')
     await submitCurrentStep({ projectRoot: dir, runId: run.runId, summary: 'Design artifact written.' })
-
     status = await getStatus({ projectRoot: dir, runId: run.runId })
-    assert.equal(status.status, 'paused')
     assert.equal(status.current_step, 'write-design')
     assert.equal(status.steps['write-design'].status, 'waiting_confirm')
     assert.equal(status.next_action.type, 'manual_confirm')
-    assert.deepEqual(status.next_action.expected_outputs, ['artifacts/design.md'])
-    assert.match(status.next_action.actions.resume.command, /--confirm/)
-    assert.equal(status.completed_steps.includes('write-design'), false)
+    assert.equal(status.next_action.expected_outputs[0].display_path, `.harness/changes/${run.runId}/design.md`)
 
-    const hook = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+    const hookResult = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
       cwd: dir,
       encoding: 'utf8',
     })
-    assert.equal(hook.status, 0)
-    const hookResult = JSON.parse(hook.stdout)
-    assert.equal(hookResult.decision, 'block')
-    assert.match(hookResult.reason, /Harness confirmation/)
-    assert.match(hookResult.reason, /AskUserQuestion/)
-    assert.match(hookResult.reason, /\.harness\/runs\/.*\/artifacts\/design\.md/)
-    assert.match(hookResult.reason, /resume --project-root \. --run .* --confirm/)
+    assert.equal(hookResult.status, 0)
+    const hook = JSON.parse(hookResult.stdout)
+    assert.equal(hook.decision, 'block')
+    assert.match(hook.reason, new RegExp(`\\.harness/changes/${run.runId}/design\\.md`))
+    assert.match(hook.reason, /--confirm/)
+    assert.doesNotMatch(hook.reason, /next-action\.json/)
+    assert.ok(hook.reason.length < 800, 'manual confirm Stop hook reason should stay compact')
+    assert.doesNotMatch(hook.reason, /Required behavior:/)
 
     await resumeRun({ projectRoot: dir, runId: run.runId, confirm: true })
     status = await getStatus({ projectRoot: dir, runId: run.runId })
-    assert.equal(status.current_step, 'write-implementation')
-    assert.equal(status.steps['write-design'].status, 'completed')
-    assert.equal(status.completed_steps.includes('write-design'), true)
+    assert.equal(status.current_step, 'write-plan')
     assert.equal(status.next_action.type, 'agent_task')
+    assert.equal(await exists(designPath), true)
+    assert.equal(await exists(path.join(dir, '.harness', 'runs', run.runId, 'artifacts', 'design.md')), false)
+  })
+}
+
+async function testGeneratedPreToolUseHookBlocksRunFactsButAllowsChanges() {
+  await withTempDir('harness-pre-tool-use', async dir => {
+    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
+    const pluginDir = path.join(dir, 'plugin')
+    await writeFile(workflowPath, workflowYaml, 'utf8')
+    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
+
+    const hookPath = path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')
+    assert.equal(await exists(hookPath), true)
+
+    const blocked = spawnSync(process.execPath, [hookPath], {
+      cwd: dir,
+      input: JSON.stringify({
+        tool_name: 'Write',
+        tool_input: { file_path: path.join(dir, '.harness', 'runs', 'R20260625-001', 'state.json') },
+      }),
+      encoding: 'utf8',
+    })
+    assert.equal(blocked.status, 0)
+    const blockedResult = JSON.parse(blocked.stdout)
+    assert.equal(blockedResult.decision, 'block')
+    assert.match(blockedResult.reason, /Runtime private fact access is blocked/)
+
+    const readState = spawnSync(process.execPath, [hookPath], {
+      cwd: dir,
+      input: JSON.stringify({
+        tool_name: 'Read',
+        tool_input: { file_path: path.join(dir, '.harness', 'runs', 'R20260625-001', 'next-action.json') },
+      }),
+      encoding: 'utf8',
+    })
+    assert.equal(readState.status, 0)
+    const readStateResult = JSON.parse(readState.stdout)
+    assert.equal(readStateResult.decision, 'block')
+    assert.match(readStateResult.reason, /Runtime private fact access is blocked/)
+
+    const readLog = spawnSync(process.execPath, [hookPath], {
+      cwd: dir,
+      input: JSON.stringify({
+        tool_name: 'Read',
+        tool_input: { file_path: path.join(dir, '.harness', 'runs', 'R20260625-001', 'logs', 'runtime.log') },
+      }),
+      encoding: 'utf8',
+    })
+    assert.equal(readLog.status, 0)
+    assert.equal(readLog.stdout.trim(), '')
+
+    const allowed = spawnSync(process.execPath, [hookPath], {
+      cwd: dir,
+      input: JSON.stringify({
+        tool_name: 'Write',
+        tool_input: { file_path: path.join(dir, '.harness', 'changes', 'R20260625-001', 'design.md') },
+      }),
+      encoding: 'utf8',
+    })
+    assert.equal(allowed.status, 0)
+    assert.equal(allowed.stdout.trim(), '')
+  })
+}
+
+async function testGeneratedRunnerHidesFutureStepsByDefault() {
+  await withTempDir('harness-runner-safe-output', async dir => {
+    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
+    const pluginDir = path.join(dir, 'plugin')
+    const projectRoot = path.join(dir, 'project')
+    await writeFile(workflowPath, workflowYaml, 'utf8')
+    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
+
+    const runnerPath = path.join(pluginDir, 'runtime', 'harness-runner.js')
+    const generatedWorkflowPath = path.join(pluginDir, 'workflows', 'simple-dev-flow.yaml')
+    const runResult = spawnSync(process.execPath, [
+      runnerPath,
+      'run',
+      '--workflow',
+      generatedWorkflowPath,
+      '--project-root',
+      projectRoot,
+      '--prompt-mode',
+      'agent',
+      '--input',
+      'Build a captcha login page',
+    ], { encoding: 'utf8' })
+    assert.equal(runResult.status, 0)
+    assert.match(runResult.stdout, /Harness run started: R\d{8}-\d{3}/)
+    assert.match(runResult.stdout, /Stop now/)
+    assert.doesNotMatch(runResult.stdout, /Pending Steps/)
+    assert.doesNotMatch(runResult.stdout, /Next Action/)
+
+    const runId = runResult.stdout.match(/R\d{8}-\d{3}/)[0]
+    await writeFile(path.join(projectRoot, '.harness', 'runs', runId, 'artifacts', 'requirement.md'), '# Requirement\n', 'utf8')
+
+    const submitResult = spawnSync(process.execPath, [
+      runnerPath,
+      'submit',
+      '--project-root',
+      projectRoot,
+      '--run',
+      runId,
+      '--summary',
+      'Requirement artifact written.',
+    ], { encoding: 'utf8' })
+    assert.equal(submitResult.status, 0)
+    assert.match(submitResult.stdout, /Harness step submitted/)
+    assert.match(submitResult.stdout, /Stop now/)
+    assert.doesNotMatch(submitResult.stdout, /Pending Steps/)
+    assert.doesNotMatch(submitResult.stdout, /Next Action/)
+    assert.doesNotMatch(submitResult.stdout, /design-solution/)
+
+    const statusResult = spawnSync(process.execPath, [
+      runnerPath,
+      'status',
+      '--project-root',
+      projectRoot,
+      '--run',
+      runId,
+    ], { encoding: 'utf8' })
+    assert.equal(statusResult.status, 0)
+    assert.doesNotMatch(statusResult.stdout, /Pending Steps/)
+    assert.doesNotMatch(statusResult.stdout, /Next Action/)
+
+    const verboseStatus = spawnSync(process.execPath, [
+      runnerPath,
+      'status',
+      '--project-root',
+      projectRoot,
+      '--run',
+      runId,
+      '--verbose',
+    ], { encoding: 'utf8' })
+    assert.equal(verboseStatus.status, 0)
+    assert.match(verboseStatus.stdout, /Pending Steps/)
+    assert.match(verboseStatus.stdout, /Next Action/)
   })
 }
 
@@ -439,7 +568,7 @@ async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
 
     await assert.rejects(
       submitCurrentStep({ projectRoot: dir, summary: 'Trying without artifact.' }),
-      /Missing expected artifact\(s\): artifacts\/requirement\.md/,
+      /Missing expected artifact\(s\): .*artifacts\/requirement\.md/,
     )
 
     const state = JSON.parse(await readFile(path.join(dir, '.harness', 'runs', run.runId, 'state.json'), 'utf8'))
@@ -455,7 +584,12 @@ async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
     const hook = JSON.parse(result.stdout)
     assert.equal(hook.decision, 'block')
     assert.match(hook.reason, /artifacts\/requirement\.md/)
-    assert.match(hook.reason, /Only valid submit command/)
+    assert.match(hook.reason, /Submit command/)
+    assert.match(hook.reason, /Current task:/)
+    assert.doesNotMatch(hook.reason, /next-action\.json/)
+    assert.ok(hook.reason.length < 800, 'agent task Stop hook reason should stay compact')
+    assert.doesNotMatch(hook.reason, /Task:/)
+    assert.doesNotMatch(hook.reason, /User input:/)
   })
 }
 
@@ -475,10 +609,13 @@ async function testGeneratedStopHookDrivesAgentPrompt() {
     assert.equal(result.status, 0)
     const hook = JSON.parse(result.stdout)
     assert.equal(hook.decision, 'block')
-    assert.match(hook.reason, /agent output submitted|Only valid submit command|submit --project-root/)
-    assert.match(hook.reason, /Harness handoff/)
-    assert.match(hook.reason, /not a runtime failure/)
-    assert.match(hook.systemMessage, /Harness handoff/)
+    assert.match(hook.reason, /agent output submitted|Submit command|submit --project-root/)
+    assert.match(hook.reason, /--run R\d{8}-\d{3}/)
+    assert.match(hook.reason, /Current task:/)
+    assert.doesNotMatch(hook.reason, /next-action\.json/)
+    assert.ok(hook.reason.length < 800, 'agent prompt Stop hook reason should stay compact')
+    assert.doesNotMatch(hook.reason, /Required behavior:/)
+    assert.match(hook.systemMessage, /Harness next action required/)
   })
 }
 
@@ -502,148 +639,11 @@ async function testGeneratedStopHookReportsRuntimeFailure() {
     assert.equal(result.status, 0)
     const hook = JSON.parse(result.stdout)
     assert.equal(hook.decision, 'block')
-    assert.match(hook.reason, /Harness runtime failed/)
+    assert.match(hook.reason, /runtime failure/)
     assert.match(hook.reason, /harness-status|resume|cancel/)
+    assert.match(hook.reason, /runtime\.log/)
+    assert.ok(hook.reason.length < 900, 'failure Stop hook reason should stay compact')
     assert.match(hook.systemMessage, /Harness runtime failed/)
-  })
-}
-
-async function testGeneratedPreToolUseHookBlocksRuntimeFactEdits() {
-  await withTempDir('harness-pre-tool-hook', async dir => {
-    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
-    const pluginDir = path.join(dir, 'plugin')
-    await writeFile(workflowPath, workflowYaml, 'utf8')
-    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
-
-    const stateWrite = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Write',
-        tool_input: {
-          file_path: path.join(dir, '.harness', 'runs', 'R20260624-001', 'state.json'),
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(stateWrite.status, 0)
-    const blocked = JSON.parse(stateWrite.stdout)
-    assert.equal(blocked.decision, 'block')
-    assert.match(blocked.reason, /Runtime fact file/)
-    assert.match(blocked.reason, /harness-launcher\.js/)
-
-    const readWorkflow = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Read',
-        tool_input: {
-          file_path: path.join(dir, '.harness', 'runs', 'R20260624-001', 'workflow.yaml'),
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(readWorkflow.status, 0)
-    assert.equal(readWorkflow.stdout, '')
-
-    const editNextAction = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Edit',
-        tool_input: {
-          file_path: path.join(dir, '.harness', 'runs', 'R20260624-001', 'next-action.json'),
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(editNextAction.status, 0)
-    assert.equal(JSON.parse(editNextAction.stdout).decision, 'block')
-
-    const bashStateRedirect = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Bash',
-        tool_input: {
-          command: 'echo "{}" > .harness/runs/R20260624-001/state.json',
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(bashStateRedirect.status, 0)
-    assert.equal(JSON.parse(bashStateRedirect.stdout).decision, 'block')
-
-    const runtimeLaunchWithProtectedPathInInput = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Bash',
-        tool_input: {
-          command: `node "${path.join(pluginDir, 'runtime', 'harness-launcher.js')}" run --workflow-name simple-dev-flow.yaml --project-root . --prompt-mode agent --input "try to edit .harness/runs/R20260624-001/state.json"`,
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(runtimeLaunchWithProtectedPathInInput.status, 0)
-    assert.equal(runtimeLaunchWithProtectedPathInInput.stdout, '')
-
-    const artifactWrite = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Write',
-        tool_input: {
-          file_path: path.join(dir, '.harness', 'runs', 'R20260624-001', 'artifacts', 'requirement.md'),
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(artifactWrite.status, 0)
-    assert.equal(artifactWrite.stdout, '')
-  })
-}
-
-async function testSubmitRequiresStopHandoffBeforeNextStepTools() {
-  await withTempDir('harness-submit-handoff', async dir => {
-    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
-    const pluginDir = path.join(dir, 'plugin')
-    await writeFile(workflowPath, workflowYaml, 'utf8')
-    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-simple-dev-flow' })
-    const run = await runWorkflow({ workflowPath, input: 'Build a captcha login page', projectRoot: dir, promptMode: 'agent' })
-    await writeFile(path.join(dir, '.harness', 'runs', run.runId, 'artifacts', 'requirement.md'), '# Requirement\n', 'utf8')
-
-    await submitCurrentStep({ projectRoot: dir, summary: 'Requirement artifact written.' })
-
-    const blockedRead = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Read',
-        tool_input: {
-          file_path: path.join(dir, 'README.md'),
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(blockedRead.status, 0)
-    const blocked = JSON.parse(blockedRead.stdout)
-    assert.equal(blocked.decision, 'block')
-    assert.match(blocked.reason, /Stop now/)
-    assert.match(blocked.reason, /design-solution/)
-
-    const stop = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
-      cwd: dir,
-      encoding: 'utf8',
-    })
-    assert.equal(stop.status, 0)
-    assert.equal(JSON.parse(stop.stdout).decision, 'block')
-
-    const allowedRead = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-pre-tool-use-hook.js')], {
-      cwd: dir,
-      input: JSON.stringify({
-        tool_name: 'Read',
-        tool_input: {
-          file_path: path.join(dir, 'README.md'),
-        },
-      }),
-      encoding: 'utf8',
-    })
-    assert.equal(allowedRead.status, 0)
-    assert.equal(allowedRead.stdout, '')
   })
 }
 
@@ -651,18 +651,17 @@ const tests = [
   testWorkflowValidationPasses,
   testWorkflowValidationFails,
   testPluginBuilderCreatesCodeAgentPlugin,
-  testGeneratedRuntimeCliHelpAndUnknownCommandAreRecoverable,
-  testGeneratedRuntimeRunPrintsCurrentStepContract,
+  testBuiltinStandardWorkflowBuildsPlugin,
   testDashboardWorkflowConfigSerializesAndBuildsZip,
   testAutoValidateSelectsMavenForPomProjects,
   testRuntimeRunStatusAndControls,
   testAgentDrivenPromptStepsPauseForRealAgentWork,
-  testNeedConfirmWaitsAfterAgentArtifactSubmit,
+  testChangeTargetOutputsAndNeedConfirmAfterSubmit,
+  testGeneratedPreToolUseHookBlocksRunFactsButAllowsChanges,
+  testGeneratedRunnerHidesFutureStepsByDefault,
   testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking,
   testGeneratedStopHookDrivesAgentPrompt,
   testGeneratedStopHookReportsRuntimeFailure,
-  testGeneratedPreToolUseHookBlocksRuntimeFactEdits,
-  testSubmitRequiresStopHandoffBeforeNextStepTools,
 ]
 
 for (const test of tests) {

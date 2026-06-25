@@ -19,63 +19,38 @@ function stepIndex(workflow, stepId) {
   return orderedSteps(workflow).findIndex(step => step.id === stepId)
 }
 
-function artifactRelative(output) {
-  return toPosixPath(path.join('artifacts', output))
+function outputPath(output) {
+  return typeof output === 'string' ? output : output?.path
 }
 
-function expectedOutputPaths(step) {
-  return (Array.isArray(step.outputs) ? step.outputs : []).map(output => artifactRelative(output))
+function outputTarget(workflow, output) {
+  if (typeof output === 'string') return 'run'
+  return output?.target || workflow.artifact_defaults?.target || 'run'
 }
 
-function runtimeCommand(action, args = []) {
-  return `node "<plugin-root>/runtime/harness-launcher.js" ${[action, '--project-root', '.', ...args].join(' ')}`
+function outputDescriptors({ workflow, projectRoot, runDirPath, state, step }) {
+  const outputs = Array.isArray(step.outputs) ? step.outputs : []
+  return outputs.map(output => {
+    const relativePath = outputPath(output)
+    const target = outputTarget(workflow, output)
+    const changeId = state.change_id || state.run_id
+    const displayPath = target === 'change'
+      ? toPosixPath(path.join('.harness', 'changes', changeId, relativePath))
+      : toPosixPath(path.join('.harness', 'runs', state.run_id, 'artifacts', relativePath))
+    const absolutePath = target === 'change'
+      ? path.join(projectRoot, '.harness', 'changes', changeId, relativePath)
+      : path.join(runDirPath, 'artifacts', relativePath)
+    return {
+      path: relativePath,
+      target,
+      display_path: displayPath,
+      absolute_path: absolutePath,
+    }
+  })
 }
 
-function runtimeActions(state, step, expectedOutputs = []) {
-  const runArg = ['--run', state.run_id]
-  const stepSummary = step ? `completed ${step.id}` : 'completed step'
-  return {
-    status: {
-      name: 'status',
-      type: 'runtime_command',
-      command: runtimeCommand('status', runArg),
-      writes_runtime_facts: false,
-    },
-    submit: step ? {
-      name: 'submit',
-      type: 'runtime_command',
-      command: runtimeCommand('submit', [...runArg, '--summary', `"${stepSummary}"`]),
-      requires_outputs: expectedOutputs,
-      writes_runtime_facts: true,
-    } : undefined,
-    cancel: {
-      name: 'cancel',
-      type: 'runtime_command',
-      command: runtimeCommand('cancel', runArg),
-      writes_runtime_facts: true,
-    },
-    resume: {
-      name: 'resume',
-      type: 'runtime_command',
-      command: runtimeCommand('resume', runArg),
-      writes_runtime_facts: true,
-    },
-  }
-}
-
-function confirmationActions(state, step, expectedOutputs = []) {
-  const actions = runtimeActions(state, step, expectedOutputs)
-  return {
-    ...actions,
-    resume: {
-      ...actions.resume,
-      command: `${actions.resume.command} --confirm`,
-    },
-  }
-}
-
-function compactActions(actions, names) {
-  return Object.fromEntries(names.map(name => [name, actions[name]]).filter(([, value]) => value))
+function expectedOutputPaths({ workflow, projectRoot, runDirPath, state, step }) {
+  return outputDescriptors({ workflow, projectRoot, runDirPath, state, step })
 }
 
 async function writeNextAction(runDirPath, state, nextAction) {
@@ -98,7 +73,15 @@ async function writeTurnControl(runDirPath, state, nextAction, reason) {
   })
 }
 
-function runningStepAction(workflow, step) {
+function compactExpectedOutputs(outputs) {
+  return outputs.map(output => ({
+    path: output.path,
+    target: output.target,
+    display_path: output.display_path,
+  }))
+}
+
+function runningStepAction({ workflow, projectRoot, runDirPath, state, step }) {
   return {
     type: 'running_step',
     stage: step.stage,
@@ -106,19 +89,19 @@ function runningStepAction(workflow, step) {
     workflow_id: workflow.id,
     workflow_version: workflow.version ?? '',
     message: `Running step ${step.name || step.id}.`,
-    expected_outputs: expectedOutputPaths(step),
+    change_id: state.change_id || state.run_id,
+    change_dir: toPosixPath(path.join('.harness', 'changes', state.change_id || state.run_id)),
+    expected_outputs: compactExpectedOutputs(expectedOutputPaths({ workflow, projectRoot, runDirPath, state, step })),
     allowed_actions: ['status', 'pause', 'cancel'],
-    actions: compactActions(runtimeActions({ run_id: '<run-id>' }, null), ['status', 'cancel']),
   }
 }
 
-async function completeOutputs(runDirPath, state, step, content) {
-  const outputs = Array.isArray(step.outputs) ? step.outputs : []
+async function completeOutputs({ workflow, projectRoot, runDirPath, state, step, content }) {
+  const outputs = outputDescriptors({ workflow, projectRoot, runDirPath, state, step })
   const written = []
   for (const output of outputs) {
-    const artifactPath = path.join(runDirPath, 'artifacts', output)
-    await writeText(artifactPath, content(output))
-    written.push(artifactRelative(output))
+    await writeText(output.absolute_path, content(output))
+    written.push(output.display_path)
   }
   state.steps[step.id].outputs = written
 }
@@ -141,7 +124,7 @@ function promptArtifact({ workflow, step, userInput }) {
   ].join('\n')
 }
 
-async function executeShell({ projectRoot, runDirPath, state, step }) {
+async function executeShell({ workflow, projectRoot, runDirPath, state, step }) {
   const command = await resolveShellCommand(projectRoot, step.command.command)
   await appendLog(runDirPath, {
     run_id: state.run_id,
@@ -158,11 +141,11 @@ async function executeShell({ projectRoot, runDirPath, state, step }) {
   if (result.code !== 0) {
     throw new Error(`shell command failed for step ${step.id} with exit code ${result.code}: ${result.stderr}`)
   }
-  await completeOutputs(runDirPath, state, step, output => [
+  await completeOutputs({ workflow, projectRoot, runDirPath, state, step, content: output => [
     `# ${step.name}`,
     '',
     `Command: ${command}`,
-    `Output: ${output}`,
+    `Output: ${output.display_path}`,
     '',
     '## stdout',
     '',
@@ -171,29 +154,7 @@ async function executeShell({ projectRoot, runDirPath, state, step }) {
     '## stderr',
     '',
     result.stderr.trimEnd(),
-  ].join('\n'))
-}
-
-async function waitForStepConfirmation({ workflow, runDirPath, state, step, message }) {
-  state.status = 'paused'
-  state.steps[step.id].status = 'waiting_confirm'
-  const expectedOutputs = expectedOutputPaths(step)
-  const nextAction = {
-    type: 'manual_confirm',
-    stage: step.stage,
-    step: step.id,
-    message: message || `Review and confirm step ${step.name || step.id}.`,
-    workflow_id: workflow.id,
-    workflow_version: workflow.version ?? '',
-    expected_outputs: expectedOutputs,
-    artifact_dir: 'artifacts',
-    allowed_actions: ['confirm', 'cancel'],
-    actions: compactActions(confirmationActions(state, step, expectedOutputs), ['resume', 'cancel', 'status']),
-  }
-  await writeNextAction(runDirPath, state, nextAction)
-  await createCheckpoint(runDirPath, state, `confirm-${step.id}`)
-  await appendLog(runDirPath, { run_id: state.run_id, type: 'step_waiting_confirm', stage: step.stage, step: step.id })
-  return false
+  ].join('\n') })
 }
 
 async function fileExists(filePath) {
@@ -203,6 +164,43 @@ async function fileExists(filePath) {
   } catch {
     return false
   }
+}
+
+async function writeChangeIndex(projectRoot, state, workflow) {
+  const changeDir = path.join(projectRoot, '.harness', 'changes', state.change_id || state.run_id)
+  await ensureDir(changeDir)
+  await writeText(path.join(changeDir, 'index.md'), [
+    `# Harness Change ${state.change_id || state.run_id}`,
+    '',
+    `Run: ${state.run_id}`,
+    `Workflow: ${workflow.id}@${workflow.version ?? ''}`,
+    '',
+    '## User Input',
+    '',
+    state.user_input || '',
+  ].join('\n'))
+}
+
+async function waitForStepConfirmation({ workflow, projectRoot, runDirPath, state, step, message }) {
+  state.status = 'paused'
+  state.steps[step.id].status = 'waiting_confirm'
+  const expectedOutputs = expectedOutputPaths({ workflow, projectRoot, runDirPath, state, step })
+  const nextAction = {
+    type: 'manual_confirm',
+    stage: step.stage,
+    step: step.id,
+    message: message || `Review and confirm step ${step.name || step.id}.`,
+    workflow_id: workflow.id,
+    workflow_version: workflow.version ?? '',
+    change_id: state.change_id || state.run_id,
+    change_dir: toPosixPath(path.join('.harness', 'changes', state.change_id || state.run_id)),
+    expected_outputs: compactExpectedOutputs(expectedOutputs),
+    allowed_actions: ['confirm', 'cancel'],
+  }
+  await writeNextAction(runDirPath, state, nextAction)
+  await createCheckpoint(runDirPath, state, `confirm-${step.id}`)
+  await appendLog(runDirPath, { run_id: state.run_id, type: 'step_waiting_confirm', stage: step.stage, step: step.id })
+  return false
 }
 
 export async function resolveShellCommand(projectRoot, configuredCommand) {
@@ -226,7 +224,7 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
   await createCheckpoint(runDirPath, state, `before-${step.id}`)
   await writeState(projectRoot, state)
   await appendLog(runDirPath, { run_id: state.run_id, type: 'step_started', stage: step.stage, step: step.id })
-  await writeNextAction(runDirPath, state, runningStepAction(workflow, step))
+  await writeNextAction(runDirPath, state, runningStepAction({ workflow, projectRoot, runDirPath, state, step }))
 
   if (step.command.type === 'prompt' && promptMode === 'agent') {
     state.status = 'paused'
@@ -239,11 +237,11 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
       user_input: userInput,
       workflow_id: workflow.id,
       workflow_version: workflow.version ?? '',
-      expected_outputs: expectedOutputPaths(step),
-      artifact_dir: 'artifacts',
+      change_id: state.change_id || state.run_id,
+      change_dir: toPosixPath(path.join('.harness', 'changes', state.change_id || state.run_id)),
+      expected_outputs: compactExpectedOutputs(expectedOutputPaths({ workflow, projectRoot, runDirPath, state, step })),
       requires_confirm_after_submit: Boolean(step.need_confirm),
       allowed_actions: ['submit', 'cancel'],
-      actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['submit', 'cancel', 'status']),
     }
     await writeNextAction(runDirPath, state, nextAction)
     await createCheckpoint(runDirPath, state, `pause-${step.id}`)
@@ -255,6 +253,7 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
   if (step.command.type === 'manual') {
     await waitForStepConfirmation({
       workflow,
+      projectRoot,
       runDirPath,
       state,
       step,
@@ -265,14 +264,15 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
   }
 
   if (step.command.type === 'prompt') {
-    await completeOutputs(runDirPath, state, step, promptArtifact({ workflow, step, userInput }))
+    await completeOutputs({ workflow, projectRoot, runDirPath, state, step, content: promptArtifact({ workflow, step, userInput }) })
   } else if (step.command.type === 'shell') {
-    await executeShell({ projectRoot, runDirPath, state, step })
+    await executeShell({ workflow, projectRoot, runDirPath, state, step })
   }
 
   if (step.need_confirm) {
     await waitForStepConfirmation({
       workflow,
+      projectRoot,
       runDirPath,
       state,
       step,
@@ -321,7 +321,6 @@ async function continueRun({ workflow, projectRoot, runDirPath, state, input, st
         step: step.id,
         message: error.message,
         allowed_actions: ['resume', 'cancel'],
-        actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['resume', 'cancel', 'status']),
       })
       await createCheckpoint(runDirPath, state, 'failure')
       await writeState(projectRoot, state)
@@ -334,12 +333,7 @@ async function continueRun({ workflow, projectRoot, runDirPath, state, input, st
   state.current_stage = null
   state.current_step = null
   refreshStageStatuses(workflow, state)
-  await writeNextAction(runDirPath, state, {
-    type: 'continue',
-    message: 'Workflow completed.',
-    allowed_actions: ['status'],
-    actions: compactActions(runtimeActions(state, null), ['status']),
-  })
+  await writeNextAction(runDirPath, state, { type: 'continue', message: 'Workflow completed.', allowed_actions: ['status'] })
   await writeState(projectRoot, state)
   await appendLog(runDirPath, { run_id: state.run_id, type: 'workflow_completed', message: 'Workflow completed.' })
   return state
@@ -359,6 +353,7 @@ export async function runWorkflow({ workflowPath, input = '', projectRoot = proc
   ])
   await copyFile(path.resolve(workflowPath), path.join(runDirPath, 'workflow.yaml'))
   let state = createInitialState({ runId, workflow, userInput: input })
+  await writeChangeIndex(root, state, workflow)
   await writeLatest(root, { latest_run_id: runId, active_run_id: runId })
   await writeState(root, state)
   await createCheckpoint(runDirPath, state, 'run-start')
@@ -415,7 +410,6 @@ export async function pauseRun({ projectRoot = process.cwd(), runId } = {}) {
     type: 'pause',
     message: 'Run paused by user.',
     allowed_actions: ['resume', 'cancel'],
-    actions: compactActions(runtimeActions(state, null), ['resume', 'cancel', 'status']),
   })
   await createCheckpoint(runDirPath, state, 'pause')
   await writeState(root, state)
@@ -437,12 +431,12 @@ export async function resumeRun({ projectRoot = process.cwd(), runId, confirm = 
   const currentStep = steps[startAt]
   if (confirm && currentStep && state.steps[currentStep.id]?.status === 'waiting_confirm') {
     if (currentStep.command.type === 'manual') {
-      await completeOutputs(runDirPath, state, currentStep, output => [
+      await completeOutputs({ workflow, projectRoot: root, runDirPath, state, step: currentStep, content: output => [
         `# ${currentStep.name}`,
         '',
         `Manual step confirmed at ${new Date().toISOString()}.`,
-        `Output: ${output}`,
-      ].join('\n'))
+        `Output: ${output.display_path}`,
+      ].join('\n') })
     }
     state.steps[currentStep.id].status = 'completed'
     await appendLog(runDirPath, { run_id: resolvedRunId, type: 'step_confirmed', stage: currentStep.stage, step: currentStep.id })
@@ -475,20 +469,20 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
     throw new Error(`Current step is not waiting for agent output: ${step.id}`)
   }
 
-  const outputs = expectedOutputPaths(step)
+  const outputs = expectedOutputPaths({ workflow, projectRoot: root, runDirPath, state, step })
   const missing = []
-  for (const relativeOutput of outputs) {
+  for (const output of outputs) {
     try {
-      await stat(path.join(runDirPath, relativeOutput))
+      await stat(output.absolute_path)
     } catch {
-      missing.push(relativeOutput)
+      missing.push(output.display_path)
     }
   }
   if (missing.length) {
     throw new Error(`Missing expected artifact(s): ${missing.join(', ')}`)
   }
 
-  state.steps[step.id].outputs = outputs
+  state.steps[step.id].outputs = outputs.map(output => output.display_path)
   await appendLog(runDirPath, {
     run_id: resolvedRunId,
     type: 'step_submitted',
@@ -500,6 +494,7 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
   if (step.need_confirm) {
     await waitForStepConfirmation({
       workflow,
+      projectRoot: root,
       runDirPath,
       state,
       step,
@@ -543,7 +538,6 @@ export async function cancelRun({ projectRoot = process.cwd(), runId } = {}) {
     type: 'cancelled',
     message: 'Run cancelled by user.',
     allowed_actions: ['status'],
-    actions: compactActions(runtimeActions(state, null), ['status']),
   })
   await createCheckpoint(runDirPath, state, 'cancel')
   await writeState(root, state)

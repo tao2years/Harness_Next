@@ -39,6 +39,7 @@ export function createInitialState({ runId, workflow, userInput }) {
   const now = new Date().toISOString()
   return {
     run_id: runId,
+    change_id: runId,
     workflow_id: workflow.id,
     workflow_version: String(workflow.version ?? ''),
     status: 'created',

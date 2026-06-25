@@ -1,4 +1,5 @@
 const COMMAND_TYPES = new Set(['prompt', 'shell', 'manual'])
+const OUTPUT_TARGETS = new Set(['run', 'change'])
 
 function requireText(value) {
   return typeof value === 'string' && value.trim().length > 0
@@ -13,6 +14,21 @@ function duplicateIds(items) {
     seen.add(item.id)
   }
   return [...duplicates]
+}
+
+function validateOutput(step, output, index, errors) {
+  if (typeof output === 'string') {
+    if (!requireText(output)) errors.push(`step ${step.id} output ${index} path must be non-empty`)
+    return
+  }
+  if (!output || typeof output !== 'object') {
+    errors.push(`step ${step.id} output ${index} must be a string or object`)
+    return
+  }
+  if (!requireText(output.path)) errors.push(`step ${step.id} output ${index} path must be non-empty`)
+  if (output.target !== undefined && !OUTPUT_TARGETS.has(output.target)) {
+    errors.push(`step ${step.id} output ${index} target must be one of run, change`)
+  }
 }
 
 export function validateWorkflow(document) {
@@ -64,6 +80,8 @@ export function validateWorkflow(document) {
     }
     if (step.outputs !== undefined && !Array.isArray(step.outputs)) {
       errors.push(`step ${step.id} outputs must be an array`)
+    } else if (Array.isArray(step.outputs)) {
+      step.outputs.forEach((output, index) => validateOutput(step, output, index, errors))
     }
   }
 
