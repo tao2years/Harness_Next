@@ -346,6 +346,84 @@ async function testAgentDrivenPromptStepsPauseForRealAgentWork() {
   })
 }
 
+async function testNeedConfirmWaitsAfterAgentArtifactSubmit() {
+  await withTempDir('harness-need-confirm-after-artifact', async dir => {
+    const workflowYamlWithConfirm = `workflow:
+  id: confirm-doc-flow
+  name: Confirm Doc Flow
+  version: 1.0.0
+  stages:
+    - id: design
+      name: Design
+      steps:
+        - write-design
+    - id: implementation
+      name: Implementation
+      steps:
+        - write-implementation
+  steps:
+    - id: write-design
+      stage: design
+      name: Write Design
+      need_confirm: true
+      command:
+        type: prompt
+        prompt: Write the design document.
+      outputs:
+        - design.md
+    - id: write-implementation
+      stage: implementation
+      name: Write Implementation
+      command:
+        type: prompt
+        prompt: Write the implementation document after design approval.
+      outputs:
+        - implementation.md
+`
+    const workflowPath = path.join(dir, 'confirm-doc-flow.yaml')
+    const pluginDir = path.join(dir, 'plugin')
+    await writeFile(workflowPath, workflowYamlWithConfirm, 'utf8')
+    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-confirm-doc-flow' })
+
+    const run = await runWorkflow({ workflowPath, input: 'Create docs', projectRoot: dir, promptMode: 'agent' })
+    let status = await getStatus({ projectRoot: dir })
+    assert.equal(status.current_step, 'write-design')
+    assert.equal(status.next_action.type, 'agent_task')
+    assert.equal(status.next_action.requires_confirm_after_submit, true)
+
+    await writeFile(path.join(dir, '.harness', 'runs', run.runId, 'artifacts', 'design.md'), '# Design\n', 'utf8')
+    await submitCurrentStep({ projectRoot: dir, runId: run.runId, summary: 'Design artifact written.' })
+
+    status = await getStatus({ projectRoot: dir, runId: run.runId })
+    assert.equal(status.status, 'paused')
+    assert.equal(status.current_step, 'write-design')
+    assert.equal(status.steps['write-design'].status, 'waiting_confirm')
+    assert.equal(status.next_action.type, 'manual_confirm')
+    assert.deepEqual(status.next_action.expected_outputs, ['artifacts/design.md'])
+    assert.match(status.next_action.actions.resume.command, /--confirm/)
+    assert.equal(status.completed_steps.includes('write-design'), false)
+
+    const hook = spawnSync(process.execPath, [path.join(pluginDir, 'hooks', 'harness-stop-hook.js')], {
+      cwd: dir,
+      encoding: 'utf8',
+    })
+    assert.equal(hook.status, 0)
+    const hookResult = JSON.parse(hook.stdout)
+    assert.equal(hookResult.decision, 'block')
+    assert.match(hookResult.reason, /Harness confirmation/)
+    assert.match(hookResult.reason, /AskUserQuestion/)
+    assert.match(hookResult.reason, /\.harness\/runs\/.*\/artifacts\/design\.md/)
+    assert.match(hookResult.reason, /resume --project-root \. --run .* --confirm/)
+
+    await resumeRun({ projectRoot: dir, runId: run.runId, confirm: true })
+    status = await getStatus({ projectRoot: dir, runId: run.runId })
+    assert.equal(status.current_step, 'write-implementation')
+    assert.equal(status.steps['write-design'].status, 'completed')
+    assert.equal(status.completed_steps.includes('write-design'), true)
+    assert.equal(status.next_action.type, 'agent_task')
+  })
+}
+
 async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
   await withTempDir('harness-submit-missing-artifact', async dir => {
     const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
@@ -579,6 +657,7 @@ const tests = [
   testAutoValidateSelectsMavenForPomProjects,
   testRuntimeRunStatusAndControls,
   testAgentDrivenPromptStepsPauseForRealAgentWork,
+  testNeedConfirmWaitsAfterAgentArtifactSubmit,
   testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking,
   testGeneratedStopHookDrivesAgentPrompt,
   testGeneratedStopHookReportsRuntimeFailure,

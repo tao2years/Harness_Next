@@ -63,6 +63,17 @@ function runtimeActions(state, step, expectedOutputs = []) {
   }
 }
 
+function confirmationActions(state, step, expectedOutputs = []) {
+  const actions = runtimeActions(state, step, expectedOutputs)
+  return {
+    ...actions,
+    resume: {
+      ...actions.resume,
+      command: `${actions.resume.command} --confirm`,
+    },
+  }
+}
+
 function compactActions(actions, names) {
   return Object.fromEntries(names.map(name => [name, actions[name]]).filter(([, value]) => value))
 }
@@ -163,6 +174,28 @@ async function executeShell({ projectRoot, runDirPath, state, step }) {
   ].join('\n'))
 }
 
+async function waitForStepConfirmation({ workflow, runDirPath, state, step, message }) {
+  state.status = 'paused'
+  state.steps[step.id].status = 'waiting_confirm'
+  const expectedOutputs = expectedOutputPaths(step)
+  const nextAction = {
+    type: 'manual_confirm',
+    stage: step.stage,
+    step: step.id,
+    message: message || `Review and confirm step ${step.name || step.id}.`,
+    workflow_id: workflow.id,
+    workflow_version: workflow.version ?? '',
+    expected_outputs: expectedOutputs,
+    artifact_dir: 'artifacts',
+    allowed_actions: ['confirm', 'cancel'],
+    actions: compactActions(confirmationActions(state, step, expectedOutputs), ['resume', 'cancel', 'status']),
+  }
+  await writeNextAction(runDirPath, state, nextAction)
+  await createCheckpoint(runDirPath, state, `confirm-${step.id}`)
+  await appendLog(runDirPath, { run_id: state.run_id, type: 'step_waiting_confirm', stage: step.stage, step: step.id })
+  return false
+}
+
 async function fileExists(filePath) {
   try {
     await stat(filePath)
@@ -208,6 +241,7 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
       workflow_version: workflow.version ?? '',
       expected_outputs: expectedOutputPaths(step),
       artifact_dir: 'artifacts',
+      requires_confirm_after_submit: Boolean(step.need_confirm),
       allowed_actions: ['submit', 'cancel'],
       actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['submit', 'cancel', 'status']),
     }
@@ -218,21 +252,15 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
     return false
   }
 
-  if (step.need_confirm || step.command.type === 'manual') {
-    state.status = 'paused'
-    state.steps[step.id].status = 'waiting_confirm'
-    const nextAction = {
-      type: 'manual_confirm',
-      stage: step.stage,
-      step: step.id,
+  if (step.command.type === 'manual') {
+    await waitForStepConfirmation({
+      workflow,
+      runDirPath,
+      state,
+      step,
       message: step.command.message || `Confirm step ${step.name || step.id}`,
-      allowed_actions: ['confirm', 'pause', 'cancel'],
-      actions: compactActions(runtimeActions(state, step, expectedOutputPaths(step)), ['resume', 'cancel', 'status']),
-    }
-    await writeNextAction(runDirPath, state, nextAction)
-    await createCheckpoint(runDirPath, state, `pause-${step.id}`)
+    })
     await writeState(projectRoot, state)
-    await appendLog(runDirPath, { run_id: state.run_id, type: 'step_waiting_confirm', stage: step.stage, step: step.id })
     return false
   }
 
@@ -240,6 +268,18 @@ async function executeStep({ workflow, projectRoot, runDirPath, state, step, use
     await completeOutputs(runDirPath, state, step, promptArtifact({ workflow, step, userInput }))
   } else if (step.command.type === 'shell') {
     await executeShell({ projectRoot, runDirPath, state, step })
+  }
+
+  if (step.need_confirm) {
+    await waitForStepConfirmation({
+      workflow,
+      runDirPath,
+      state,
+      step,
+      message: `Review the generated artifact(s) for ${step.name || step.id} before continuing.`,
+    })
+    await writeState(projectRoot, state)
+    return false
   }
 
   state.steps[step.id].status = 'completed'
@@ -396,13 +436,16 @@ export async function resumeRun({ projectRoot = process.cwd(), runId, confirm = 
   let startAt = state.current_step ? stepIndex(workflow, state.current_step) : 0
   const currentStep = steps[startAt]
   if (confirm && currentStep && state.steps[currentStep.id]?.status === 'waiting_confirm') {
-    await completeOutputs(runDirPath, state, currentStep, output => [
-      `# ${currentStep.name}`,
-      '',
-      `Manual step confirmed at ${new Date().toISOString()}.`,
-      `Output: ${output}`,
-    ].join('\n'))
+    if (currentStep.command.type === 'manual') {
+      await completeOutputs(runDirPath, state, currentStep, output => [
+        `# ${currentStep.name}`,
+        '',
+        `Manual step confirmed at ${new Date().toISOString()}.`,
+        `Output: ${output}`,
+      ].join('\n'))
+    }
     state.steps[currentStep.id].status = 'completed'
+    await appendLog(runDirPath, { run_id: resolvedRunId, type: 'step_confirmed', stage: currentStep.stage, step: currentStep.id })
     await createCheckpoint(runDirPath, state, `after-${currentStep.id}`)
     startAt += 1
   }
@@ -411,7 +454,7 @@ export async function resumeRun({ projectRoot = process.cwd(), runId, confirm = 
   await writeLatest(root, { latest_run_id: resolvedRunId, active_run_id: resolvedRunId })
   await writeState(root, state)
   await appendLog(runDirPath, { run_id: resolvedRunId, type: 'workflow_resumed', message: 'Run resumed.' })
-  const updated = await continueRun({ workflow, projectRoot: root, runDirPath, state, input: state.user_input, startAt })
+  const updated = await continueRun({ workflow, projectRoot: root, runDirPath, state, input: state.user_input, startAt, promptMode: 'agent' })
   return updated
 }
 
@@ -445,9 +488,7 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
     throw new Error(`Missing expected artifact(s): ${missing.join(', ')}`)
   }
 
-  state.steps[step.id].status = 'completed'
   state.steps[step.id].outputs = outputs
-  state.status = 'running'
   await appendLog(runDirPath, {
     run_id: resolvedRunId,
     type: 'step_submitted',
@@ -455,6 +496,23 @@ export async function submitCurrentStep({ projectRoot = process.cwd(), runId, su
     step: step.id,
     message: summary || 'Agent output submitted.',
   })
+
+  if (step.need_confirm) {
+    await waitForStepConfirmation({
+      workflow,
+      runDirPath,
+      state,
+      step,
+      message: `Review the generated artifact(s) for ${step.name || step.id} before continuing.`,
+    })
+    refreshStageStatuses(workflow, state)
+    await writeState(root, state)
+    await writeTurnControl(runDirPath, state, (await readJson(path.join(runDirPath, 'next-action.json'), null))?.next_action, 'step_submitted_confirm_required')
+    return state
+  }
+
+  state.steps[step.id].status = 'completed'
+  state.status = 'running'
   await createCheckpoint(runDirPath, state, `after-${step.id}`)
   refreshStageStatuses(workflow, state)
   await writeState(root, state)
