@@ -553,6 +553,69 @@ async function testGeneratedRunnerHidesFutureStepsByDefault() {
   })
 }
 
+async function testGeneratedRunnerDoesNotPromiseStopHookAfterFinalSubmit() {
+  await withTempDir('harness-runner-final-output', async dir => {
+    const workflowPath = path.join(dir, 'one-step-flow.yaml')
+    const pluginDir = path.join(dir, 'plugin')
+    const projectRoot = path.join(dir, 'project')
+    const oneStepWorkflow = `workflow:
+  id: one-step-flow
+  name: One Step Flow
+  version: 1.0.0
+  stages:
+    - id: finish
+      name: Finish
+      steps:
+        - write-final
+  steps:
+    - id: write-final
+      stage: finish
+      name: Write Final
+      command:
+        type: prompt
+        prompt: |
+          Write the final note.
+      outputs:
+        - final.md
+`
+    await writeFile(workflowPath, oneStepWorkflow, 'utf8')
+    await buildPlugin({ workflowPath, outDir: pluginDir, pluginName: 'harness-one-step-flow' })
+
+    const runnerPath = path.join(pluginDir, 'runtime', 'harness-runner.js')
+    const generatedWorkflowPath = path.join(pluginDir, 'workflows', 'one-step-flow.yaml')
+    const runResult = spawnSync(process.execPath, [
+      runnerPath,
+      'run',
+      '--workflow',
+      generatedWorkflowPath,
+      '--project-root',
+      projectRoot,
+      '--prompt-mode',
+      'agent',
+      '--input',
+      'Write final',
+    ], { encoding: 'utf8' })
+    assert.equal(runResult.status, 0)
+    const runId = runResult.stdout.match(/R\d{8}-\d{3}/)[0]
+    await writeFile(path.join(projectRoot, '.harness', 'runs', runId, 'artifacts', 'final.md'), '# Final\n', 'utf8')
+
+    const submitResult = spawnSync(process.execPath, [
+      runnerPath,
+      'submit',
+      '--project-root',
+      projectRoot,
+      '--run',
+      runId,
+      '--summary',
+      'Final artifact written.',
+    ], { encoding: 'utf8' })
+    assert.equal(submitResult.status, 0)
+    assert.match(submitResult.stdout, /Harness workflow completed/)
+    assert.match(submitResult.stdout, /No further Stop hook handoff is required/)
+    assert.doesNotMatch(submitResult.stdout, /inject the next actionable step/)
+  })
+}
+
 async function testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking() {
   await withTempDir('harness-submit-missing-artifact', async dir => {
     const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
@@ -659,6 +722,7 @@ const tests = [
   testChangeTargetOutputsAndNeedConfirmAfterSubmit,
   testGeneratedPreToolUseHookBlocksRunFactsButAllowsChanges,
   testGeneratedRunnerHidesFutureStepsByDefault,
+  testGeneratedRunnerDoesNotPromiseStopHookAfterFinalSubmit,
   testSubmitRequiresExpectedArtifactsAndHookKeepsBlocking,
   testGeneratedStopHookDrivesAgentPrompt,
   testGeneratedStopHookReportsRuntimeFailure,

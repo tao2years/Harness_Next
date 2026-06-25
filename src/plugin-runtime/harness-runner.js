@@ -40,7 +40,7 @@ async function main() {
   if (command === 'submit') {
     await submitCurrentStep({ projectRoot, runId: flags.run, summary: flags.summary || '' })
     const status = await getStatus({ projectRoot, runId: flags.run })
-    printStepSubmitted(status.run_id)
+    printStepSubmitted(status)
     return
   }
 

@@ -73,7 +73,16 @@ export function printRunStarted(runId) {
   ].join('\n'))
 }
 
-export function printStepSubmitted(runId) {
+export function printStepSubmitted(status) {
+  const runId = status?.run_id || status
+  if (status?.status === 'completed') {
+    console.log([
+      'Harness step submitted.',
+      `Run: ${runId}`,
+      'Harness workflow completed. No further Stop hook handoff is required.',
+    ].join('\n'))
+    return
+  }
   console.log([
     'Harness step submitted.',
     `Run: ${runId}`,
