@@ -113,6 +113,7 @@ async function copyRuntime(outDir) {
   await cp(path.join(repoRoot, 'src', 'plugin-runtime', 'harness-launcher.js'), path.join(runtimeDir, 'harness-launcher.js'))
   await cp(path.join(repoRoot, 'src', 'plugin-runtime', 'harness-status.js'), path.join(runtimeDir, 'harness-status.js'))
   await cp(path.join(repoRoot, 'src', 'plugin-runtime', 'harness-common.js'), path.join(runtimeDir, 'harness-common.js'))
+  await cp(path.join(repoRoot, 'src', 'plugin-runtime', 'harness-visualizer.js'), path.join(runtimeDir, 'harness-visualizer.js'))
 }
 
 async function copyHooks(outDir) {

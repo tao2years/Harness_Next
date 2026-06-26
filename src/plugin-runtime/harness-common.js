@@ -82,8 +82,10 @@ function stepGuidance(status) {
   ]
   if (next.type === 'manual_confirm') {
     lines.push(
-      `- Review artifact(s): ${outputs.join(', ') || '(none)'}`,
-      '- Required action: wait for user confirmation or run the confirm command.',
+      '- Review artifact(s):',
+      ...(outputs.length ? outputs.map(output => `  ${output}`) : ['  (none)']),
+      '- Required action: ask the user for confirmation with AskUserQuestion.',
+      '- Run the confirm command only after the user approves.',
       '',
       'Confirm command:',
       `node "${launcherPath()}" resume --project-root . --run ${status.run_id} --confirm`,
@@ -122,11 +124,12 @@ function needsStopHandoff(status) {
   return status?.status === 'paused' && ['agent_task', 'agent_prompt'].includes(status?.next_action?.type)
 }
 
-export function printRunStarted(statusOrRunId) {
+export function printRunStarted(statusOrRunId, { visualizer = null } = {}) {
   const status = typeof statusOrRunId === 'object' ? statusOrRunId : null
   const runId = status?.run_id || statusOrRunId
   console.log([
     `Harness run started: ${runId}`,
+    ...(visualizer?.url ? ['', `Harness Visualizer: ${visualizer.url}`] : []),
     ...stepGuidance(status),
   ].join('\n'))
 }

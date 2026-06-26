@@ -109,10 +109,18 @@ if (next.type === 'failure' || state.status === 'failed') {
 if (next.type === 'manual_confirm') {
   const outputs = (next.expected_outputs || []).map(outputDisplay)
   const prompt = [
-    'Harness blocked stop: user confirmation is required.',
+    'Harness confirmation required.',
     `Run: ${runId}`,
     `Step: ${next.stage}/${next.step}`,
-    `Review artifact(s): ${outputs.join(', ') || '(none)'}`,
+    '',
+    'Review artifact(s):',
+    ...(outputs.length ? outputs : ['(none)']),
+    '',
+    'Next assistant action:',
+    'Use AskUserQuestion to ask the user whether to approve the artifact and continue.',
+    'If AskUserQuestion is unavailable, ask one concise confirmation question in chat.',
+    'If approved, run the confirmation command below.',
+    'If changes are requested, revise the artifact and submit the step again.',
     '',
     'Confirmation command:',
     launcherCommand(`resume --project-root . --run ${runId} --confirm`),

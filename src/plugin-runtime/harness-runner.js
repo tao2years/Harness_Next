@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { cancelRun, getStatus, pauseRun, resumeRun, runWorkflow, submitCurrentStep } from './lib/runtime/runner.js'
 import { parseArgs, printRunStarted, printRuntimeAction, printStatus, printStepSubmitted, requireFlag } from './harness-common.js'
+import { ensureVisualizer } from './harness-visualizer.js'
 
 async function main() {
   const [command = 'status', ...rest] = process.argv.slice(2)
@@ -14,7 +15,8 @@ async function main() {
       projectRoot,
       promptMode: flags.promptMode || 'auto',
     })
-    printRunStarted(await getStatus({ projectRoot, runId: result.runId }))
+    const visualizer = await ensureVisualizer({ projectRoot, runId: result.runId })
+    printRunStarted(await getStatus({ projectRoot, runId: result.runId }), { visualizer })
     return
   }
 

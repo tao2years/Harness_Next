@@ -7,10 +7,13 @@ import path from 'node:path'
 import { buildPlugin } from '../src/builder/build-plugin.js'
 import { createPluginZip } from '../src/dashboard/package-plugin.js'
 import { serializeWorkflowConfig, standardWorkflowConfig } from '../src/dashboard/workflow-config.js'
+import { ensureVisualizer } from '../src/plugin-runtime/harness-visualizer.js'
 import { writeBuiltinWorkflow } from '../src/workflow/builtin.js'
 import { loadWorkflow } from '../src/workflow/load.js'
 import { validateWorkflow } from '../src/workflow/validate.js'
 import { cancelRun, getStatus, pauseRun, resolveShellCommand, resumeRun, runWorkflow, submitCurrentStep } from '../src/runtime/runner.js'
+
+process.env.HARNESS_VISUALIZER_DISABLED = '1'
 
 const workflowYaml = `workflow:
   id: simple-dev-flow
@@ -137,6 +140,7 @@ async function testPluginBuilderCreatesCodeAgentPlugin() {
     assert.equal(await exists(path.join(outDir, 'hooks', 'harness-stop-hook.js')), true)
     assert.equal(await exists(path.join(outDir, 'runtime', 'harness-runner.js')), true)
     assert.equal(await exists(path.join(outDir, 'runtime', 'harness-launcher.js')), true)
+    assert.equal(await exists(path.join(outDir, 'runtime', 'harness-visualizer.js')), true)
     assert.equal(await exists(path.join(outDir, 'workflows', 'simple-dev-flow.yaml')), true)
 
     const command = await readFile(path.join(outDir, 'commands', 'harness-simple-dev-flow.md'), 'utf8')
@@ -324,6 +328,52 @@ async function testDashboardStandardWorkflowTemplateBuildsPlugin() {
   })
 }
 
+async function testHarnessVisualizerServesRunState() {
+  await withTempDir('harness-visualizer', async dir => {
+    const workflowPath = path.join(dir, 'simple-dev-flow.yaml')
+    await writeFile(workflowPath, workflowYaml, 'utf8')
+    const run = await runWorkflow({
+      workflowPath,
+      input: 'Build a captcha login page',
+      projectRoot: dir,
+      promptMode: 'agent',
+    })
+
+    const previous = process.env.HARNESS_VISUALIZER_DISABLED
+    delete process.env.HARNESS_VISUALIZER_DISABLED
+    let info
+    try {
+      info = await ensureVisualizer({ projectRoot: dir, runId: run.runId })
+      assert.match(info.url, /^http:\/\/127\.0\.0\.1:\d+$/)
+      const response = await fetch(`${info.url}/api/status`)
+      assert.equal(response.status, 200)
+      const data = await response.json()
+      assert.equal(data.run_id, run.runId)
+      assert.equal(data.state.workflow_id, 'simple-dev-flow')
+      assert.equal(data.state.current_step, 'analyze-requirement')
+      assert.equal(data.workflow.stages.length, 3)
+      assert.equal(data.workflow.steps.length, 3)
+      assert.equal(data.change_files.length, 1)
+    } finally {
+      if (previous === undefined) delete process.env.HARNESS_VISUALIZER_DISABLED
+      else process.env.HARNESS_VISUALIZER_DISABLED = previous
+      if (info?.pid) {
+        try {
+          await fetch(`${info.url}/api/stop`)
+          await new Promise(resolve => setTimeout(resolve, 200))
+        } catch {
+          // Best-effort graceful shutdown.
+        }
+        try {
+          process.kill(info.pid)
+        } catch {
+          // Best-effort cleanup for the test server.
+        }
+      }
+    }
+  })
+}
+
 async function testAutoValidateSelectsMavenForPomProjects() {
   await withTempDir('harness-auto-validate', async dir => {
     await writeFile(path.join(dir, 'pom.xml'), '<project></project>', 'utf8')
@@ -476,6 +526,8 @@ async function testChangeTargetOutputsAndNeedConfirmAfterSubmit() {
     const hook = JSON.parse(hookResult.stdout)
     assert.equal(hook.decision, 'block')
     assert.match(hook.reason, new RegExp(`\\.harness/changes/${run.runId}/design\\.md`))
+    assert.match(hook.reason, /Use AskUserQuestion/)
+    assert.match(hook.reason, new RegExp(`Review artifact\\(s\\):\\n\\.harness/changes/${run.runId}/design\\.md`))
     assert.match(hook.reason, /--confirm/)
     assert.doesNotMatch(hook.reason, /next-action\.json/)
     assert.ok(hook.reason.length < 800, 'manual confirm Stop hook reason should stay compact')
@@ -856,6 +908,7 @@ const tests = [
   testBuiltinStandardWorkflowBuildsPlugin,
   testDashboardWorkflowConfigSerializesAndBuildsZip,
   testDashboardStandardWorkflowTemplateBuildsPlugin,
+  testHarnessVisualizerServesRunState,
   testAutoValidateSelectsMavenForPomProjects,
   testRuntimeRunStatusAndControls,
   testAgentDrivenPromptStepsPauseForRealAgentWork,
