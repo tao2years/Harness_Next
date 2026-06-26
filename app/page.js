@@ -206,29 +206,34 @@ export default function DashboardPage() {
       </nav>
 
       <section className="template-band">
-        <article className="template-card">
-          <div>
-            <h2>基础流程</h2>
-            <p>适合快速验证 Runtime、submit、Stop hook 和自动验证链路。</p>
-            <ul>
-              {templateStats(defaultWorkflowConfig()).map(item => <li key={item}>{item}</li>)}
-            </ul>
-          </div>
-          <button type="button" onClick={() => loadTemplate('simple')}>载入基础流程</button>
-        </article>
-        <article className="template-card featured">
-          <div>
-            <h2>标准研发流程</h2>
-            <p>内置需求澄清、设计确认、实施计划、编码执行、任务评审、验证和交付收口，并随插件打包标准 flow skills。</p>
-            <ul>
-              {templateStats(standardWorkflow).map(item => <li key={item}>{item}</li>)}
-            </ul>
-          </div>
-          <div className="card-actions">
-            <button type="button" onClick={() => loadTemplate('standard')}>载入编辑器</button>
-            <button type="button" className="primary" onClick={buildStandardPlugin} disabled={busy}>一键生成标准 Plugin</button>
-          </div>
-        </article>
+        {activeTemplate === 'simple' ? (
+          <article className="template-card">
+            <div>
+              <h2>基础流程</h2>
+              <p>适合快速验证 Runtime、submit、Stop hook 和自动验证链路。当前页面的编辑器和右上角按钮都会操作这套基础流程。</p>
+              <ul>
+                {templateStats(defaultWorkflowConfig()).map(item => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+            <div className="card-actions">
+              <button type="button" className="primary" onClick={() => callApi('/api/plugin/build')} disabled={busy}>生成基础流程 Plugin</button>
+            </div>
+          </article>
+        ) : (
+          <article className="template-card featured">
+            <div>
+              <h2>标准研发流程</h2>
+              <p>内置需求澄清、设计确认、实施计划、编码执行、任务评审、验证和交付收口，并随插件打包标准 flow skills。</p>
+              <ul>
+                {templateStats(standardWorkflow).map(item => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+            <div className="card-actions">
+              <button type="button" onClick={() => loadTemplate('standard')}>重置为标准模板</button>
+              <button type="button" className="primary" onClick={buildStandardPlugin} disabled={busy}>一键生成标准 Plugin</button>
+            </div>
+          </article>
+        )}
       </section>
 
       <section className="workspace">

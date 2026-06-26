@@ -115,7 +115,7 @@ button.ghost {
 
 .template-band {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px 16px 0;
 }
@@ -125,7 +125,7 @@ button.ghost {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  min-height: 180px;
+  min-height: 132px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
