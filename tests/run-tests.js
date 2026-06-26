@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { buildPlugin } from '../src/builder/build-plugin.js'
 import { createPluginZip } from '../src/dashboard/package-plugin.js'
-import { serializeWorkflowConfig } from '../src/dashboard/workflow-config.js'
+import { serializeWorkflowConfig, standardWorkflowConfig } from '../src/dashboard/workflow-config.js'
 import { writeBuiltinWorkflow } from '../src/workflow/builtin.js'
 import { loadWorkflow } from '../src/workflow/load.js'
 import { validateWorkflow } from '../src/workflow/validate.js'
@@ -294,6 +294,33 @@ async function testDashboardWorkflowConfigSerializesAndBuildsZip() {
     assert.equal(await exists(zipPath), true)
     const bytes = await readFile(zipPath)
     assert.equal(bytes.subarray(0, 2).toString('utf8'), 'PK')
+  })
+}
+
+async function testDashboardStandardWorkflowTemplateBuildsPlugin() {
+  await withTempDir('harness-dashboard-standard', async dir => {
+    const config = standardWorkflowConfig()
+    const yaml = serializeWorkflowConfig(config)
+    const workflowPath = path.join(dir, 'harness-dev-std.yaml')
+    const outDir = path.join(dir, 'plugin')
+    await writeFile(workflowPath, yaml, 'utf8')
+
+    assert.match(yaml, /id: harness-dev-std/)
+    assert.match(yaml, /artifact_defaults:/)
+    assert.match(yaml, /target: change/)
+    assert.match(yaml, /need_confirm: true/)
+    assert.match(yaml, /harness-dev-std-subagent-driven-development/)
+    assert.match(yaml, /implementation-summary\.md/)
+
+    const loaded = await loadWorkflow(workflowPath)
+    assert.equal(validateWorkflow(loaded).valid, true)
+    assert.equal(loaded.workflow.id, 'harness-dev-std')
+    assert.equal(loaded.workflow.artifact_defaults.target, 'change')
+    assert.equal(loaded.workflow.steps.find(step => step.id === 'write-design-doc').need_confirm, true)
+
+    await buildPlugin({ workflowPath, outDir, pluginName: 'harness-dev-std' })
+    assert.equal(await exists(path.join(outDir, 'commands', 'harness-dev-std.md')), true)
+    assert.equal(await exists(path.join(outDir, 'skills', 'harness-dev-std-subagent-driven-development', 'SKILL.md')), true)
   })
 }
 
@@ -828,6 +855,7 @@ const tests = [
   testPluginBuilderCreatesCodeAgentPlugin,
   testBuiltinStandardWorkflowBuildsPlugin,
   testDashboardWorkflowConfigSerializesAndBuildsZip,
+  testDashboardStandardWorkflowTemplateBuildsPlugin,
   testAutoValidateSelectsMavenForPomProjects,
   testRuntimeRunStatusAndControls,
   testAgentDrivenPromptStepsPauseForRealAgentWork,

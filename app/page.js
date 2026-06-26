@@ -2,7 +2,27 @@
 
 import { useMemo, useState } from 'react'
 
-import { defaultWorkflowConfig, serializeWorkflowConfig } from '../src/dashboard/workflow-config.js'
+import {
+  defaultPluginNameForWorkflow,
+  defaultWorkflowConfig,
+  serializeWorkflowConfig,
+  standardWorkflowConfig,
+} from '../src/dashboard/workflow-config.js'
+
+const TEMPLATES = {
+  simple: {
+    id: 'simple',
+    label: '基础流程',
+    pluginName: 'harness-simple-dev-flow',
+    getWorkflow: defaultWorkflowConfig,
+  },
+  standard: {
+    id: 'standard',
+    label: '标准研发流程',
+    pluginName: 'harness-dev-std',
+    getWorkflow: standardWorkflowConfig,
+  },
+}
 
 function idFromName(value, fallback) {
   return String(value || fallback)
@@ -13,7 +33,11 @@ function idFromName(value, fallback) {
 }
 
 function splitOutputs(value) {
-  return value.split(/[\n,]/).map(item => item.trim()).filter(Boolean).map(item => ({ path: item, target: 'change' }))
+  return value
+    .split(/[\n,]/)
+    .map(item => item.trim())
+    .filter(Boolean)
+    .map(item => ({ path: item, target: 'change' }))
 }
 
 function outputsText(outputs) {
@@ -38,7 +62,19 @@ function TextArea({ label, value, onChange, rows = 4 }) {
   )
 }
 
+function templateStats(workflow) {
+  const confirmCount = workflow.steps.filter(step => step.need_confirm).length
+  const changeOutputs = workflow.steps.flatMap(step => step.outputs || []).filter(output => output?.target === 'change').length
+  return [
+    `${workflow.stages.length} 个阶段`,
+    `${workflow.steps.length} 个步骤`,
+    `${confirmCount} 个确认点`,
+    `${changeOutputs} 个 changes 产物`,
+  ]
+}
+
 export default function DashboardPage() {
+  const [activeTemplate, setActiveTemplate] = useState('simple')
   const [workflow, setWorkflow] = useState(defaultWorkflowConfig())
   const [pluginName, setPluginName] = useState('harness-simple-dev-flow')
   const [result, setResult] = useState(null)
@@ -52,6 +88,7 @@ export default function DashboardPage() {
     })),
   }), [workflow])
   const yaml = useMemo(() => serializeWorkflowConfig(normalizedWorkflow), [normalizedWorkflow])
+  const standardWorkflow = useMemo(() => standardWorkflowConfig(), [])
 
   function updateWorkflow(patch) {
     setWorkflow(current => ({ ...current, ...patch }))
@@ -69,6 +106,15 @@ export default function DashboardPage() {
       const steps = current.steps.map((step, itemIndex) => (itemIndex === index ? { ...step, ...patch } : step))
       return { ...current, steps }
     })
+  }
+
+  function loadTemplate(templateId) {
+    const template = TEMPLATES[templateId]
+    const nextWorkflow = template.getWorkflow()
+    setActiveTemplate(templateId)
+    setWorkflow(nextWorkflow)
+    setPluginName(template.pluginName || defaultPluginNameForWorkflow(nextWorkflow))
+    setResult(null)
   }
 
   function addStage() {
@@ -94,7 +140,7 @@ export default function DashboardPage() {
             name: `步骤 ${current.steps.length + 1}`,
             description: '',
             command: { type: 'prompt', prompt: '请完成这个步骤。' },
-                    outputs: [{ path: `${id}.md`, target: 'change' }],
+            outputs: [{ path: `${id}.md`, target: 'change' }],
             need_confirm: false,
           },
         ],
@@ -106,14 +152,16 @@ export default function DashboardPage() {
     setWorkflow(current => ({ ...current, steps: current.steps.filter((_, itemIndex) => itemIndex !== index) }))
   }
 
-  async function callApi(url) {
+  async function callApi(url, override = {}) {
     setBusy(true)
     setResult(null)
     try {
+      const requestWorkflow = override.workflow || normalizedWorkflow
+      const requestPluginName = override.pluginName || pluginName
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workflow: normalizedWorkflow, pluginName }),
+        body: JSON.stringify({ workflow: requestWorkflow, pluginName: requestPluginName }),
       })
       const data = await response.json()
       setResult({ ok: response.ok, ...data })
@@ -124,17 +172,63 @@ export default function DashboardPage() {
     }
   }
 
+  function buildStandardPlugin() {
+    callApi('/api/plugin/build', {
+      workflow: standardWorkflow,
+      pluginName: 'harness-dev-std',
+    })
+  }
+
   return (
     <main className="shell">
       <section className="topbar">
         <div>
-          <h1>Harness MVP 配置看板</h1>
-          <p>配置 Workflow，校验后生成 CodeAgentCLI plugin，并下载 zip 包。</p>
+          <h1>Harness Plugin Builder</h1>
+          <p>选择流程模板，校验后生成可直接用于 CodeAgentCLI 的 Harness plugin。</p>
         </div>
         <div className="actions">
-          <button type="button" onClick={() => callApi('/api/workflow/validate')} disabled={busy}>校验</button>
-          <button type="button" className="primary" onClick={() => callApi('/api/plugin/build')} disabled={busy}>生成 Plugin</button>
+          <button type="button" onClick={() => callApi('/api/workflow/validate')} disabled={busy}>校验当前流程</button>
+          <button type="button" className="primary" onClick={() => callApi('/api/plugin/build')} disabled={busy}>生成当前 Plugin</button>
         </div>
+      </section>
+
+      <nav className="tabs" aria-label="Workflow templates">
+        {Object.values(TEMPLATES).map(template => (
+          <button
+            key={template.id}
+            type="button"
+            className={activeTemplate === template.id ? 'tab active' : 'tab'}
+            onClick={() => loadTemplate(template.id)}
+          >
+            {template.label}
+          </button>
+        ))}
+      </nav>
+
+      <section className="template-band">
+        <article className="template-card">
+          <div>
+            <h2>基础流程</h2>
+            <p>适合快速验证 Runtime、submit、Stop hook 和自动验证链路。</p>
+            <ul>
+              {templateStats(defaultWorkflowConfig()).map(item => <li key={item}>{item}</li>)}
+            </ul>
+          </div>
+          <button type="button" onClick={() => loadTemplate('simple')}>载入基础流程</button>
+        </article>
+        <article className="template-card featured">
+          <div>
+            <h2>标准研发流程</h2>
+            <p>内置需求澄清、设计确认、实施计划、编码执行、任务评审、验证和交付收口，并随插件打包标准 flow skills。</p>
+            <ul>
+              {templateStats(standardWorkflow).map(item => <li key={item}>{item}</li>)}
+            </ul>
+          </div>
+          <div className="card-actions">
+            <button type="button" onClick={() => loadTemplate('standard')}>载入编辑器</button>
+            <button type="button" className="primary" onClick={buildStandardPlugin} disabled={busy}>一键生成标准 Plugin</button>
+          </div>
+        </article>
       </section>
 
       <section className="workspace">
@@ -143,14 +237,19 @@ export default function DashboardPage() {
             <h2>Workflow</h2>
             <div className="grid two">
               <TextField label="Workflow ID" value={workflow.id} onChange={value => {
-                updateWorkflow({ id: idFromName(value, 'workflow') })
-                setPluginName(`harness-${idFromName(value, 'workflow')}`)
+                const id = idFromName(value, 'workflow')
+                updateWorkflow({ id })
+                setPluginName(defaultPluginNameForWorkflow({ id }))
               }} />
               <TextField label="插件名" value={pluginName} onChange={setPluginName} />
               <TextField label="名称" value={workflow.name} onChange={value => updateWorkflow({ name: value })} />
               <TextField label="版本" value={workflow.version} onChange={value => updateWorkflow({ version: value })} />
             </div>
             <TextArea label="描述" value={workflow.description} rows={3} onChange={value => updateWorkflow({ description: value })} />
+            <div className="meta-row">
+              <span>默认产物位置</span>
+              <code>{workflow.artifact_defaults?.target === 'change' ? '.harness/changes/&lt;change-id&gt;' : '.harness/runs/&lt;run-id&gt;/artifacts'}</code>
+            </div>
           </section>
 
           <section className="panel">
@@ -218,7 +317,7 @@ export default function DashboardPage() {
                   <TextArea label="输出文件，逗号或换行分隔" value={outputsText(step.outputs)} rows={2} onChange={value => updateStep(index, { outputs: splitOutputs(value) })} />
                   <label className="check">
                     <input type="checkbox" checked={Boolean(step.need_confirm)} onChange={event => updateStep(index, { need_confirm: event.target.checked })} />
-                    <span>产物生成后需要确认</span>
+                    <span>产物生成后需要用户确认</span>
                   </label>
                 </article>
               ))}
@@ -230,7 +329,7 @@ export default function DashboardPage() {
           <section className="panel result">
             <h2>结果</h2>
             {busy && <p>处理中...</p>}
-            {!busy && !result && <p>点击校验或生成 Plugin。</p>}
+            {!busy && !result && <p>可以校验当前流程，或直接一键生成标准研发流程 Plugin。</p>}
             {result && (
               <div className={result.ok ? 'ok' : 'bad'}>
                 <p>{result.message || (result.ok ? '操作完成' : '操作失败')}</p>
