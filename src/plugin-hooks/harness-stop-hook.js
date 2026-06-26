@@ -118,7 +118,7 @@ if (next.type === 'manual_confirm') {
     '',
     'Next assistant action:',
     'Use AskUserQuestion to ask the user whether to approve the artifact and continue.',
-    'If AskUserQuestion is unavailable, ask one concise confirmation question in chat.',
+    'Do not continue or run the confirmation command until the user approves in AskUserQuestion.',
     'If approved, run the confirmation command below.',
     'If changes are requested, revise the artifact and submit the step again.',
     '',
